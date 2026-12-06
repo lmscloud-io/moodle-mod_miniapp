@@ -18,10 +18,29 @@ Feature: Basic operations with module Mini app
       | teacher1 | C1     | editingteacher |
 
   @javascript
-  Scenario: Viewing Mini app module in the Activities tab in the course
+  Scenario: Viewing Mini app module and activities index page
+    Given the site is running Moodle version 5.0.99 or lower
     And the following "activities" exist:
       | activity | name             | course | intro                   | section |
-      | miniapp   | Test module name | C1     | Test module description | 1       |
+      | miniapp  | Test module name | C1     | Test module description | 1       |
+    When I log in as "teacher1"
+    And I am on "Course 1" course homepage with editing mode on
+    And I add the "Activities" block
+    And I log out
+    And I log in as "student1"
+    And I am on "Course 1" course homepage
+    And I click on "Test module name" "link" in the "region-main" "region"
+    Then I should see "Test module description"
+    And I am on "Course 1" course homepage
+    And I click on "Mini apps" "link" in the "Activities" "block"
+    And I should see "1" in the "Test module name" "table_row"
+
+  @javascript
+  Scenario: Viewing Mini app module in the Activities tab in the course
+    Given the site is running Moodle version 5.1 or higher
+    And the following "activities" exist:
+      | activity | name             | course | intro                   | section |
+      | miniapp  | Test module name | C1     | Test module description | 1       |
     When I log in as "teacher1"
     And I am on the "Course 1" "course > activities > miniapp" page
     Then the following should exist in the "Table listing all Mini app activities" table:
