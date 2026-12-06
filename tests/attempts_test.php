@@ -34,6 +34,40 @@ namespace mod_miniapp;
  */
 final class attempts_test extends \advanced_testcase {
     /**
+     * Only active participants make attempts that are stored, administrators only when they are enrolled as students
+     */
+    public function test_can_submit(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $generator = $this->getDataGenerator();
+        $course = $generator->create_course();
+        $miniapp = $generator->create_module('miniapp', ['course' => $course->id]);
+        $cm = get_fast_modinfo($course)->get_cm($miniapp->cmid);
+        $admin = get_admin();
+
+        $this->setUser($generator->create_and_enrol($course, 'student'));
+        $this->assertTrue(attempts::can_submit($cm));
+        $this->setUser($generator->create_and_enrol($course, 'student', null, 'manual', 0, 0, ENROL_USER_SUSPENDED));
+        $this->assertFalse(attempts::can_submit($cm));
+        $this->setUser($generator->create_and_enrol($course, 'editingteacher'));
+        $this->assertFalse(attempts::can_submit($cm));
+
+        // A student role outside the course is not an enrolment.
+        $user = $generator->create_user();
+        $studentrole = $DB->get_field('role', 'id', ['shortname' => 'student']);
+        role_assign($studentrole, $user->id, \context_coursecat::instance($course->category)->id);
+        $this->setUser($user);
+        $this->assertFalse(attempts::can_submit($cm));
+
+        $this->setUser($admin);
+        $this->assertFalse(attempts::can_submit($cm));
+        $generator->enrol_user($admin->id, $course->id, 'editingteacher');
+        $this->assertFalse(attempts::can_submit($cm));
+        $generator->enrol_user($admin->id, $course->id, 'student');
+        $this->assertTrue(attempts::can_submit($cm));
+    }
+
+    /**
      * Starting, saving and finishing attempts, with the events and the completion
      */
     public function test_lifecycle(): void {

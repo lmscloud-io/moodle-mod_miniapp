@@ -102,9 +102,17 @@ function miniapp_update_instance($moduleinstance, $form = null) {
     $moduleinstance->id = $moduleinstance->instance;
     $moduleinstance->displayconfig = miniapp_encode_displayconfig($moduleinstance);
 
+    $old = $DB->get_record('miniapp', ['id' => $moduleinstance->id], 'id, backend, backendconfig', MUST_EXIST);
     $DB->update_record('miniapp', $moduleinstance);
     miniapp_save_files($moduleinstance);
-    miniapp_update_grades($moduleinstance);
+
+    // A new configuration may change the scores of the attempts, and a new maximum grade the gradebook grades.
+    $record = $DB->get_record('miniapp', ['id' => $moduleinstance->id], '*', MUST_EXIST);
+    $record->cmidnumber = $moduleinstance->cmidnumber ?? null;
+    if ($old->backend !== $record->backend || $old->backendconfig !== $record->backendconfig) {
+        \mod_miniapp\backend::create($record)->regrade();
+    }
+    miniapp_update_grades($record);
 
     $completiontimeexpected = !empty($moduleinstance->completionexpected) ? $moduleinstance->completionexpected : null;
     \core_completion\api::update_completion_date_event(

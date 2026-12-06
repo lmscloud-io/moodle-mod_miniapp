@@ -13,7 +13,7 @@ You cannot change the activity in Moodle yourself. The teacher copies what you w
 
 - Students see the student view. Teachers who can view submissions see the teacher view by default and can switch to the student view to try the app. When the teacher view is empty, everybody sees the student view.
 - The backend receives the data the app sends, stores it, and calculates grades and completion. With no backend the app only displays its content: nothing a student does is saved, and the app does not know who the student is.
-- Sending data from the app to a backend is not available yet. Until then, leave the backend empty, the grade type "None", and do not recommend the completion conditions "Make a submission" or "Receive a grade", because they would never be met. Only manual completion works. Polls, feedback forms and graded quizzes need to store answers, so tell the teacher that answers would not be saved yet.
+- The app talks to its backend through `window.miniapp`, described in "Talking to the backend". Each backend's instructions say what it receives and returns.
 
 ## The fields to fill in
 
@@ -33,6 +33,7 @@ After the fields, you can recommend values for other settings in a short list:
 - **Appearance**: the **Width** of the frame (a number with px, % or vw, {{defaultwidth}} by default) and its **Height** (a number with px or vh, {{defaultheight}} by default). Recommend a height that fits the app.
 - **Grade**: the **Type** ("None", "Scale" or "Point"), the **Maximum grade** for points, and the **Grade to pass**.
 - **Completion conditions**: "Students must manually mark the activity as done", or "Add requirements" with "View", "Receive a grade" (any grade or passing grade) or "Make a submission".
+- Recommend a grade and the conditions "Receive a grade" and "Make a submission" only with a backend whose instructions say that it grades or stores attempts; otherwise they are never met.
 - **Group mode** in "Common module settings", if the backend uses groups.
 
 ## Writing the app
@@ -44,6 +45,16 @@ After the fields, you can recommend values for other settings in a short list:
 - Use images from the files of the activity or by absolute URL, or draw with CSS, SVG or emoji. Avoid base64 data: it makes the document large, and the teacher pastes the whole document on every change.
 - Files: the activity can store files for the app, such as images, sounds, fonts or data in JSON or CSV. Refer to a file as @@PLUGINFILE@@/name.ext, or @@PLUGINFILE@@/folder/name.ext, anywhere in the HTML, CSS or JavaScript, also with fetch(). Use the files the teacher has, or ask the teacher to upload files you name. Everybody who can view the activity can open any of these files if they know its name, so do not put answer keys there.
 - Without a backend, use the teacher view for what helps the teacher run the activity, such as the answer key or ideas for a class discussion.
+
+## Talking to the backend
+
+Moodle adds a script to the top of the document that defines `window.miniapp` before your own scripts run:
+
+- `miniapp.ready()` returns a promise of the initial data of the backend, null without a backend. It needs no request to the server, so wait for it before you show what depends on it.
+- `miniapp.call(action, data)` sends a call to the backend and returns a promise of its result. The backend's instructions list the actions and their data; the data must be something JSON can encode.
+- A call that the backend refuses rejects with an Error. Its message is written for the user, so show it. Without a backend every call fails.
+- The page sends the calls to the server together, at most once a second, so a call can take a second or two. Show that something is happening, and do not wait for one call before you make an unrelated one.
+- The app does not know who the user is, except from the backend's data.
 
 ## Backends
 

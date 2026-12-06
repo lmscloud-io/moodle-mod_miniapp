@@ -47,7 +47,7 @@ class files {
     /**
      * Replaces the placeholder with the URL of the files in all strings of the data
      *
-     * @param mixed $data data that JSON can encode, with arrays for objects
+     * @param mixed $data data that JSON can encode, with arrays or \stdClass for objects
      * @param \cm_info $cm
      * @return mixed
      */
@@ -56,6 +56,9 @@ class files {
         $rewrite = function (mixed $value) use (&$rewrite, &$url, $cm): mixed {
             if (is_array($value)) {
                 return array_map($rewrite, $value);
+            }
+            if ($value instanceof \stdClass) {
+                return (object)array_map($rewrite, (array)$value);
             }
             if (!is_string($value) || !str_contains($value, constants::FILES_PLACEHOLDER)) {
                 return $value;

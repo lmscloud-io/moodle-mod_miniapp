@@ -1,0 +1,159 @@
+<?php
+// This file is part of Moodle - http://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+
+namespace miniappbackend_questionnaire;
+
+#[\PHPUnit\Framework\Attributes\CoversClass(\miniappbackend_questionnaire\config::class)]
+/**
+ * Tests for the configuration of the questionnaire
+ *
+ * @covers     \miniappbackend_questionnaire\config
+ * @package    miniappbackend_questionnaire
+ * @category   test
+ * @copyright  Marina Glancy
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+final class config_test extends \advanced_testcase {
+    /**
+     * Example configuration with every type, the reserved keys and display fields
+     *
+     * @return string
+     */
+    public static function get_example(): string {
+        return json_encode([
+            'questions' => [
+                ['id' => 'fruit', 'type' => 'choice', 'text' => 'Which is a fruit?',
+                    'options' => [['id' => 'a', 'text' => 'Apple'], ['id' => 'c', 'text' => 'Carrot']],
+                    'grading' => ['maxgrade' => 2, 'correct' => ['a']],
+                    'feedback' => ['correct' => 'Yes!', 'options' => ['c' => 'A carrot is a root.']]],
+                ['id' => 'word', 'type' => 'text', 'optional' => true, 'text' => 'Name a red fruit.',
+                    'grading' => ['correct' => ['apple', 'an apple'], 'casesensitive' => false]],
+                ['id' => 'rate', 'type' => 'number', 'min' => 1, 'max' => 5, 'step' => 1, 'text' => 'How much?',
+                    'teacheronly' => ['note' => 'Compare with last term.'], 'style' => new \stdClass()],
+            ],
+            'maxattempts' => 0,
+            'buildonlast' => true,
+            'teacherattempts' => 'all',
+            'grademethod' => 'average',
+            'review' => 'answers',
+        ]);
+    }
+
+    /**
+     * A valid configuration is parsed with its settings, and the views get the questions without the hidden keys
+     */
+    public function test_parse(): void {
+        $config = config::parse(self::get_example());
+        $this->assertCount(3, $config->questions);
+        $this->assertSame(0, $config->maxattempts);
+        $this->assertTrue($config->buildonlast);
+        $this->assertSame('all', $config->teacherattempts);
+        $this->assertSame('average', $config->grademethod);
+        $this->assertSame('answers', $config->review);
+        $this->assertTrue($config->is_graded());
+        $this->assertSame(2.0, config::get_maxmark($config->get_question('fruit')));
+        $this->assertSame(1.0, config::get_maxmark($config->get_question('word')));
+        $this->assertSame(0.0, config::get_maxmark($config->get_question('rate')));
+        $this->assertNull($config->get_question('other'));
+
+        // Students get no grading, feedback or teacher-only data; teachers get no grading data.
+        // The display fields stay as they were, an empty object included.
+        $student = json_decode(json_encode($config->export_questions('student')), true);
+        $this->assertSame(['id', 'type', 'text', 'options'], array_keys($student[0]));
+        $this->assertSame(
+            '{"id":"rate","type":"number","min":1,"max":5,"step":1,"text":"How much?","style":{}}',
+            json_encode($config->export_questions('student')[2])
+        );
+        $teacher = json_decode(json_encode($config->export_questions('teacher')), true);
+        $this->assertSame(['id', 'type', 'text', 'options', 'feedback'], array_keys($teacher[0]));
+        $this->assertSame(['note' => 'Compare with last term.'], $teacher[2]['teacheronly']);
+        $this->assertArrayHasKey('grading', (array)$config->get_question('fruit'));
+
+        // An empty configuration is a questionnaire without questions, with the default settings.
+        $config = config::parse('');
+        $this->assertSame([], $config->questions);
+        $this->assertSame(1, $config->maxattempts);
+        $this->assertSame('marks', $config->review);
+        $this->assertFalse($config->is_graded());
+    }
+
+    /**
+     * Invalid configurations and the problem reported for each
+     *
+     * @return array
+     */
+    public static function invalid_provider(): array {
+        $q = ['id' => 'q1', 'type' => 'text'];
+        $choice = ['id' => 'q1', 'type' => 'choice', 'options' => [['id' => 'a'], ['id' => 'b']]];
+        $config = fn(array ...$questions) => json_encode(['questions' => $questions]);
+        return [
+            'list' => ['[]', 'The configuration must be a JSON object.'],
+            'unknown key' => ['{"maxattempt": 1}', 'Unknown key "maxattempt"'],
+            'setting' => ['{"maxattempts": -1}', '"maxattempts" must be a whole number'],
+            'review' => ['{"review": "all"}', '"review" must be'],
+            'questions' => ['{"questions": {}}', '"questions" must be a list'],
+            'no id' => [$config(['type' => 'text']), 'Question #1: every question needs an "id"'],
+            'duplicate id' => [$config($q, $q), 'Question "q1": another question has the same id.'],
+            'type' => [$config(['type' => 'essay'] + $q), 'Question "q1": "type" must be'],
+            'optional' => [$config(['optional' => 1] + $q), '"optional" must be true or false.'],
+            'feedback string' => [$config(['feedback' => 'Well done'] + $q), '"feedback" must be a JSON object'],
+            'no options' => [$config(['id' => 'q1', 'type' => 'choice']), 'a choice question needs "options"'],
+            'option ids' => [$config(['options' => [['id' => 'a'], ['id' => 'a']]] + $choice), 'needs "options"'],
+            'min max' => [$config(['id' => 'q1', 'type' => 'number', 'min' => 5, 'max' => 1]), '"min" must not be'],
+            'step' => [$config(['id' => 'q1', 'type' => 'number', 'step' => 0]), '"step" must be greater than 0.'],
+            'grading key' => [$config(['grading' => ['case-sensitive' => true]] + $q), 'unknown key "case-sensitive"'],
+            'maxgrade' => [$config(['grading' => ['maxgrade' => -1, 'correct' => ['x']]] + $q), '"grading.maxgrade" must be'],
+            'maxgrade without correct' => [$config(['grading' => ['maxgrade' => 2]] + $q), '"grading.correct" is missing'],
+            'casesensitive in choice' => [
+                $config(['grading' => ['correct' => ['a'], 'casesensitive' => true]] + $choice),
+                '"grading.casesensitive"',
+            ],
+            'correct option' => [$config(['grading' => ['correct' => ['c']]] + $choice), 'a list of ids of the options'],
+            'correct text' => [$config(['grading' => ['correct' => 'apple']] + $q), 'a list of accepted answers'],
+            'correct number' => [
+                $config(['id' => 'q1', 'type' => 'number', 'grading' => ['correct' => [['value' => 1, 'tolerance' => -1]]]]),
+                'a list of numbers',
+            ],
+        ];
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('invalid_provider')]
+    /**
+     * Each problem is reported with a message that names the question
+     *
+     * @dataProvider invalid_provider
+     * @param string $json
+     * @param string $message
+     */
+    public function test_invalid(string $json, string $message): void {
+        try {
+            config::parse($json);
+            $this->fail('Exception expected');
+        } catch (\moodle_exception $e) {
+            $this->assertStringContainsString($message, $e->getMessage());
+        }
+    }
+
+    /**
+     * The example in the instructions for the skills is a valid configuration
+     */
+    public function test_instructions_example(): void {
+        $this->assertSame(1, preg_match('/\x60{3}json\n(.*?)\x60{3}/s', backend::get_instructions(), $matches));
+        $config = config::parse($matches[1]);
+        $this->assertCount(1, $config->questions);
+        $this->assertSame('answers', $config->review);
+    }
+}

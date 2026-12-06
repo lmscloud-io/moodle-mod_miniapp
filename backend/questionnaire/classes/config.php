@@ -1,0 +1,349 @@
+<?php
+// This file is part of Moodle - http://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+
+namespace miniappbackend_questionnaire;
+
+use mod_miniapp\constants;
+
+/**
+ * Configuration of a questionnaire: the questions and the settings
+ *
+ * The configuration is decoded with objects as \stdClass, so that a JSON object and a list stay apart and
+ * the display fields reach the app as they were written.
+ *
+ * @package    miniappbackend_questionnaire
+ * @copyright  Marina Glancy
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+class config {
+    /** @var string Question type: one or several of the options */
+    public const TYPE_CHOICE = 'choice';
+
+    /** @var string Question type: a text answer */
+    public const TYPE_TEXT = 'text';
+
+    /** @var string Question type: a number */
+    public const TYPE_NUMBER = 'number';
+
+    /** @var string Review after an attempt: nothing */
+    public const REVIEW_NONE = 'none';
+
+    /** @var string Review after an attempt: the total score */
+    public const REVIEW_GRADE = 'grade';
+
+    /** @var string Review after an attempt: the total and the marks per question */
+    public const REVIEW_MARKS = 'marks';
+
+    /** @var string Review after an attempt: the marks, the correct answers and the feedback */
+    public const REVIEW_ANSWERS = 'answers';
+
+    /** @var string[] Keys of a question that are never sent to the app or kept back from students */
+    public const HIDDEN_KEYS = ['grading', 'feedback', 'teacheronly'];
+
+    /** @var string[] Allowed keys in the grading data of a question */
+    public const GRADING_KEYS = ['correct', 'maxgrade', 'casesensitive'];
+
+    /** @var \stdClass[] questions as in the configuration, in their order */
+    public array $questions = [];
+
+    /** @var int maximum number of attempts, 0 for unlimited */
+    public int $maxattempts = 1;
+
+    /** @var bool whether a new attempt starts with the answers of the last attempt */
+    public bool $buildonlast = false;
+
+    /** @var string attempts in the teacher view, constants::ATTEMPTS_LAST, ATTEMPTS_BEST or ATTEMPTS_ALL */
+    public string $teacherattempts = constants::ATTEMPTS_LAST;
+
+    /** @var string grade method, constants::GRADE_HIGHEST, GRADE_LAST, GRADE_FIRST or GRADE_AVERAGE */
+    public string $grademethod = constants::GRADE_HIGHEST;
+
+    /** @var string what students get after an attempt, one of the REVIEW_* constants */
+    public string $review = self::REVIEW_MARKS;
+
+    /**
+     * Parses and validates the configuration
+     *
+     * @param string $json configuration as entered in the form, empty for a questionnaire without questions
+     * @return config
+     * @throws \moodle_exception with the message of the first problem found
+     */
+    public static function parse(string $json): config {
+        $config = new self();
+        if (trim($json) === '') {
+            return $config;
+        }
+        $data = json_decode($json);
+        if (json_last_error() !== JSON_ERROR_NONE) {
+            throw new \moodle_exception('invalidbackendconfig', 'mod_miniapp', '', json_last_error_msg());
+        }
+        if (!$data instanceof \stdClass) {
+            throw new \moodle_exception('confignotobject', 'miniappbackend_questionnaire');
+        }
+
+        $allowed = ['questions', 'maxattempts', 'buildonlast', 'teacherattempts', 'grademethod', 'review'];
+        foreach (array_keys((array)$data) as $key) {
+            if (!in_array($key, $allowed, true)) {
+                throw new \moodle_exception(
+                    'configunknownkey',
+                    'miniappbackend_questionnaire',
+                    '',
+                    ['key' => $key, 'allowed' => implode(', ', $allowed)]
+                );
+            }
+        }
+        if (property_exists($data, 'maxattempts')) {
+            if (!is_int($data->maxattempts) || $data->maxattempts < 0) {
+                throw new \moodle_exception('configsetting_maxattempts', 'miniappbackend_questionnaire');
+            }
+            $config->maxattempts = $data->maxattempts;
+        }
+        if (property_exists($data, 'buildonlast')) {
+            if (!is_bool($data->buildonlast)) {
+                throw new \moodle_exception('configsetting_buildonlast', 'miniappbackend_questionnaire');
+            }
+            $config->buildonlast = $data->buildonlast;
+        }
+        if (property_exists($data, 'teacherattempts')) {
+            $values = [constants::ATTEMPTS_LAST, constants::ATTEMPTS_BEST, constants::ATTEMPTS_ALL];
+            if (!in_array($data->teacherattempts, $values, true)) {
+                throw new \moodle_exception('configsetting_teacherattempts', 'miniappbackend_questionnaire');
+            }
+            $config->teacherattempts = $data->teacherattempts;
+        }
+        if (property_exists($data, 'grademethod')) {
+            $values = [constants::GRADE_HIGHEST, constants::GRADE_LAST, constants::GRADE_FIRST, constants::GRADE_AVERAGE];
+            if (!in_array($data->grademethod, $values, true)) {
+                throw new \moodle_exception('configsetting_grademethod', 'miniappbackend_questionnaire');
+            }
+            $config->grademethod = $data->grademethod;
+        }
+        if (property_exists($data, 'review')) {
+            $values = [self::REVIEW_NONE, self::REVIEW_GRADE, self::REVIEW_MARKS, self::REVIEW_ANSWERS];
+            if (!in_array($data->review, $values, true)) {
+                throw new \moodle_exception('configsetting_review', 'miniappbackend_questionnaire');
+            }
+            $config->review = $data->review;
+        }
+
+        $questions = $data->questions ?? [];
+        if (!is_array($questions)) {
+            throw new \moodle_exception('configquestions', 'miniappbackend_questionnaire');
+        }
+        $ids = [];
+        foreach ($questions as $index => $question) {
+            $hasid = isset($question->id) && is_string($question->id) && $question->id !== '';
+            $name = $hasid ? '"' . $question->id . '"' : '#' . ($index + 1);
+            $error = self::validate_question($question, $ids);
+            if ($error !== null) {
+                throw new \moodle_exception(
+                    'configquestion',
+                    'miniappbackend_questionnaire',
+                    '',
+                    ['question' => $name, 'error' => $error]
+                );
+            }
+            $ids[$question->id] = true;
+            $config->questions[] = $question;
+        }
+        return $config;
+    }
+
+    /**
+     * Validates a question
+     *
+     * @param mixed $question
+     * @param array $ids ids of the previous questions as keys
+     * @return string|null the problem, or null if the question is valid
+     */
+    protected static function validate_question(mixed $question, array $ids): ?string {
+        if (!$question instanceof \stdClass) {
+            return get_string('questionnotobject', 'miniappbackend_questionnaire');
+        }
+        if (!isset($question->id) || !is_string($question->id) || $question->id === '') {
+            return get_string('questionid', 'miniappbackend_questionnaire');
+        }
+        if (isset($ids[$question->id])) {
+            return get_string('questionduplicateid', 'miniappbackend_questionnaire');
+        }
+        $types = [self::TYPE_CHOICE, self::TYPE_TEXT, self::TYPE_NUMBER];
+        if (!in_array($question->type ?? null, $types, true)) {
+            return get_string('questiontype', 'miniappbackend_questionnaire');
+        }
+        if (isset($question->optional) && !is_bool($question->optional)) {
+            return get_string('mustbeboolean', 'miniappbackend_questionnaire', 'optional');
+        }
+        foreach (self::HIDDEN_KEYS as $key) {
+            if (isset($question->$key) && !$question->$key instanceof \stdClass) {
+                return get_string('mustbeobject', 'miniappbackend_questionnaire', $key);
+            }
+        }
+
+        if ($question->type === self::TYPE_CHOICE) {
+            if (isset($question->multiple) && !is_bool($question->multiple)) {
+                return get_string('mustbeboolean', 'miniappbackend_questionnaire', 'multiple');
+            }
+            $options = $question->options ?? null;
+            if (!is_array($options) || !$options) {
+                return get_string('questionoptions', 'miniappbackend_questionnaire');
+            }
+            $optionids = [];
+            foreach ($options as $option) {
+                $id = $option instanceof \stdClass ? ($option->id ?? null) : null;
+                if (!is_string($id) || $id === '' || isset($optionids[$id])) {
+                    return get_string('questionoptions', 'miniappbackend_questionnaire');
+                }
+                $optionids[$id] = true;
+            }
+        } else if ($question->type === self::TYPE_NUMBER) {
+            foreach (['min', 'max', 'step'] as $key) {
+                if (isset($question->$key) && !self::is_number($question->$key)) {
+                    return get_string('mustbenumber', 'miniappbackend_questionnaire', $key);
+                }
+            }
+            if (isset($question->min) && isset($question->max) && $question->min > $question->max) {
+                return get_string('questionminmax', 'miniappbackend_questionnaire');
+            }
+            if (isset($question->step) && $question->step <= 0) {
+                return get_string('questionstep', 'miniappbackend_questionnaire');
+            }
+        }
+
+        return isset($question->grading) ? self::validate_grading($question) : null;
+    }
+
+    /**
+     * Validates the grading data of a question
+     *
+     * @param \stdClass $question question with the valid keys of its type
+     * @return string|null the problem, or null if the grading data is valid
+     */
+    protected static function validate_grading(\stdClass $question): ?string {
+        $grading = $question->grading;
+        foreach (array_keys((array)$grading) as $key) {
+            if (!in_array($key, self::GRADING_KEYS, true)) {
+                $a = ['key' => $key, 'allowed' => implode(', ', self::GRADING_KEYS)];
+                return get_string('gradingunknownkey', 'miniappbackend_questionnaire', $a);
+            }
+        }
+        if (isset($grading->maxgrade) && (!self::is_number($grading->maxgrade) || $grading->maxgrade < 0)) {
+            return get_string('gradingmaxgrade', 'miniappbackend_questionnaire');
+        }
+        if (isset($grading->casesensitive) && ($question->type !== self::TYPE_TEXT || !is_bool($grading->casesensitive))) {
+            return get_string('gradingcasesensitive', 'miniappbackend_questionnaire');
+        }
+        if (!isset($grading->correct)) {
+            if (isset($grading->maxgrade) && $grading->maxgrade > 0) {
+                return get_string('gradingnocorrect', 'miniappbackend_questionnaire');
+            }
+            return null;
+        }
+
+        $correct = $grading->correct;
+        if ($question->type === self::TYPE_CHOICE) {
+            $optionids = array_column($question->options, 'id');
+            $valid = is_array($correct) && $correct && count(array_unique($correct, SORT_REGULAR)) === count($correct);
+            foreach ($valid ? $correct : [] as $id) {
+                $valid = $valid && is_string($id) && in_array($id, $optionids, true);
+            }
+            return $valid ? null : get_string('gradingcorrectchoice', 'miniappbackend_questionnaire');
+        } else if ($question->type === self::TYPE_TEXT) {
+            $valid = is_array($correct) && $correct;
+            foreach ($valid ? $correct : [] as $answer) {
+                $valid = $valid && is_string($answer) && trim($answer) !== '';
+            }
+            return $valid ? null : get_string('gradingcorrecttext', 'miniappbackend_questionnaire');
+        }
+        $valid = is_array($correct) && $correct;
+        foreach ($valid ? $correct : [] as $answer) {
+            $valid = $valid && (self::is_number($answer) || ($answer instanceof \stdClass && self::is_number($answer->value ?? null)
+                && (!isset($answer->tolerance) || (self::is_number($answer->tolerance) && $answer->tolerance >= 0))));
+        }
+        return $valid ? null : get_string('gradingcorrectnumber', 'miniappbackend_questionnaire');
+    }
+
+    /**
+     * Whether a value is a number in JSON
+     *
+     * @param mixed $value
+     * @return bool
+     */
+    public static function is_number(mixed $value): bool {
+        return is_int($value) || is_float($value);
+    }
+
+    /**
+     * The question with this id
+     *
+     * @param string $id
+     * @return \stdClass|null
+     */
+    public function get_question(string $id): ?\stdClass {
+        foreach ($this->questions as $question) {
+            if ($question->id === $id) {
+                return $question;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Maximum mark of a question, 0 if it is not graded
+     *
+     * @param \stdClass $question
+     * @return float
+     */
+    public static function get_maxmark(\stdClass $question): float {
+        if (!isset($question->grading->correct)) {
+            return 0.0;
+        }
+        return (float)($question->grading->maxgrade ?? 1);
+    }
+
+    /**
+     * Whether any question is graded
+     *
+     * @return bool
+     */
+    public function is_graded(): bool {
+        foreach ($this->questions as $question) {
+            if (self::get_maxmark($question) > 0) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * The questions as the app receives them in a view
+     *
+     * Students get them without the grading data, the feedback and the teacher-only data; teachers get them
+     * without the grading data.
+     *
+     * @param string $view constants::VIEW_STUDENT or constants::VIEW_TEACHER
+     * @return \stdClass[]
+     */
+    public function export_questions(string $view): array {
+        $hidden = $view === constants::VIEW_TEACHER ? ['grading'] : self::HIDDEN_KEYS;
+        return array_map(function (\stdClass $question) use ($hidden) {
+            $copy = clone $question;
+            foreach ($hidden as $key) {
+                unset($copy->$key);
+            }
+            return $copy;
+        }, $this->questions);
+    }
+}

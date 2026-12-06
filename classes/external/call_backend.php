@@ -23,6 +23,7 @@ use core_external\external_single_structure;
 use core_external\external_value;
 use mod_miniapp\backend;
 use mod_miniapp\constants;
+use mod_miniapp\files;
 
 /**
  * Implementation of web service mod_miniapp_call_backend
@@ -86,7 +87,7 @@ class call_backend extends external_api {
         }
         foreach ($results as $i => $result) {
             if (is_array($result) && array_key_exists('result', $result)) {
-                $json = json_encode($result['result']);
+                $json = json_encode(files::rewrite_urls_in_data($result['result'], $cm));
                 if ($json === false) {
                     throw new \coding_exception('The backend returned a result that JSON cannot encode');
                 }

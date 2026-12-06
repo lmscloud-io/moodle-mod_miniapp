@@ -31,11 +31,15 @@ class attempts {
     /**
      * Whether the current user can make attempts that are stored; without it the app shows a preview
      *
+     * The user must be an active participant, as in the teacher view: actively enrolled and with the capability
+     * from a role. Administrators get a preview unless they are enrolled as students.
+     *
      * @param \cm_info $cm
      * @return bool
      */
     public static function can_submit(\cm_info $cm): bool {
-        return has_capability('mod/miniapp:submit', $cm->context);
+        return is_enrolled($cm->context, null, '', true)
+            && has_capability('mod/miniapp:submit', $cm->context, null, false);
     }
 
     /**
@@ -296,7 +300,8 @@ class attempts {
      *
      * @param \stdClass $miniapp record from the miniapp table
      * @param int $userid only this user, 0 for all users
-     * @return \stdClass[] userid => grade with userid, rawgrade and datesubmitted; empty unless graded in points
+     * @return \stdClass[] userid => grade with userid, rawgrade (null if no finished attempt has a score) and
+     *     datesubmitted, for the users with finished attempts; empty unless graded in points
      */
     public static function get_user_grades(\stdClass $miniapp, int $userid = 0): array {
         global $DB;
@@ -304,7 +309,7 @@ class attempts {
             return [];
         }
         $params = ['miniappid' => $miniapp->id, 'status' => constants::ATTEMPT_STATUS_FINISHED];
-        $where = 'miniappid = :miniappid AND status = :status AND rawgrade IS NOT NULL';
+        $where = 'miniappid = :miniappid AND status = :status';
         if ($userid) {
             $where .= ' AND userid = :userid';
             $params['userid'] = $userid;
@@ -319,10 +324,11 @@ class attempts {
         $method = backend::create($miniapp)->get_grade_method();
         $grades = [];
         foreach ($byuser as $id => $attempts) {
-            $score = self::aggregate_scores(array_map(fn($a) => (float)$a->rawgrade, $attempts), $method);
+            $scored = array_values(array_filter($attempts, fn($a) => $a->rawgrade !== null));
+            $score = $scored ? self::aggregate_scores(array_map(fn($a) => (float)$a->rawgrade, $scored), $method) : null;
             $grades[$id] = (object)[
                 'userid' => $id,
-                'rawgrade' => $score * $miniapp->grade,
+                'rawgrade' => $score === null ? null : $score * $miniapp->grade,
                 'datesubmitted' => (int)end($attempts)->timefinished,
             ];
         }

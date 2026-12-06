@@ -82,7 +82,7 @@ final class modules_test extends \advanced_testcase {
             'courseid' => $course->id,
             'modules' => [
                 ['name' => 'Poll', 'section' => 1, 'content' => '<p>Vote</p>', 'teachercontent' => '<p>Results</p>',
-                    'backend' => 'questionnaire', 'backendconfig' => '{"a": 1}', 'width' => '800px', 'height' => '80vh',
+                    'backend' => 'questionnaire', 'backendconfig' => '{"maxattempts": 2}', 'width' => '800px', 'height' => '80vh',
                     'grade' => 10, 'gradepass' => 6, 'groupmode' => VISIBLEGROUPS],
                 ['name' => 'Bad width', 'width' => '100'],
                 ['name' => 'Bad config', 'backendconfig' => '{a: 1}'],
@@ -101,7 +101,7 @@ final class modules_test extends \advanced_testcase {
         $this->assertSame('<p>Vote</p>', $poll->content);
         $this->assertSame('<p>Results</p>', $poll->teachercontent);
         $this->assertSame('questionnaire', $poll->backend);
-        $this->assertSame('{"a": 1}', $poll->backendconfig);
+        $this->assertSame('{"maxattempts": 2}', $poll->backendconfig);
         $this->assertSame(['width' => '800px', 'height' => '80vh'], json_decode($poll->displayconfig, true));
         $this->assertEquals(10, $poll->grade);
         $this->assertEquals(6, self::get_grade_item($poll->id, $course->id)->gradepass);
@@ -128,7 +128,7 @@ final class modules_test extends \advanced_testcase {
         $result = self::call('mod_miniapp_create_modules', [
             'courseid' => $course->id,
             'modules' => [['name' => 'Game', 'content' => '<p>Play</p>', 'width' => '90vw', 'height' => '500px',
-                'backend' => 'questionnaire', 'backendconfig' => '[]', 'grade' => 20, 'gradepass' => 10]],
+                'backend' => 'questionnaire', 'backendconfig' => '{"questions": []}', 'grade' => 20, 'gradepass' => 10]],
         ]);
         $cmid = $result['modules'][0]['cmid'];
         $miniappid = $result['modules'][0]['miniappid'];

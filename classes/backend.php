@@ -134,7 +134,7 @@ class backend {
      * @param \cm_info $cm course module of the activity
      * @param string $view the view that displays the app: constants::VIEW_STUDENT, or constants::VIEW_TEACHER for a
      *     user who can view the submissions
-     * @return mixed data that JSON can encode, with arrays for objects
+     * @return mixed data that JSON can encode, with arrays or \stdClass for objects
      */
     public function get_init_data(\cm_info $cm, string $view): mixed {
         return null;
@@ -164,6 +164,14 @@ class backend {
     }
 
     /**
+     * Recalculates the scores of the finished attempts after the configuration changed
+     *
+     * The gradebook is updated afterwards from the scores.
+     */
+    public function regrade(): void {
+    }
+
+    /**
      * Handles a batch of calls of the app, sent with miniapp.call(action, data) in its frame
      *
      * The default transport sends all calls that the app made since its previous request together. This
@@ -174,8 +182,8 @@ class backend {
      *     user who can view the submissions
      * @param array[] $calls each with action (letters, digits, underscores and hyphens) and data (decoded from
      *     JSON with arrays for objects), in the order the app made them
-     * @return array[] one per call, in the same order: ['result' => data that JSON can encode] or
-     *     ['error' => message for the app]
+     * @return array[] one per call, in the same order: ['result' => data that JSON can encode, with arrays or
+     *     \stdClass for objects] or ['error' => message for the app]
      */
     public function handle_calls(\cm_info $cm, string $view, array $calls): array {
         $results = [];
