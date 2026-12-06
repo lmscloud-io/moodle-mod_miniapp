@@ -25,6 +25,7 @@
 
 defined('MOODLE_INTERNAL') || die();
 
+$string['aiwarning'] = 'The sections "Content" and "Backend" are meant to be filled in by AI. <a href="{$a}">Download the Mini app skill</a>, give it to your AI assistant and describe the activity you want. The assistant will write up to four texts for you to paste into these fields, and may recommend values for other settings.';
 $string['backend'] = 'Backend';
 $string['backend_help'] = 'Processes the data that the mini app sends to the server: stores the responses, calculates grades and completion. With "None" the mini app only displays the content.';
 $string['backendconfig'] = 'Backend configuration';

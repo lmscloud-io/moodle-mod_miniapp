@@ -46,12 +46,22 @@ class backend {
      * @return backend the backend subplugin, or the empty backend if none is configured or it is missing
      */
     public static function create(\stdClass $miniapp): backend {
-        $name = (string)($miniapp->backend ?? '');
+        $classname = self::get_class_name((string)($miniapp->backend ?? '')) ?? self::class;
+        return new $classname($miniapp);
+    }
+
+    /**
+     * Class of the backend subplugin
+     *
+     * @param string $name name of the subplugin without the type prefix
+     * @return string|null class name, or null if the subplugin is missing
+     */
+    protected static function get_class_name(string $name): ?string {
         $classname = '\\miniappbackend_' . $name . '\\backend';
         if ($name !== '' && class_exists($classname) && is_subclass_of($classname, self::class)) {
-            return new $classname($miniapp);
+            return $classname;
         }
-        return new self($miniapp);
+        return null;
     }
 
     /**
@@ -66,6 +76,36 @@ class backend {
         }
         \core_collator::asort($backends);
         return $backends;
+    }
+
+    /**
+     * Installed backend subplugins with their instructions for writing mini apps
+     *
+     * @return array[] each with name, displayname and instructions, sorted by display name
+     */
+    public static function get_installed_backends_instructions(): array {
+        $result = [];
+        foreach (self::get_installed_backends() as $name => $displayname) {
+            $classname = self::get_class_name($name);
+            $result[] = [
+                'name' => $name,
+                'displayname' => $displayname,
+                'instructions' => $classname ? trim($classname::get_instructions()) : '',
+            ];
+        }
+        return $result;
+    }
+
+    /**
+     * Instructions for writing a mini app that uses this backend
+     *
+     * They are added to the skill for AI assistants and returned by mod_miniapp_get_backends: in English,
+     * in Markdown, about what the backend does, its configuration and how the app sends data to it.
+     *
+     * @return string empty string if the backend has no instructions
+     */
+    public static function get_instructions(): string {
+        return '';
     }
 
     /**

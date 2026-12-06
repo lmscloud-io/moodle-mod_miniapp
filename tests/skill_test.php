@@ -1,0 +1,57 @@
+<?php
+// This file is part of Moodle - http://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+
+namespace mod_miniapp;
+
+#[\PHPUnit\Framework\Attributes\CoversClass(\mod_miniapp\skill::class)]
+#[\PHPUnit\Framework\Attributes\CoversClass(\mod_miniapp\backend::class)]
+/**
+ * Tests for the skill that teachers download from the activity form
+ *
+ * @covers     \mod_miniapp\skill
+ * @covers     \mod_miniapp\backend
+ * @package    mod_miniapp
+ * @category   test
+ * @copyright  Marina Glancy
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+final class skill_test extends \advanced_testcase {
+    /**
+     * The template is filled in with the defaults and the installed backends with their instructions
+     */
+    public function test_get_markdown(): void {
+        $markdown = skill::get_markdown();
+        $this->assertStringNotContainsString('{{', $markdown);
+        $this->assertStringContainsString('(a number with px, % or vw, 100% by default)', $markdown);
+        $this->assertStringContainsString(
+            "### Questionnaire\n\n" . \miniappbackend_questionnaire\backend::get_instructions(),
+            $markdown
+        );
+    }
+
+    /**
+     * Each installed backend is listed with the instructions of its class
+     */
+    public function test_get_installed_backends_instructions(): void {
+        $backends = array_column(backend::get_installed_backends_instructions(), null, 'name');
+        $this->assertSame('Questionnaire', $backends['questionnaire']['displayname']);
+        $this->assertSame(
+            \miniappbackend_questionnaire\backend::get_instructions(),
+            $backends['questionnaire']['instructions']
+        );
+        $this->assertSame('', backend::get_instructions());
+    }
+}

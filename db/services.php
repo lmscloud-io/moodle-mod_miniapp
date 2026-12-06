@@ -66,4 +66,12 @@ $functions = [
         'capabilities' => 'moodle/course:manageactivities',
         'tool_aiagent' => ['relevancescore' => 8, 'tags' => ['teacher', 'update', 'content']],
     ],
+
+    'mod_miniapp_get_backends' => [
+        'classname' => mod_miniapp\external\get_backends::class,
+        'description' => 'List (get) the backends that Mini app activities can use on this site, with instructions ' .
+            'for writing apps that send data to them.',
+        'type' => 'read',
+        'tool_aiagent' => ['relevancescore' => 6, 'tags' => ['teacher', 'content', 'grading']],
+    ],
 ];

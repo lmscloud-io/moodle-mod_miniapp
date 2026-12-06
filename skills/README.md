@@ -10,3 +10,8 @@ unless an administrator has changed them.
 
 Each file is one skill, named after its short name, in the format the AI agent's skill export writes, so a
 file can also be imported by hand.
+
+Teachers without the AI agent download a skill for any AI assistant from the activity form. Its template is
+mod_miniapp_building.md, where the installed backends and their instructions are added. The assistant cannot
+change the activity, so it writes the fields for the teacher to paste into the form; otherwise the two skills say
+the same, and a change to one usually belongs in the other.

@@ -30,7 +30,7 @@ class mod_miniapp_mod_form extends moodleform_mod {
      * Defines forms elements
      */
     public function definition() {
-        global $CFG;
+        global $CFG, $OUTPUT;
 
         $mform = $this->_form;
 
@@ -50,6 +50,9 @@ class mod_miniapp_mod_form extends moodleform_mod {
         // Content fieldset.
         $mform->addElement('header', 'contentsection', get_string('content'));
         $mform->setExpanded('contentsection');
+
+        $skillurl = new moodle_url('/mod/miniapp/skill.php');
+        $mform->addElement('html', $OUTPUT->notification(get_string('aiwarning', 'miniapp', $skillurl->out()), 'warning', false));
 
         $textareaattributes = ['rows' => 5, 'cols' => 80, 'spellcheck' => 'false'];
 

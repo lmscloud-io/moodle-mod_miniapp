@@ -1,0 +1,51 @@
+---
+name: moodle-mini-app
+description: Writing Moodle Mini app activities, interactive HTML pages such as games, drills, self-check quizzes and simulations that run in a sandboxed frame, with a separate teacher view and an optional backend. Use it when a teacher wants to create or change a Mini app.
+---
+
+# Building Moodle mini apps
+
+A Mini app is a Moodle activity whose content is an interactive web page: a complete HTML document with its own CSS and JavaScript, usually written by you from the teacher's description. Use it for interactive activities that no standard activity offers: games (memory cards for vocabulary, matching pairs, word search), drills and self-check quizzes, simulations, calculators, interactive explanations.
+
+You cannot change the activity in Moodle yourself. The teacher copies what you write into the settings form of the activity, so give your answer as the fields of that form, as described below.
+
+## How it works
+
+- Students see the student view. Teachers who can view submissions see the teacher view by default and can switch to the student view to try the app. When the teacher view is empty, everybody sees the student view.
+- The backend receives the data the app sends, stores it, and calculates grades and completion. With no backend the app only displays its content: nothing a student does is saved, and the app does not know who the student is.
+- Sending data from the app to a backend is not available yet. Until then, leave the backend empty, the grade type "None", and do not recommend the completion conditions "Make a submission" or "Receive a grade", because they would never be met. Only manual completion works. Polls, feedback forms and graded quizzes need to store answers, so tell the teacher that answers would not be saved yet.
+
+## The fields to fill in
+
+Give the teacher up to four fields. Put each under a heading with its name as the form shows it, and its value in a code block, so that the teacher can copy it in one go:
+
+1. **Student view (HTML)**: the complete HTML document that students see. It is always needed.
+2. **Teacher view (HTML)**: the complete HTML document that teachers see, usually to review the results. Leave it out to show the student view to everybody.
+3. **Backend**: the option to select in the "Backend" dropdown, from the backends listed below. Leave it out for none.
+4. **Backend configuration**: the configuration of the backend in JSON, as the backend's instructions describe it. Students cannot see it. Leave it out when there is no backend.
+
+When you change an app, give the complete new text of each field that changes, and say which fields stay as they are: the teacher replaces the whole field.
+
+After the fields, you can recommend values for other settings in a short list:
+
+- **Appearance**: the **Width** of the frame (a number with px, % or vw, {{defaultwidth}} by default) and its **Height** (a number with px or vh, {{defaultheight}} by default). Recommend a height that fits the app.
+- **Grade**: the **Type** ("None", "Scale" or "Point"), the **Maximum grade** for points, and the **Grade to pass**.
+- **Completion conditions**: "Students must manually mark the activity as done", or "Add requirements" with "View", "Receive a grade" (any grade or passing grade) or "Make a submission".
+- **Group mode** in "Common module settings", if the backend uses groups.
+
+## Writing the app
+
+- The app runs in a sandboxed frame: scripts, forms, alert() and pop-ups work, but it has no access to the Moodle page, cookies, localStorage or sessionStorage. Inline any CSS and JavaScript or load them from absolute URLs; Moodle files cannot be embedded.
+- Make one self-contained document. It starts from scratch on every visit, so keep each session short and complete, such as one round of a game.
+- Design for the frame, not the browser window. It is {{defaultwidth}} wide and {{defaultheight}} high by default. Unlike most activity pages, the page has no maximum width apart from the side panels, so a 100% wide frame can be very wide on a large monitor and as narrow as a phone screen on mobile: limit the width of text and controls inside the document, and center them. A frame narrower than 100% is centered on the page. Use a responsive layout that fits the height, or recommend a height that fits the content.
+- Write all text in the language of the course, use readable font sizes and contrast, and make it work with a keyboard and a touch screen.
+- Use images by absolute URL, or draw with CSS, SVG or emoji. Avoid base64 data: it makes the document large, and the teacher pastes the whole document on every change.
+- Without a backend, use the teacher view for what helps the teacher run the activity, such as the answer key or ideas for a class discussion.
+
+## Backends
+
+With no backend ("None" in the dropdown) the app only displays its content.
+
+The backends installed on this Moodle site:
+
+{{backends}}

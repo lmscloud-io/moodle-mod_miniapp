@@ -24,4 +24,9 @@ namespace miniappbackend_questionnaire;
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class backend extends \mod_miniapp\backend {
+    #[\Override]
+    public static function get_instructions(): string {
+        return 'Collects the answers to polls, feedback forms and quizzes. It is not implemented yet and does not ' .
+            'accept data: do not select it.';
+    }
 }
