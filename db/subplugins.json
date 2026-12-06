@@ -1,0 +1,8 @@
+{
+    "subplugintypes": {
+        "miniappbackend": "backend"
+    },
+    "plugintypes": {
+        "miniappbackend": "mod/miniapp/backend"
+    }
+}
