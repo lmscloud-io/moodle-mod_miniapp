@@ -22,8 +22,11 @@
     Context variables required for this template:
     * hasviews - whether to display the switch between the views
     * views - list of views, each with url, name and active
+    * groupselector - HTML of the group selector, in the teacher view of an activity with groups
     * hascontent - whether there is content to display
     * content - HTML displayed in the frame
+    * config - JSON configuration of the bridge between the frame and the page, for mod_miniapp/bridge
+    * pagemodule - AMD module that handles the calls of the app
     * sandbox - value of the sandbox attribute of the frame
     * width - CSS width of the frame
     * height - CSS height of the frame
@@ -36,8 +39,11 @@
             {"url": "#", "name": "Student view", "active": true},
             {"url": "#", "name": "Teacher view", "active": false}
         ],
+        "groupselector": "",
         "hascontent": true,
         "content": "<p>Hello world</p>",
+        "config": "{\"cmid\": 1, \"view\": \"student\", \"nonce\": \"abc\", \"interval\": 1000, \"initdata\": null}",
+        "pagemodule": "mod_miniapp/transport",
         "sandbox": "allow-scripts",
         "width": "100%",
         "height": "600px",
@@ -52,9 +58,16 @@
         {{/views}}
     </div>
     {{/hasviews}}
+    {{{groupselector}}}
     {{#hascontent}}
-    <iframe class="mod_miniapp-frame d-block mw-100 mx-auto border-0" sandbox="{{sandbox}}" srcdoc="{{content}}" title="{{title}}"
-        style="width: {{width}}; height: {{height}};"></iframe>
+    <iframe id="{{uniqid}}-frame" class="mod_miniapp-frame d-block mw-100 mx-auto border-0" sandbox="{{sandbox}}"
+        srcdoc="{{content}}" title="{{title}}" style="width: {{width}}; height: {{height}};"
+        data-config="{{config}}"></iframe>
+    {{#js}}
+    require(['mod_miniapp/bridge', '{{pagemodule}}'], function(bridge, pagemodule) {
+        bridge.init('{{uniqid}}-frame', pagemodule);
+    });
+    {{/js}}
     {{/hascontent}}
     {{^hascontent}}
     <div class="alert alert-info">{{#str}}nocontent, mod_miniapp{{/str}}</div>

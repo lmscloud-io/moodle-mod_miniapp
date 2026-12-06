@@ -52,6 +52,14 @@ $capabilities = [
         'clonepermissionsfrom' => 'moodle/course:manageactivities',
     ],
 
+    'mod/miniapp:submit' => [
+        'captype' => 'write',
+        'contextlevel' => CONTEXT_MODULE,
+        'archetypes' => [
+            'student' => CAP_ALLOW,
+        ],
+    ],
+
     'mod/miniapp:viewsubmissions' => [
         'captype' => 'read',
         'riskbitmask' => RISK_PERSONAL,

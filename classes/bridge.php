@@ -1,0 +1,51 @@
+<?php
+// This file is part of Moodle - http://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+
+namespace mod_miniapp;
+
+/**
+ * Communication between the mini app in its frame and its backend
+ *
+ * The frame has no access to the Moodle session. The bridge script added to the app's document posts the
+ * calls of the app to the page (amd/src/bridge.js), which sends them to the server with
+ * mod_miniapp_call_backend, at most one request every constants::BRIDGE_INTERVAL ms.
+ *
+ * @package    mod_miniapp
+ * @copyright  Marina Glancy
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+class bridge {
+    /**
+     * Adds the bridge script to the top of the app's document
+     *
+     * @param string $content HTML of the app
+     * @param string $nonce random string of the page, that the page checks when the app connects
+     * @return string
+     */
+    public static function inject(string $content, string $nonce): string {
+        global $CFG;
+        $url = parse_url($CFG->wwwroot);
+        $origin = $url['scheme'] . '://' . $url['host'] . (isset($url['port']) ? ':' . $url['port'] : '');
+        $script = '<script data-origin="' . s($origin) . '" data-nonce="' . s($nonce) . '">' .
+            file_get_contents($CFG->dirroot . '/mod/miniapp/js/miniapp.js') . '</script>';
+
+        // A script before the doctype would switch the document to quirks mode.
+        if (preg_match('/^\s*<!doctype[^>]*>/i', $content, $matches)) {
+            return $matches[0] . $script . substr($content, strlen($matches[0]));
+        }
+        return $script . $content;
+    }
+}

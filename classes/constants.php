@@ -30,6 +30,27 @@ class constants {
     /** @var string Status of a finished attempt */
     public const ATTEMPT_STATUS_FINISHED = 'finished';
 
+    /** @var string Grade method: the highest score of the finished attempts counts */
+    public const GRADE_HIGHEST = 'highest';
+
+    /** @var string Grade method: the score of the last finished attempt counts */
+    public const GRADE_LAST = 'last';
+
+    /** @var string Grade method: the score of the first finished attempt counts */
+    public const GRADE_FIRST = 'first';
+
+    /** @var string Grade method: the average score of the finished attempts counts */
+    public const GRADE_AVERAGE = 'average';
+
+    /** @var string Attempts for the teacher: the last finished attempt of each user and the attempt in progress */
+    public const ATTEMPTS_LAST = 'last';
+
+    /** @var string Attempts for the teacher: the finished attempt with the highest score of each user */
+    public const ATTEMPTS_BEST = 'best';
+
+    /** @var string Attempts for the teacher: all attempts */
+    public const ATTEMPTS_ALL = 'all';
+
     /** @var string Default width of the iframe */
     public const DEFAULT_WIDTH = '100%';
 
@@ -59,4 +80,10 @@ class constants {
 
     /** @var string Placeholder for the base URL of the files in the content */
     public const FILES_PLACEHOLDER = '@@PLUGINFILE@@';
+
+    /** @var int Minimum time between two requests of the default transport with the calls of the app, in ms */
+    public const BRIDGE_INTERVAL = 1000;
+
+    /** @var string AMD module on the page that handles the calls of the app, unless the backend has its own */
+    public const BRIDGE_DEFAULT_MODULE = 'mod_miniapp/transport';
 }

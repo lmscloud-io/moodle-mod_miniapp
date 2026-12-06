@@ -55,4 +55,28 @@ final class files_test extends \advanced_testcase {
         miniapp_delete_instance($miniapp->id);
         $this->assertFalse($DB->record_exists('user_private_key', ['script' => constants::USER_KEY_SCRIPT]));
     }
+
+    /**
+     * The placeholder is replaced in every string of the data, with one key for all of them
+     */
+    public function test_rewrite_urls_in_data(): void {
+        global $CFG, $DB;
+        $this->resetAfterTest();
+        $course = $this->getDataGenerator()->create_course();
+        $this->setUser($this->getDataGenerator()->create_and_enrol($course, 'student'));
+        $miniapp = $this->getDataGenerator()->create_module('miniapp', ['course' => $course->id]);
+        $cm = get_fast_modinfo($course)->get_cm($miniapp->cmid);
+
+        $data = ['questions' => [['id' => 'q1', 'image' => '@@PLUGINFILE@@/q1.png', 'max' => 5]], 'none' => null];
+        $plain = ['a' => 'No files', 'b' => [1, true]];
+        $this->assertSame($plain, files::rewrite_urls_in_data($plain, $cm));
+        $this->assertNull(files::rewrite_urls_in_data(null, $cm));
+        $this->assertFalse($DB->record_exists('user_private_key', ['script' => constants::USER_KEY_SCRIPT]));
+
+        $result = files::rewrite_urls_in_data($data + ['sound' => '@@PLUGINFILE@@/a.mp3'], $cm);
+        $key = $DB->get_field('user_private_key', 'value', ['script' => constants::USER_KEY_SCRIPT], MUST_EXIST);
+        $url = "{$CFG->wwwroot}/mod/miniapp/file.php/{$cm->id}/{$key}";
+        $this->assertSame(['questions' => [['id' => 'q1', 'image' => $url . '/q1.png', 'max' => 5]], 'none' => null,
+            'sound' => $url . '/a.mp3'], $result);
+    }
 }

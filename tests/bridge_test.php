@@ -1,0 +1,48 @@
+<?php
+// This file is part of Moodle - http://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+
+namespace mod_miniapp;
+
+#[\PHPUnit\Framework\Attributes\CoversClass(\mod_miniapp\bridge::class)]
+/**
+ * Tests for the bridge script added to the app's document
+ *
+ * @covers     \mod_miniapp\bridge
+ * @package    mod_miniapp
+ * @category   test
+ * @copyright  Marina Glancy
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+final class bridge_test extends \advanced_testcase {
+    /**
+     * The script goes after the doctype, or at the top of a document without it
+     */
+    public function test_inject(): void {
+        global $CFG;
+        $this->resetAfterTest();
+        $CFG->wwwroot = 'https://example.com:8080/moodle';
+        $script = '<script data-origin="https://example.com:8080" data-nonce="abc">';
+
+        $content = bridge::inject("<!DOCTYPE html>\n<html><body>App</body></html>", 'abc');
+        $this->assertStringStartsWith('<!DOCTYPE html>' . $script, $content);
+        $this->assertStringContainsString('window.miniapp', $content);
+        $this->assertStringEndsWith("</script>\n<html><body>App</body></html>", $content);
+
+        $content = bridge::inject('<p>App</p>', 'abc');
+        $this->assertStringStartsWith($script, $content);
+        $this->assertStringEndsWith('</script><p>App</p>', $content);
+    }
+}

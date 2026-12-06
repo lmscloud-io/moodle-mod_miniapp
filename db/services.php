@@ -67,6 +67,15 @@ $functions = [
         'tool_aiagent' => ['relevancescore' => 8, 'tags' => ['teacher', 'update', 'content']],
     ],
 
+    // Called by the page that displays the mini app, with the calls that the app in its frame makes.
+    'mod_miniapp_call_backend' => [
+        'classname' => mod_miniapp\external\call_backend::class,
+        'description' => 'Pass the calls that a Mini app makes in its frame to the backend of the activity.',
+        'type' => 'write',
+        'capabilities' => 'mod/miniapp:view',
+        'ajax' => true,
+    ],
+
     'mod_miniapp_get_backends' => [
         'classname' => mod_miniapp\external\get_backends::class,
         'description' => 'List (get) the backends that Mini app activities can use on this site, with instructions ' .

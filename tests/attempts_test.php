@@ -1,0 +1,191 @@
+<?php
+// This file is part of Moodle - http://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+
+namespace mod_miniapp;
+
+#[\PHPUnit\Framework\Attributes\CoversClass(\mod_miniapp\attempts::class)]
+#[\PHPUnit\Framework\Attributes\CoversClass(\mod_miniapp\event\attempt_started::class)]
+#[\PHPUnit\Framework\Attributes\CoversClass(\mod_miniapp\event\attempt_submitted::class)]
+#[\PHPUnit\Framework\Attributes\CoversFunction('miniapp_update_grades')]
+/**
+ * Tests for the attempts of the users
+ *
+ * @covers     \mod_miniapp\attempts
+ * @covers     \mod_miniapp\event\attempt_started
+ * @covers     \mod_miniapp\event\attempt_submitted
+ * @covers     ::miniapp_update_grades
+ * @package    mod_miniapp
+ * @category   test
+ * @copyright  Marina Glancy
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+final class attempts_test extends \advanced_testcase {
+    /**
+     * Starting, saving and finishing attempts, with the events and the completion
+     */
+    public function test_lifecycle(): void {
+        global $CFG;
+        require_once($CFG->libdir . '/completionlib.php');
+        $this->resetAfterTest();
+        $course = $this->getDataGenerator()->create_course(['enablecompletion' => 1]);
+        $user = $this->getDataGenerator()->create_and_enrol($course, 'student');
+        $miniapp = $this->getDataGenerator()->create_module('miniapp', ['course' => $course->id,
+            'completion' => COMPLETION_TRACKING_AUTOMATIC, 'completionsubmit' => 1]);
+        $cm = get_fast_modinfo($course)->get_cm($miniapp->cmid);
+        $completion = new \completion_info($course);
+        $sink = $this->redirectEvents();
+
+        $attempt = attempts::start($cm, $user->id, ['answers' => []]);
+        $this->assertEquals(1, $attempt->attempt);
+        $this->assertSame(constants::ATTEMPT_STATUS_INPROGRESS, $attempt->status);
+        $this->assertEquals($attempt->id, attempts::get_current($cm, $user->id)->id);
+        $events = array_values(array_filter($sink->get_events(), fn($e) => $e instanceof event\attempt_started));
+        $this->assertCount(1, $events);
+        $this->assertEquals($user->id, $events[0]->relateduserid);
+        $this->assertEquals($attempt->id, $events[0]->objectid);
+
+        attempts::save($attempt, ['answers' => ['q1' => 'a']]);
+        $this->assertSame(['answers' => ['q1' => 'a']], attempts::export(attempts::get_last($cm, $user->id))['data']);
+        $this->assertEquals(COMPLETION_INCOMPLETE, $completion->get_data($cm, false, $user->id)->completionstate);
+
+        $sink->clear();
+        attempts::finish($cm, $attempt, ['answers' => ['q1' => 'b']], 1.5);
+        $exported = attempts::export(attempts::get_last($cm, $user->id));
+        $this->assertSame(constants::ATTEMPT_STATUS_FINISHED, $exported['status']);
+        $this->assertSame(['answers' => ['q1' => 'b']], $exported['data']);
+        $this->assertSame(1.0, $exported['rawgrade']);
+        $this->assertGreaterThan(0, $exported['timefinished']);
+        $this->assertNull(attempts::get_current($cm, $user->id));
+        $events = array_values(array_filter($sink->get_events(), fn($e) => $e instanceof event\attempt_submitted));
+        $this->assertCount(1, $events);
+        $this->assertEquals(COMPLETION_COMPLETE, $completion->get_data($cm, false, $user->id)->completionstate);
+
+        // A finished attempt cannot change, and the next attempt gets the next number.
+        try {
+            attempts::save($attempt, null);
+            $this->fail('Exception expected');
+        } catch (\moodle_exception $e) {
+            $this->assertSame('attemptfinished', $e->errorcode);
+        }
+        $second = attempts::start($cm, $user->id);
+        $this->assertEquals(2, $second->attempt);
+        $this->assertNull(attempts::export($second)['data']);
+        $this->assertCount(2, attempts::get_user_attempts($cm, $user->id));
+        $this->expectException(\coding_exception::class);
+        attempts::start($cm, $user->id);
+    }
+
+    /**
+     * The gradebook gets the highest score of the finished attempts, times the maximum grade
+     */
+    public function test_grades(): void {
+        global $CFG, $DB;
+        require_once($CFG->libdir . '/gradelib.php');
+        $this->resetAfterTest();
+        $course = $this->getDataGenerator()->create_course();
+        $user = $this->getDataGenerator()->create_and_enrol($course, 'student');
+        $miniapp = $this->getDataGenerator()->create_module('miniapp', ['course' => $course->id, 'grade' => 10]);
+        $cm = get_fast_modinfo($course)->get_cm($miniapp->cmid);
+        $grade = function () use ($course, $miniapp, $user) {
+            $grades = grade_get_grades($course->id, 'mod', 'miniapp', $miniapp->id, $user->id);
+            return $grades->items[0]->grades[$user->id]->grade;
+        };
+
+        foreach ([0.5, 0.8, 0.6] as $score) {
+            attempts::finish($cm, attempts::start($cm, $user->id), null, $score);
+        }
+        $this->assertEquals(8.0, $grade());
+
+        // An attempt without a score and an attempt in progress do not count.
+        attempts::finish($cm, attempts::start($cm, $user->id), null, null);
+        attempts::start($cm, $user->id);
+        $this->assertEquals(8.0, $grade());
+
+        // A new maximum grade applies to the scores.
+        $record = $DB->get_record('miniapp', ['id' => $miniapp->id]);
+        $record->grade = 20;
+        miniapp_update_grades($record);
+        $this->assertEquals(16.0, $grade());
+
+        // With a scale, the scores do not go to the gradebook.
+        $record->grade = -$this->getDataGenerator()->create_scale()->id;
+        $this->assertSame([], attempts::get_user_grades($record));
+    }
+
+    /**
+     * Each grade method picks the score that counts
+     */
+    public function test_aggregate_scores(): void {
+        $scores = [0.5, 0.8, 0.6];
+        $this->assertEquals(0.8, attempts::aggregate_scores($scores, constants::GRADE_HIGHEST));
+        $this->assertEquals(0.5, attempts::aggregate_scores($scores, constants::GRADE_FIRST));
+        $this->assertEquals(0.6, attempts::aggregate_scores($scores, constants::GRADE_LAST));
+        $this->assertEqualsWithDelta(0.63333, attempts::aggregate_scores($scores, constants::GRADE_AVERAGE), 0.00001);
+    }
+
+    /**
+     * Teachers get the attempts of the active participants of their groups
+     */
+    public function test_get_for_teacher(): void {
+        $this->resetAfterTest();
+        $generator = $this->getDataGenerator();
+        $course = $generator->create_course(['groupmode' => SEPARATEGROUPS, 'groupmodeforce' => 1]);
+        $miniapp = $generator->create_module('miniapp', ['course' => $course->id]);
+        $cm = get_fast_modinfo($course)->get_cm($miniapp->cmid);
+        $group1 = $generator->create_group(['courseid' => $course->id]);
+        $group2 = $generator->create_group(['courseid' => $course->id]);
+        $users = [];
+        $members = ['s1' => $group1, 's2' => $group2, 's3' => $group1, 'suspended' => $group1, 'teacher' => $group1];
+        foreach ($members as $name => $group) {
+            $users[$name] = $generator->create_and_enrol($course, $name === 'teacher' ? 'teacher' : 'student', [
+                'firstname' => $name,
+            ], 'manual', 0, 0, $name === 'suspended' ? ENROL_USER_SUSPENDED : ENROL_USER_ACTIVE);
+            $generator->create_group_member(['groupid' => $group->id, 'userid' => $users[$name]->id]);
+        }
+        foreach ([[$users['s1'], 0.9], [$users['s1'], 0.4], [$users['s2'], 0.7], [$users['suspended'], 1]] as [$user, $score]) {
+            attempts::finish($cm, attempts::start($cm, $user->id), ['score' => $score], $score);
+        }
+        attempts::start($cm, $users['s1']->id);
+
+        // The teacher sees only the first group.
+        $this->setUser($users['teacher']);
+        $this->assertSame(2, attempts::count_participants($cm));
+        $last = attempts::get_for_teacher($cm, constants::ATTEMPTS_LAST);
+        $this->assertSame([2, 3], array_column($last, 'attempt'));
+        $statuses = [constants::ATTEMPT_STATUS_FINISHED, constants::ATTEMPT_STATUS_INPROGRESS];
+        $this->assertSame($statuses, array_column($last, 'status'));
+        $this->assertSame('s1 ' . $users['s1']->lastname, $last[0]['fullname']);
+        $this->assertSame(['score' => 0.4], $last[0]['data']);
+        $best = attempts::get_for_teacher($cm, constants::ATTEMPTS_BEST);
+        $this->assertSame([1], array_column($best, 'attempt'));
+        $this->assertSame(0.9, $best[0]['rawgrade']);
+        $this->assertCount(3, attempts::get_for_teacher($cm, constants::ATTEMPTS_ALL));
+
+        // A teacher without a group sees nobody.
+        groups_remove_member($group1->id, $users['teacher']->id);
+        $this->assertSame(0, attempts::count_participants($cm));
+        $this->assertSame([], attempts::get_for_teacher($cm, constants::ATTEMPTS_ALL));
+
+        // The administrator sees all groups.
+        $this->setAdminUser();
+        $this->assertSame(3, attempts::count_participants($cm));
+        $all = attempts::get_for_teacher($cm, constants::ATTEMPTS_ALL);
+        $this->assertEqualsCanonicalizing(
+            [$users['s1']->id, $users['s1']->id, $users['s1']->id, $users['s2']->id],
+            array_column($all, 'userid')
+        );
+    }
+}

@@ -38,13 +38,44 @@ class files {
      * @return string
      */
     public static function rewrite_urls(string $content, \cm_info $cm): string {
-        global $USER;
         if (!str_contains($content, constants::FILES_PLACEHOLDER)) {
             return $content;
         }
+        return str_replace(constants::FILES_PLACEHOLDER, self::get_base_url($cm), $content);
+    }
+
+    /**
+     * Replaces the placeholder with the URL of the files in all strings of the data
+     *
+     * @param mixed $data data that JSON can encode, with arrays for objects
+     * @param \cm_info $cm
+     * @return mixed
+     */
+    public static function rewrite_urls_in_data(mixed $data, \cm_info $cm): mixed {
+        $url = null;
+        $rewrite = function (mixed $value) use (&$rewrite, &$url, $cm): mixed {
+            if (is_array($value)) {
+                return array_map($rewrite, $value);
+            }
+            if (!is_string($value) || !str_contains($value, constants::FILES_PLACEHOLDER)) {
+                return $value;
+            }
+            $url ??= self::get_base_url($cm);
+            return str_replace(constants::FILES_PLACEHOLDER, $url, $value);
+        };
+        return $rewrite($data);
+    }
+
+    /**
+     * URL of the files for the current user, that replaces the placeholder
+     *
+     * @param \cm_info $cm
+     * @return string
+     */
+    protected static function get_base_url(\cm_info $cm): string {
+        global $USER;
         $key = get_user_key(constants::USER_KEY_SCRIPT, $USER->id, $cm->id);
-        $url = \moodle_url::make_file_url('/mod/miniapp/file.php', '/' . $cm->id . '/' . $key);
-        return str_replace(constants::FILES_PLACEHOLDER, $url->out(false), $content);
+        return \moodle_url::make_file_url('/mod/miniapp/file.php', '/' . $cm->id . '/' . $key)->out(false);
     }
 
     /**

@@ -16,6 +16,8 @@
 
 namespace mod_miniapp\output;
 
+use mod_miniapp\backend;
+use mod_miniapp\bridge;
 use mod_miniapp\constants;
 use mod_miniapp\files;
 
@@ -76,13 +78,34 @@ class view implements \core\output\named_templatable, \renderable {
             }
         }
 
+        // The group selector goes above the teacher view, where the backend shows the attempts of the selected group.
+        $groupselector = '';
+        if ($this->view === constants::VIEW_TEACHER) {
+            $url = new \moodle_url($this->cm->url, ['view' => constants::VIEW_TEACHER]);
+            $groupselector = groups_print_activity_menu($this->cm, $url, true);
+        }
+
         $content = (string)($this->view === constants::VIEW_TEACHER ? $this->miniapp->teachercontent : $this->miniapp->content);
+        $hascontent = trim($content) !== '';
+        $nonce = random_string(32);
+        $backend = backend::create($this->miniapp);
+        $initdata = $hascontent ? $backend->get_init_data($this->cm, $this->view) : null;
+        $config = [
+            'cmid' => $this->cm->id,
+            'view' => $this->view,
+            'nonce' => $nonce,
+            'interval' => constants::BRIDGE_INTERVAL,
+            'initdata' => files::rewrite_urls_in_data($initdata, $this->cm),
+        ];
 
         return [
             'hasviews' => !empty($views),
             'views' => $views,
-            'hascontent' => trim($content) !== '',
-            'content' => files::rewrite_urls($content, $this->cm),
+            'groupselector' => $groupselector,
+            'hascontent' => $hascontent,
+            'content' => bridge::inject(files::rewrite_urls($content, $this->cm), $nonce),
+            'config' => json_encode($config),
+            'pagemodule' => $backend->get_page_module(),
             'sandbox' => constants::IFRAME_SANDBOX,
             'width' => $width,
             'height' => $height,

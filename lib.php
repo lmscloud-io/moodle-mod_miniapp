@@ -104,7 +104,7 @@ function miniapp_update_instance($moduleinstance, $form = null) {
 
     $DB->update_record('miniapp', $moduleinstance);
     miniapp_save_files($moduleinstance);
-    miniapp_grade_item_update($moduleinstance);
+    miniapp_update_grades($moduleinstance);
 
     $completiontimeexpected = !empty($moduleinstance->completionexpected) ? $moduleinstance->completionexpected : null;
     \core_completion\api::update_completion_date_event(
@@ -263,16 +263,22 @@ function miniapp_grade_item_delete($miniapp) {
 }
 
 /**
- * Updates the grades in the gradebook
+ * Updates the grades in the gradebook from the scores of the finished attempts
  *
- * Mini apps do not issue grades yet, so only the grade item is updated.
+ * Only an activity graded in points gets grades; with a scale, teachers grade in the gradebook.
  *
  * @param stdClass $miniapp record from the miniapp table, may have the extra cmidnumber property
  * @param int $userid update grade of this user only, 0 for all users
  * @param bool $nullifnone if a single user is specified and $nullifnone is true a grade item with a null rawgrade will be inserted
  */
 function miniapp_update_grades($miniapp, $userid = 0, $nullifnone = true) {
-    miniapp_grade_item_update($miniapp);
+    if ($grades = \mod_miniapp\attempts::get_user_grades($miniapp, (int)$userid)) {
+        miniapp_grade_item_update($miniapp, $grades);
+    } else if ($userid && $nullifnone && (int)($miniapp->grade ?? 0) > 0) {
+        miniapp_grade_item_update($miniapp, [$userid => (object)['userid' => $userid, 'rawgrade' => null]]);
+    } else {
+        miniapp_grade_item_update($miniapp);
+    }
 }
 
 /**

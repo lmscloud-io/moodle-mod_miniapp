@@ -16,6 +16,9 @@ Feature: Teachers and students open the Mini app pages without errors
       | user     | course | role           |
       | student1 | C1     | student        |
       | teacher1 | C1     | editingteacher |
+    And the following "groups" exist:
+      | name    | course | idnumber |
+      | Group 1 | C1     | G1       |
 
   @javascript @_file_upload
   Scenario: Teacher creates a mini app with every setting, and the teacher and the student view it
@@ -42,7 +45,12 @@ Feature: Teachers and students open the Mini app pages without errors
       | Make a submission     | 1                                                                                                                                                                           |
     And I upload "mod/miniapp/tests/fixtures/fruit.txt" file to "Files" filemanager
     And I press "Save and display"
-    # Teachers see the teacher view first, and the student view loads a file of the activity.
+    # Teachers see the teacher view first, with the group selector, and the student view loads a file of the activity.
+    And I switch to "mod_miniapp-frame" class iframe
+    And I should see "Hello teachers"
+    And I switch to the main frame
+    And the "Separate groups" select box should contain "Group 1"
+    And I set the field "Separate groups" to "Group 1"
     And I switch to "mod_miniapp-frame" class iframe
     And I should see "Hello teachers"
     And I switch to the main frame
@@ -97,3 +105,12 @@ Feature: Teachers and students open the Mini app pages without errors
     And I am on "Course 1" course homepage with editing mode on
     And I delete "Quiz game (copy)" activity
     And I should not see "Quiz game (copy)"
+
+  @javascript
+  Scenario: The app connects to the page and calls its backend
+    Given the following "activities" exist:
+      | activity | name      | course | section | content                                                                                                                                                                                                                                                                                                             |
+      | miniapp  | Call game | C1     | 1       | <p id="out">Waiting</p><script>miniapp.ready().then((data) => Promise.allSettled([1, 2, 3].map((i) => miniapp.call('ping', {i}))).then((r) => { document.getElementById('out').textContent = 'Ready with ' + JSON.stringify(data) + ', ' + r.filter((x) => x.status === 'rejected').length + ' calls failed: ' + r[0].reason.message; }));</script> |
+    When I am on the "Call game" "miniapp activity" page logged in as "student1"
+    And I switch to "mod_miniapp-frame" class iframe
+    Then I should see "Ready with null, 3 calls failed: This mini app has no backend to receive the data."

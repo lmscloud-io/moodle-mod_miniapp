@@ -126,6 +126,90 @@ class backend {
     }
 
     /**
+     * Initial data for the app, that it receives from miniapp.ready() in its frame
+     *
+     * It is prepared when the page is rendered, so the app gets it without a request to the server.
+     * The placeholder constants::FILES_PLACEHOLDER in its strings is replaced with the URL of the files.
+     *
+     * @param \cm_info $cm course module of the activity
+     * @param string $view the view that displays the app: constants::VIEW_STUDENT, or constants::VIEW_TEACHER for a
+     *     user who can view the submissions
+     * @return mixed data that JSON can encode, with arrays for objects
+     */
+    public function get_init_data(\cm_info $cm, string $view): mixed {
+        return null;
+    }
+
+    /**
+     * AMD module on the page that handles the calls of the app
+     *
+     * The module exports init(frame), where frame has cmid, view, interval and post(name, data), which posts
+     * a message that the app receives with miniapp.on(name, handler). It returns a function (action, data)
+     * that returns the result of the call or a promise of it; an error or a rejection with a message is
+     * the error of the call. The module can answer calls itself or send them to the server in any way.
+     *
+     * @return string name of the module; the default sends the calls to handle_calls() in batches
+     */
+    public function get_page_module(): string {
+        return constants::BRIDGE_DEFAULT_MODULE;
+    }
+
+    /**
+     * Which finished attempts count in the gradebook, for an activity graded in points
+     *
+     * @return string constants::GRADE_HIGHEST, GRADE_LAST, GRADE_FIRST or GRADE_AVERAGE
+     */
+    public function get_grade_method(): string {
+        return constants::GRADE_HIGHEST;
+    }
+
+    /**
+     * Handles a batch of calls of the app, sent with miniapp.call(action, data) in its frame
+     *
+     * The default transport sends all calls that the app made since its previous request together. This
+     * method passes each to handle_call(); a backend can override it to handle them together.
+     *
+     * @param \cm_info $cm course module of the activity
+     * @param string $view the view that made the calls: constants::VIEW_STUDENT, or constants::VIEW_TEACHER for a
+     *     user who can view the submissions
+     * @param array[] $calls each with action (letters, digits, underscores and hyphens) and data (decoded from
+     *     JSON with arrays for objects), in the order the app made them
+     * @return array[] one per call, in the same order: ['result' => data that JSON can encode] or
+     *     ['error' => message for the app]
+     */
+    public function handle_calls(\cm_info $cm, string $view, array $calls): array {
+        $results = [];
+        foreach ($calls as $call) {
+            try {
+                $results[] = ['result' => $this->handle_call($cm, $view, $call['action'], $call['data'])];
+            } catch (\coding_exception $e) {
+                throw $e;
+            } catch (\moodle_exception $e) {
+                $results[] = ['error' => $e->getMessage()];
+            }
+        }
+        return $results;
+    }
+
+    /**
+     * Handles a call of the app, sent with miniapp.call(action, data) in its frame
+     *
+     * @param \cm_info $cm course module of the activity
+     * @param string $view the view that made the call: constants::VIEW_STUDENT, or constants::VIEW_TEACHER for a
+     *     user who can view the submissions
+     * @param string $action name of the action, letters, digits, underscores and hyphens
+     * @param mixed $data data of the call, decoded from JSON with arrays for objects
+     * @return mixed result for the app, that JSON can encode
+     * @throws \moodle_exception the app receives its message as the error of the call
+     */
+    public function handle_call(\cm_info $cm, string $view, string $action, mixed $data): mixed {
+        if ($this->get_name() === '') {
+            throw new \moodle_exception('nobackendcalls', 'mod_miniapp');
+        }
+        throw new \moodle_exception('backendactionnotsupported', 'mod_miniapp', '', $action);
+    }
+
+    /**
      * Name of the backend subplugin
      *
      * @return string name without the type prefix, empty string for the empty backend
