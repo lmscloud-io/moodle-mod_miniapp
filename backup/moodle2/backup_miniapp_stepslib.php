@@ -35,7 +35,7 @@ class backup_miniapp_activity_structure_step extends backup_activity_structure_s
             ['id'],
             [
                 'name', 'intro', 'introformat', 'content', 'teachercontent', 'backend', 'backendconfig',
-                'displayconfig', 'grade', 'completionapp', 'timecreated', 'timemodified',
+                'displayconfig', 'grade', 'completionsubmit', 'timecreated', 'timemodified',
             ]
         );
 
@@ -44,7 +44,7 @@ class backup_miniapp_activity_structure_step extends backup_activity_structure_s
             'attempt',
             ['id'],
             [
-                'userid', 'attempt', 'status', 'data', 'rawgrade', 'completed',
+                'userid', 'attempt', 'status', 'data', 'rawgrade',
                 'timecreated', 'timemodified', 'timefinished',
             ]
         );

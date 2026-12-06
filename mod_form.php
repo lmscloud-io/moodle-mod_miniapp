@@ -61,6 +61,18 @@ class mod_miniapp_mod_form extends moodleform_mod {
         $mform->setType('teachercontent', PARAM_RAW);
         $mform->addHelpButton('teachercontent', 'teachercontent', 'miniapp');
 
+        // Backend fieldset.
+        $mform->addElement('header', 'backendsection', get_string('backend', 'miniapp'));
+
+        $backends = ['' => get_string('nobackend', 'miniapp')] + \mod_miniapp\backend::get_installed_backends();
+        $mform->addElement('select', 'backend', get_string('backend', 'miniapp'), $backends);
+        $mform->setType('backend', PARAM_PLUGIN);
+        $mform->addHelpButton('backend', 'backend', 'miniapp');
+
+        $mform->addElement('textarea', 'backendconfig', get_string('backendconfig', 'miniapp'), $textareaattributes);
+        $mform->setType('backendconfig', PARAM_RAW);
+        $mform->addHelpButton('backendconfig', 'backendconfig', 'miniapp');
+
         // Appearance fieldset.
         $mform->addElement('header', 'appearancesection', get_string('appearance'));
 
@@ -100,6 +112,44 @@ class mod_miniapp_mod_form extends moodleform_mod {
     }
 
     /**
+     * Sets the custom completion rule to 0 when it is not selected
+     *
+     * @param stdClass $data
+     */
+    public function data_postprocessing($data) {
+        parent::data_postprocessing($data);
+        if (!empty($data->completionunlocked)) {
+            $suffix = $this->get_suffix();
+            if (empty($data->{'completionsubmit' . $suffix})) {
+                $data->{'completionsubmit' . $suffix} = 0;
+            }
+        }
+    }
+
+    /**
+     * Adds the custom completion rules to the form
+     *
+     * @return array names of the added elements
+     */
+    public function add_completion_rules() {
+        $mform = $this->_form;
+
+        $completionsubmitel = 'completionsubmit' . $this->get_suffix();
+        $mform->addElement('checkbox', $completionsubmitel, '', get_string('completionsubmit', 'miniapp'));
+        return [$completionsubmitel];
+    }
+
+    /**
+     * Checks if any custom completion rule is enabled
+     *
+     * @param array $data
+     * @return bool
+     */
+    public function completion_rule_enabled($data) {
+        return !empty($data['completionsubmit' . $this->get_suffix()]);
+    }
+
+    /**
      * Validates the form data
      *
      * @param array $data
@@ -114,6 +164,11 @@ class mod_miniapp_mod_form extends moodleform_mod {
         }
         if (!preg_match(\mod_miniapp\constants::HEIGHT_REGEX, trim($data['height'] ?? ''))) {
             $errors['height'] = get_string('invalidheight', 'miniapp');
+        }
+
+        $backend = \mod_miniapp\backend::create((object)$data);
+        if ($error = $backend->validate_config((string)($data['backendconfig'] ?? ''))) {
+            $errors['backendconfig'] = $error;
         }
 
         return $errors;

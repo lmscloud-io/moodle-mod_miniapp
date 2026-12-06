@@ -25,10 +25,17 @@
 
 defined('MOODLE_INTERNAL') || die();
 
+$string['backend'] = 'Backend';
+$string['backend_help'] = 'Processes the data that the mini app sends to the server: stores the responses, calculates grades and completion. With "None" the mini app only displays the content.';
+$string['backendconfig'] = 'Backend configuration';
+$string['backendconfig_help'] = 'Configuration of the backend in JSON format. It is usually created together with the content. Students cannot see it.';
+$string['completiondetail:submit'] = 'Make a submission';
+$string['completionsubmit'] = 'Make a submission';
 $string['content'] = 'Student view (HTML)';
 $string['content_help'] = 'The page that students see. It is displayed in a sandboxed frame and can use any JavaScript and CSS.';
 $string['height'] = 'Height';
 $string['height_help'] = 'Height of the frame in px or vh (percent of the browser window height), for example 600px or 80vh.';
+$string['invalidbackendconfig'] = 'The configuration is not valid JSON: {$a}';
 $string['invalidheight'] = 'Enter a height such as 600px or 80vh.';
 $string['invalidwidth'] = 'Enter a width such as 100%, 800px or 90vw.';
 $string['miniapp:addinstance'] = 'Add a new Mini app';
@@ -36,6 +43,7 @@ $string['miniapp:view'] = 'View Mini app';
 $string['miniapp:viewsubmissions'] = 'View Mini app submissions';
 $string['modulename'] = 'Mini app';
 $string['modulenameplural'] = 'Mini apps';
+$string['nobackend'] = 'None';
 $string['nocontent'] = 'This mini app has no content yet.';
 $string['pluginadministration'] = 'Mini app administration';
 $string['pluginname'] = 'Mini app';

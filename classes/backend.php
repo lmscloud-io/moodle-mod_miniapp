@@ -55,6 +55,37 @@ class backend {
     }
 
     /**
+     * Installed backend subplugins
+     *
+     * @return array name => display name, sorted by display name
+     */
+    public static function get_installed_backends(): array {
+        $backends = [];
+        foreach (array_keys(\core_plugin_manager::instance()->get_installed_plugins('miniappbackend')) as $name) {
+            $backends[$name] = get_string('pluginname', 'miniappbackend_' . $name);
+        }
+        \core_collator::asort($backends);
+        return $backends;
+    }
+
+    /**
+     * Validates the backend configuration
+     *
+     * @param string $config configuration as entered in the form
+     * @return string|null error message, or null if the configuration is valid
+     */
+    public function validate_config(string $config): ?string {
+        if (trim($config) === '') {
+            return null;
+        }
+        json_decode($config);
+        if (json_last_error() !== JSON_ERROR_NONE) {
+            return get_string('invalidbackendconfig', 'mod_miniapp', json_last_error_msg());
+        }
+        return null;
+    }
+
+    /**
      * Name of the backend subplugin
      *
      * @return string name without the type prefix, empty string for the empty backend

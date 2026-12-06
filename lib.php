@@ -38,6 +38,14 @@ function miniapp_supports($feature) {
             return true;
         case FEATURE_BACKUP_MOODLE2:
             return true;
+        case FEATURE_GRADE_HAS_GRADE:
+            return true;
+        case FEATURE_COMPLETION_HAS_RULES:
+            return true;
+        case FEATURE_GROUPS:
+            return true;
+        case FEATURE_GROUPINGS:
+            return true;
         case FEATURE_MOD_PURPOSE:
             return MOD_PURPOSE_CONTENT;
         default:
@@ -63,6 +71,9 @@ function miniapp_add_instance($moduleinstance, $form = null) {
     $moduleinstance->displayconfig = miniapp_encode_displayconfig($moduleinstance);
 
     $id = $DB->insert_record('miniapp', $moduleinstance);
+    $moduleinstance->id = $id;
+    miniapp_grade_item_update($moduleinstance);
+
     $completiontimeexpected = !empty($moduleinstance->completionexpected) ? $moduleinstance->completionexpected : null;
     \core_completion\api::update_completion_date_event(
         $moduleinstance->coursemodule,
@@ -91,6 +102,7 @@ function miniapp_update_instance($moduleinstance, $form = null) {
     $moduleinstance->displayconfig = miniapp_encode_displayconfig($moduleinstance);
 
     $DB->update_record('miniapp', $moduleinstance);
+    miniapp_grade_item_update($moduleinstance);
 
     $completiontimeexpected = !empty($moduleinstance->completionexpected) ? $moduleinstance->completionexpected : null;
     \core_completion\api::update_completion_date_event(
@@ -136,11 +148,126 @@ function miniapp_delete_instance($id) {
         calendar_event::load($event)->delete();
     }
 
-    // Delete the attempts and the instance.
+    // Delete the grade item, the attempts and the instance.
+    miniapp_grade_item_delete($record);
     $DB->delete_records('miniapp_attempt', ['miniappid' => $id]);
     $DB->delete_records('miniapp', ['id' => $id]);
 
     return true;
+}
+
+/**
+ * Returns the information about the course module that is cached in the course modinfo
+ *
+ * @param stdClass $coursemodule record from the course_modules table
+ * @return cached_cm_info|false
+ */
+function miniapp_get_coursemodule_info($coursemodule) {
+    global $DB;
+
+    $fields = 'id, name, intro, introformat, completionsubmit';
+    if (!$miniapp = $DB->get_record('miniapp', ['id' => $coursemodule->instance], $fields)) {
+        return false;
+    }
+
+    $result = new cached_cm_info();
+    $result->name = $miniapp->name;
+
+    if ($coursemodule->showdescription) {
+        // Convert intro to html. Do not filter cached version, filters run at display time.
+        $result->content = format_module_intro('miniapp', $miniapp, $coursemodule->id, false);
+    }
+
+    // Populate the custom completion rules as key => value pairs, but only if the completion mode is 'automatic'.
+    if ($coursemodule->completion == COMPLETION_TRACKING_AUTOMATIC) {
+        $result->customdata['customcompletionrules']['completionsubmit'] = $miniapp->completionsubmit;
+    }
+
+    return $result;
+}
+
+/**
+ * Creates or updates the grade item for the given mini app instance
+ *
+ * @param stdClass $miniapp record from the miniapp table, may have the extra cmidnumber property
+ * @param array|string|null $grades grades to save, 'reset' to reset the grades, null to only update the grade item
+ * @return int GRADE_UPDATE_OK, GRADE_UPDATE_FAILED, GRADE_UPDATE_MULTIPLE or GRADE_UPDATE_ITEM_LOCKED
+ */
+function miniapp_grade_item_update($miniapp, $grades = null) {
+    global $CFG;
+    require_once($CFG->libdir . '/gradelib.php');
+
+    $item = ['itemname' => clean_param($miniapp->name, PARAM_NOTAGS)];
+    if (isset($miniapp->cmidnumber)) {
+        $item['idnumber'] = $miniapp->cmidnumber;
+    }
+
+    if ($miniapp->grade > 0) {
+        $item['gradetype'] = GRADE_TYPE_VALUE;
+        $item['grademax'] = $miniapp->grade;
+        $item['grademin'] = 0;
+    } else if ($miniapp->grade < 0) {
+        $item['gradetype'] = GRADE_TYPE_SCALE;
+        $item['scaleid'] = -$miniapp->grade;
+    } else {
+        $item['gradetype'] = GRADE_TYPE_NONE;
+    }
+
+    if ($grades === 'reset') {
+        $item['reset'] = true;
+        $grades = null;
+    }
+
+    return grade_update('mod/miniapp', $miniapp->course, 'mod', 'miniapp', $miniapp->id, 0, $grades, $item);
+}
+
+/**
+ * Deletes the grade item for the given mini app instance
+ *
+ * @param stdClass $miniapp record from the miniapp table
+ * @return int GRADE_UPDATE_OK or GRADE_UPDATE_FAILED
+ */
+function miniapp_grade_item_delete($miniapp) {
+    global $CFG;
+    require_once($CFG->libdir . '/gradelib.php');
+
+    return grade_update('mod/miniapp', $miniapp->course, 'mod', 'miniapp', $miniapp->id, 0, null, ['deleted' => 1]);
+}
+
+/**
+ * Updates the grades in the gradebook
+ *
+ * Mini apps do not issue grades yet, so only the grade item is updated.
+ *
+ * @param stdClass $miniapp record from the miniapp table, may have the extra cmidnumber property
+ * @param int $userid update grade of this user only, 0 for all users
+ * @param bool $nullifnone if a single user is specified and $nullifnone is true a grade item with a null rawgrade will be inserted
+ */
+function miniapp_update_grades($miniapp, $userid = 0, $nullifnone = true) {
+    miniapp_grade_item_update($miniapp);
+}
+
+/**
+ * Checks if the scale is used by the given mini app instance
+ *
+ * @param int $miniappid id of the mini app instance
+ * @param int $scaleid id of the scale
+ * @return bool
+ */
+function miniapp_scale_used($miniappid, $scaleid) {
+    global $DB;
+    return $scaleid && $DB->record_exists('miniapp', ['id' => $miniappid, 'grade' => -$scaleid]);
+}
+
+/**
+ * Checks if the scale is used by any mini app instance
+ *
+ * @param int $scaleid id of the scale
+ * @return bool
+ */
+function miniapp_scale_used_anywhere($scaleid) {
+    global $DB;
+    return $scaleid && $DB->record_exists('miniapp', ['grade' => -$scaleid]);
 }
 
 /**
