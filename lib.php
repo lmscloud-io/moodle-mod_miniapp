@@ -118,14 +118,14 @@ function miniapp_update_instance($moduleinstance, $form = null) {
 /**
  * Packs the display options from the form data into JSON
  *
- * @param stdClass $moduleinstance form data
+ * @param stdClass $moduleinstance form data, the options that are not in it keep the values from its displayconfig
  * @return string
  */
 function miniapp_encode_displayconfig(stdClass $moduleinstance): string {
-    return json_encode([
-        'width' => $moduleinstance->width ?? \mod_miniapp\constants::DEFAULT_WIDTH,
-        'height' => $moduleinstance->height ?? \mod_miniapp\constants::DEFAULT_HEIGHT,
-    ]);
+    $displayconfig = json_decode($moduleinstance->displayconfig ?? '', true) ?: [];
+    $displayconfig['width'] = $moduleinstance->width ?? $displayconfig['width'] ?? \mod_miniapp\constants::DEFAULT_WIDTH;
+    $displayconfig['height'] = $moduleinstance->height ?? $displayconfig['height'] ?? \mod_miniapp\constants::DEFAULT_HEIGHT;
+    return json_encode($displayconfig);
 }
 
 /**
@@ -202,13 +202,14 @@ function miniapp_grade_item_update($miniapp, $grades = null) {
         $item['idnumber'] = $miniapp->cmidnumber;
     }
 
-    if ($miniapp->grade > 0) {
+    $grade = (int)($miniapp->grade ?? 0);
+    if ($grade > 0) {
         $item['gradetype'] = GRADE_TYPE_VALUE;
-        $item['grademax'] = $miniapp->grade;
+        $item['grademax'] = $grade;
         $item['grademin'] = 0;
-    } else if ($miniapp->grade < 0) {
+    } else if ($grade < 0) {
         $item['gradetype'] = GRADE_TYPE_SCALE;
-        $item['scaleid'] = -$miniapp->grade;
+        $item['scaleid'] = -$grade;
     } else {
         $item['gradetype'] = GRADE_TYPE_NONE;
     }

@@ -1,0 +1,235 @@
+<?php
+// This file is part of Moodle - http://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+
+namespace mod_miniapp\external;
+
+use core_external\external_api;
+
+#[\PHPUnit\Framework\Attributes\CoversClass(\mod_miniapp\external\create_modules::class)]
+#[\PHPUnit\Framework\Attributes\CoversClass(\mod_miniapp\external\pre_update::class)]
+#[\PHPUnit\Framework\Attributes\CoversClass(\mod_miniapp\external\update_module::class)]
+#[\PHPUnit\Framework\Attributes\CoversClass(\mod_miniapp\external\edit_content::class)]
+#[\PHPUnit\Framework\Attributes\CoversClass(\mod_miniapp\external\helper::class)]
+/**
+ * Tests for the web service functions that create, read and change Mini app activities
+ *
+ * @covers     \mod_miniapp\external\create_modules
+ * @covers     \mod_miniapp\external\pre_update
+ * @covers     \mod_miniapp\external\update_module
+ * @covers     \mod_miniapp\external\edit_content
+ * @covers     \mod_miniapp\external\helper
+ * @package    mod_miniapp
+ * @category   test
+ * @copyright  Marina Glancy
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+final class modules_test extends \advanced_testcase {
+    /**
+     * Call a function the way a web service client does, through validation of parameters and results
+     *
+     * @param string $name Function name
+     * @param array $args
+     * @return mixed The cleaned result
+     */
+    private static function call(string $name, array $args): mixed {
+        $_POST['sesskey'] = sesskey();
+        $response = external_api::call_external_function($name, $args);
+        if ($response['error']) {
+            throw new \moodle_exception('error', 'error', '', null, json_encode($response['exception']));
+        }
+        return $response['data'];
+    }
+
+    /**
+     * Fetch the grade item of a mini app
+     *
+     * @param int $miniappid
+     * @param int $courseid
+     * @return \grade_item|false
+     */
+    private static function get_grade_item(int $miniappid, int $courseid) {
+        global $CFG;
+        require_once($CFG->libdir . '/gradelib.php');
+        return \grade_item::fetch(['itemtype' => 'mod', 'itemmodule' => 'miniapp', 'iteminstance' => $miniappid,
+            'itemnumber' => 0, 'courseid' => $courseid]);
+    }
+
+    /**
+     * Several activities are created in one call; the ones that fail are reported without stopping the others
+     */
+    public function test_create_modules(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $course = $this->getDataGenerator()->create_course(['numsections' => 2, 'groupmode' => SEPARATEGROUPS]);
+        $this->setUser($this->getDataGenerator()->create_and_enrol($course, 'editingteacher'));
+
+        $result = self::call('mod_miniapp_create_modules', [
+            'courseid' => $course->id,
+            'modules' => [
+                ['name' => 'Poll', 'section' => 1, 'content' => '<p>Vote</p>', 'teachercontent' => '<p>Results</p>',
+                    'backend' => 'questionnaire', 'backendconfig' => '{"a": 1}', 'width' => '800px', 'height' => '80vh',
+                    'grade' => 10, 'gradepass' => 6, 'groupmode' => VISIBLEGROUPS],
+                ['name' => 'Bad width', 'width' => '100'],
+                ['name' => 'Bad config', 'backendconfig' => '{a: 1}'],
+                ['name' => 'Missing backend', 'backend' => 'nosuchbackend'],
+                ['name' => 'Bad passing grade', 'grade' => 10, 'gradepass' => 11],
+                ['name' => 'Defaults'],
+            ],
+        ]);
+
+        $this->assertSame([0, 5], array_column($result['modules'], 'index'));
+        $this->assertSame([1, 2, 3, 4], array_column($result['warnings'], 'itemid'));
+        $expected = ['invalidwidth', 'generalexceptionmessage', 'backendnotinstalled', 'invalidgradepass'];
+        $this->assertSame($expected, array_column($result['warnings'], 'warningcode'));
+
+        $poll = $DB->get_record('miniapp', ['id' => $result['modules'][0]['miniappid']]);
+        $this->assertSame('<p>Vote</p>', $poll->content);
+        $this->assertSame('<p>Results</p>', $poll->teachercontent);
+        $this->assertSame('questionnaire', $poll->backend);
+        $this->assertSame('{"a": 1}', $poll->backendconfig);
+        $this->assertSame(['width' => '800px', 'height' => '80vh'], json_decode($poll->displayconfig, true));
+        $this->assertEquals(10, $poll->grade);
+        $this->assertEquals(6, self::get_grade_item($poll->id, $course->id)->gradepass);
+        $groupmode = $DB->get_field('course_modules', 'groupmode', ['id' => $result['modules'][0]['cmid']]);
+        $this->assertEquals(VISIBLEGROUPS, $groupmode);
+
+        $defaults = $DB->get_record('miniapp', ['id' => $result['modules'][1]['miniappid']]);
+        $this->assertSame('', $defaults->backend);
+        $this->assertEquals(0, $defaults->grade);
+        $this->assertSame(['width' => '100%', 'height' => '600px'], json_decode($defaults->displayconfig, true));
+        $groupmode = $DB->get_field('course_modules', 'groupmode', ['id' => $result['modules'][1]['cmid']]);
+        $this->assertEquals(SEPARATEGROUPS, $groupmode);
+    }
+
+    /**
+     * Only the fields given change, and the values read with pre_update can be sent back unchanged
+     */
+    public function test_pre_update_and_update_module(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $course = $this->getDataGenerator()->create_course();
+        $this->setUser($this->getDataGenerator()->create_and_enrol($course, 'editingteacher'));
+
+        $result = self::call('mod_miniapp_create_modules', [
+            'courseid' => $course->id,
+            'modules' => [['name' => 'Game', 'content' => '<p>Play</p>', 'width' => '90vw', 'height' => '500px',
+                'backend' => 'questionnaire', 'backendconfig' => '[]', 'grade' => 20, 'gradepass' => 10]],
+        ]);
+        $cmid = $result['modules'][0]['cmid'];
+        $miniappid = $result['modules'][0]['miniappid'];
+
+        $settings = self::call('mod_miniapp_pre_update', ['cmid' => $cmid]);
+        $this->assertArrayNotHasKey('content', $settings);
+        $this->assertSame('90vw', $settings['width']);
+        $this->assertSame('500px', $settings['height']);
+        $this->assertSame('questionnaire', $settings['backend']);
+        $this->assertEquals(10, $settings['gradepass']);
+
+        self::call('mod_miniapp_update_module', ['cmid' => $cmid, 'content' => '<p>Play again</p>']);
+        $miniapp = $DB->get_record('miniapp', ['id' => $miniappid]);
+        $this->assertSame('<p>Play again</p>', $miniapp->content);
+        $this->assertSame(['width' => '90vw', 'height' => '500px'], json_decode($miniapp->displayconfig, true));
+        $this->assertSame('questionnaire', $miniapp->backend);
+        $this->assertEquals(10, self::get_grade_item($miniappid, $course->id)->gradepass);
+
+        $settings = self::call('mod_miniapp_pre_update', ['cmid' => $cmid, 'includehtml' => true]);
+        $this->assertSame('<p>Play again</p>', $settings['content']);
+        unset($settings['miniappid'], $settings['courseid']);
+        self::call('mod_miniapp_update_module', $settings);
+        $after = $DB->get_record('miniapp', ['id' => $miniappid]);
+        unset($miniapp->timemodified, $after->timemodified);
+        $this->assertEquals($miniapp, $after);
+
+        self::call('mod_miniapp_update_module', ['cmid' => $cmid, 'height' => '70vh', 'gradepass' => 15]);
+        $miniapp = $DB->get_record('miniapp', ['id' => $miniappid]);
+        $this->assertSame(['width' => '90vw', 'height' => '70vh'], json_decode($miniapp->displayconfig, true));
+        $this->assertEquals(15, self::get_grade_item($miniappid, $course->id)->gradepass);
+    }
+
+    /**
+     * A change is checked against the stored values of the fields that are not given
+     */
+    public function test_update_module_validation(): void {
+        $this->resetAfterTest();
+        $course = $this->getDataGenerator()->create_course();
+        $this->setUser($this->getDataGenerator()->create_and_enrol($course, 'editingteacher'));
+
+        $result = self::call('mod_miniapp_create_modules', [
+            'courseid' => $course->id,
+            'modules' => [['name' => 'Game', 'grade' => 20]],
+        ]);
+        $cmid = $result['modules'][0]['cmid'];
+
+        $changes = [
+            'invalidgradepass' => ['gradepass' => 25],
+            'invalidheight' => ['height' => '50%'],
+            'generalexceptionmessage' => ['backendconfig' => 'not json'],
+        ];
+        foreach ($changes as $errorcode => $change) {
+            try {
+                self::call('mod_miniapp_update_module', ['cmid' => $cmid] + $change);
+                $this->fail('Invalid change must be refused: ' . json_encode($change));
+            } catch (\moodle_exception $e) {
+                $this->assertSame($errorcode, json_decode($e->debuginfo)->errorcode);
+            }
+        }
+    }
+
+    /**
+     * Pieces of the HTML are replaced in order, and nothing is saved when one of them cannot be applied
+     */
+    public function test_edit_content(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $course = $this->getDataGenerator()->create_course();
+        $this->setUser($this->getDataGenerator()->create_and_enrol($course, 'editingteacher'));
+
+        $result = self::call('mod_miniapp_create_modules', [
+            'courseid' => $course->id,
+            'modules' => [['name' => 'Game', 'content' => '<p class="a">One</p><p class="b">Two</p>',
+                'teachercontent' => '<p>Key</p>', 'height' => '500px']],
+        ]);
+        $cmid = $result['modules'][0]['cmid'];
+        $miniappid = $result['modules'][0]['miniappid'];
+
+        self::call('mod_miniapp_edit_content', ['cmid' => $cmid, 'edits' => [
+            ['oldtext' => 'One', 'newtext' => 'First'],
+            ['oldtext' => '<p class="b">Two</p>', 'newtext' => ''],
+            ['oldtext' => 'First', 'newtext' => 'Only'],
+        ]]);
+        self::call('mod_miniapp_edit_content', ['cmid' => $cmid, 'field' => 'teachercontent', 'edits' => [
+            ['oldtext' => 'Key', 'newtext' => 'Answer key'],
+        ]]);
+        $miniapp = $DB->get_record('miniapp', ['id' => $miniappid]);
+        $this->assertSame('<p class="a">Only</p>', $miniapp->content);
+        $this->assertSame('<p>Answer key</p>', $miniapp->teachercontent);
+        $this->assertSame(['width' => '100%', 'height' => '500px'], json_decode($miniapp->displayconfig, true));
+
+        $failures = [
+            'editnotfound' => [['oldtext' => 'Only', 'newtext' => 'X'], ['oldtext' => 'Missing', 'newtext' => 'Y']],
+            'editnotunique' => [['oldtext' => 'p', 'newtext' => 'div']],
+        ];
+        foreach ($failures as $errorcode => $edits) {
+            try {
+                self::call('mod_miniapp_edit_content', ['cmid' => $cmid, 'edits' => $edits]);
+                $this->fail('The edits must be refused: ' . json_encode($edits));
+            } catch (\moodle_exception $e) {
+                $this->assertSame($errorcode, json_decode($e->debuginfo)->errorcode);
+            }
+        }
+        $this->assertSame('<p class="a">Only</p>', $DB->get_field('miniapp', 'content', ['id' => $miniappid]));
+    }
+}

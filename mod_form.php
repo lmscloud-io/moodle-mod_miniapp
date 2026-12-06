@@ -90,6 +90,7 @@ class mod_miniapp_mod_form extends moodleform_mod {
 
         // Other standard elements that are displayed in their own fieldsets.
         $this->standard_grading_coursemodule_elements();
+        $mform->setDefault('grade', 0);
         $this->standard_coursemodule_elements();
 
         $this->add_action_buttons();
