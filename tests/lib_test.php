@@ -16,9 +16,17 @@
 
 namespace mod_miniapp;
 
+#[\PHPUnit\Framework\Attributes\CoversFunction('miniapp_add_instance')]
+#[\PHPUnit\Framework\Attributes\CoversFunction('miniapp_delete_instance')]
+#[\PHPUnit\Framework\Attributes\CoversClass(\backup_miniapp_activity_structure_step::class)]
+#[\PHPUnit\Framework\Attributes\CoversClass(\restore_miniapp_activity_structure_step::class)]
 /**
  * Tests for Mini app
  *
+ * @covers     ::miniapp_add_instance
+ * @covers     ::miniapp_delete_instance
+ * @covers     \backup_miniapp_activity_structure_step
+ * @covers     \restore_miniapp_activity_structure_step
  * @package    mod_miniapp
  * @category   test
  * @copyright  Marina Glancy
@@ -27,13 +35,9 @@ namespace mod_miniapp;
 final class lib_test extends \advanced_testcase {
     /**
      * Test create and delete module
-     *
-     * @covers ::miniapp_add_instance
-     * @covers ::miniapp_delete_instance
-     * @return void
      */
     public function test_create_delete_module(): void {
-        global $DB;
+        global $CFG, $DB;
         $this->resetAfterTest();
 
         // Disable recycle bin so we are testing module deletion and not backup.
@@ -55,20 +59,20 @@ final class lib_test extends \advanced_testcase {
         $this->assertEquals(1, $DB->count_records('course_modules', ['id' => $cm->id]));
 
         // Delete module.
-        course_delete_module($cm->id);
+        if ($CFG->branch < 502) {
+            course_delete_module($cm->id);
+        } else {
+            \core_courseformat\formatactions::cm($course->id)->delete($cm->id);
+        }
         $this->assertEquals(0, $DB->count_records('miniapp', ['id' => $mod->id]));
         $this->assertEquals(0, $DB->count_records('course_modules', ['id' => $cm->id]));
     }
 
     /**
      * Test module backup and restore by duplicating it
-     *
-     * @covers \backup_miniapp_activity_structure_step
-     * @covers \restore_miniapp_activity_structure_step
-     * @return void
      */
     public function test_backup_restore(): void {
-        global $DB;
+        global $CFG, $DB;
         $this->resetAfterTest();
         $this->setAdminUser();
 
@@ -80,8 +84,12 @@ final class lib_test extends \advanced_testcase {
         );
         $cm = get_coursemodule_from_instance('miniapp', $mod->id);
 
-        // Call duplicate_module - it will backup and restore this module.
-        $cmnew = duplicate_module($course, $cm);
+        // Duplicate the module - it will backup and restore this module.
+        if ($CFG->branch < 502) {
+            $cmnew = duplicate_module($course, $cm);
+        } else {
+            $cmnew = \core_courseformat\formatactions::cm($course->id)->duplicate($cm->id);
+        }
 
         $this->assertNotNull($cmnew);
         $this->assertGreaterThan($cm->id, $cmnew->id);
