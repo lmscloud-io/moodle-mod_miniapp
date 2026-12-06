@@ -1,0 +1,60 @@
+<?php
+// This file is part of Moodle - http://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+
+namespace mod_miniapp\output;
+
+use mod_miniapp\constants;
+
+#[\PHPUnit\Framework\Attributes\CoversClass(\mod_miniapp\output\view::class)]
+/**
+ * Tests for the page with the app
+ *
+ * @covers     \mod_miniapp\output\view
+ * @package    mod_miniapp
+ * @category   test
+ * @copyright  Marina Glancy
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+final class view_test extends \advanced_testcase {
+    /**
+     * The frame gets the app and the bridge gets its configuration exactly as they are, entities included
+     */
+    public function test_attributes_keep_entities(): void {
+        global $DB, $PAGE;
+        $this->resetAfterTest();
+        $course = $this->getDataGenerator()->create_course();
+        $student = $this->getDataGenerator()->create_and_enrol($course, 'student');
+        $script = "<script>const quote = '&#39;', dquote = \"&#34;\", amp = '&amp;';</script>";
+        $text = 'Say &#34;hi&#34; &amp; &#39;bye&#39;';
+        $config = json_encode(['questions' => [['id' => 'q', 'type' => 'text', 'text' => $text]]]);
+        $miniapp = $this->getDataGenerator()->create_module('miniapp', ['course' => $course->id,
+            'content' => '<p>App</p>' . $script, 'backend' => 'questionnaire', 'backendconfig' => $config]);
+        $cm = get_fast_modinfo($course)->get_cm($miniapp->cmid);
+        $record = $DB->get_record('miniapp', ['id' => $miniapp->id]);
+        $this->setUser($student);
+        $PAGE->set_url($cm->url);
+        $PAGE->set_cm($cm);
+
+        $html = $PAGE->get_renderer('core')->render(new view($record, $cm, constants::VIEW_STUDENT, false));
+
+        $doc = new \DOMDocument();
+        $doc->loadHTML('<?xml encoding="utf-8"?>' . $html, LIBXML_NOERROR | LIBXML_NOWARNING);
+        $frame = $doc->getElementsByTagName('iframe')->item(0);
+        $this->assertStringEndsWith('<p>App</p>' . $script, $frame->getAttribute('srcdoc'));
+        $bridgeconfig = json_decode($frame->getAttribute('data-config'), true);
+        $this->assertSame($text, $bridgeconfig['initdata']['questions'][0]['text']);
+    }
+}

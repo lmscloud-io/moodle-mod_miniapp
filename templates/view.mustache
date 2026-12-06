@@ -24,8 +24,8 @@
     * views - list of views, each with url, name and active
     * groupselector - HTML of the group selector, in the teacher view of an activity with groups
     * hascontent - whether there is content to display
-    * content - HTML displayed in the frame
-    * config - JSON configuration of the bridge between the frame and the page, for mod_miniapp/bridge
+    * content - HTML displayed in the frame, escaped for the attribute
+    * config - JSON configuration of the bridge between the frame and the page, for mod_miniapp/bridge, escaped for the attribute
     * pagemodule - AMD module that handles the calls of the app
     * sandbox - value of the sandbox attribute of the frame
     * width - CSS width of the frame
@@ -41,8 +41,8 @@
         ],
         "groupselector": "",
         "hascontent": true,
-        "content": "<p>Hello world</p>",
-        "config": "{\"cmid\": 1, \"view\": \"student\", \"nonce\": \"abc\", \"interval\": 1000, \"initdata\": null}",
+        "content": "&lt;p&gt;Hello world&lt;/p&gt;",
+        "config": "{&quot;cmid&quot;: 1, &quot;view&quot;: &quot;student&quot;, &quot;nonce&quot;: &quot;abc&quot;, &quot;interval&quot;: 1000, &quot;initdata&quot;: null}",
         "pagemodule": "mod_miniapp/transport",
         "sandbox": "allow-scripts",
         "width": "100%",
@@ -61,8 +61,8 @@
     {{{groupselector}}}
     {{#hascontent}}
     <iframe id="{{uniqid}}-frame" class="mod_miniapp-frame d-block mw-100 mx-auto border-0" sandbox="{{sandbox}}"
-        srcdoc="{{content}}" title="{{title}}" style="width: {{width}}; height: {{height}};"
-        data-config="{{config}}"></iframe>
+        srcdoc="{{{content}}}" title="{{title}}" style="width: {{width}}; height: {{height}};"
+        data-config="{{{config}}}"></iframe>
     {{#js}}
     require(['mod_miniapp/bridge', '{{pagemodule}}'], function(bridge, pagemodule) {
         bridge.init('{{uniqid}}-frame', pagemodule);

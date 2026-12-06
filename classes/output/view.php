@@ -103,14 +103,27 @@ class view implements \core\output\named_templatable, \renderable {
             'views' => $views,
             'groupselector' => $groupselector,
             'hascontent' => $hascontent,
-            'content' => bridge::inject(files::rewrite_urls($content, $this->cm), $nonce),
-            'config' => json_encode($config),
+            'content' => self::escape_attribute(bridge::inject(files::rewrite_urls($content, $this->cm), $nonce)),
+            'config' => self::escape_attribute(json_encode($config)),
             'pagemodule' => $backend->get_page_module(),
             'sandbox' => constants::IFRAME_SANDBOX,
             'width' => $width,
             'height' => $height,
             'title' => $this->cm->get_formatted_name(),
         ];
+    }
+
+    /**
+     * Escapes a value for an attribute that the template outputs without escaping
+     *
+     * Unlike s(), this encodes every ampersand, so the browser gives back exactly the original
+     * value when it parses the attribute.
+     *
+     * @param string $value
+     * @return string
+     */
+    protected static function escape_attribute(string $value): string {
+        return htmlspecialchars($value, ENT_QUOTES | ENT_HTML401 | ENT_SUBSTITUTE);
     }
 
     /**
