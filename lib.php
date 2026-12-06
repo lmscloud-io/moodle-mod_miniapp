@@ -60,6 +60,7 @@ function miniapp_add_instance($moduleinstance, $form = null) {
 
     $moduleinstance->timecreated = time();
     $moduleinstance->timemodified = time();
+    $moduleinstance->displayconfig = miniapp_encode_displayconfig($moduleinstance);
 
     $id = $DB->insert_record('miniapp', $moduleinstance);
     $completiontimeexpected = !empty($moduleinstance->completionexpected) ? $moduleinstance->completionexpected : null;
@@ -87,6 +88,7 @@ function miniapp_update_instance($moduleinstance, $form = null) {
 
     $moduleinstance->timemodified = time();
     $moduleinstance->id = $moduleinstance->instance;
+    $moduleinstance->displayconfig = miniapp_encode_displayconfig($moduleinstance);
 
     $DB->update_record('miniapp', $moduleinstance);
 
@@ -99,6 +101,19 @@ function miniapp_update_instance($moduleinstance, $form = null) {
     );
 
     return true;
+}
+
+/**
+ * Packs the display options from the form data into JSON
+ *
+ * @param stdClass $moduleinstance form data
+ * @return string
+ */
+function miniapp_encode_displayconfig(stdClass $moduleinstance): string {
+    return json_encode([
+        'width' => $moduleinstance->width ?? \mod_miniapp\constants::DEFAULT_WIDTH,
+        'height' => $moduleinstance->height ?? \mod_miniapp\constants::DEFAULT_HEIGHT,
+    ]);
 }
 
 /**
@@ -121,7 +136,8 @@ function miniapp_delete_instance($id) {
         calendar_event::load($event)->delete();
     }
 
-    // Delete the instance.
+    // Delete the attempts and the instance.
+    $DB->delete_records('miniapp_attempt', ['miniappid' => $id]);
     $DB->delete_records('miniapp', ['id' => $id]);
 
     return true;

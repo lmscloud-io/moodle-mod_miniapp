@@ -47,10 +47,75 @@ class mod_miniapp_mod_form extends moodleform_mod {
             $this->standard_intro_elements();
         }
 
+        // Content fieldset.
+        $mform->addElement('header', 'contentsection', get_string('content'));
+        $mform->setExpanded('contentsection');
+
+        $textareaattributes = ['rows' => 5, 'cols' => 80, 'spellcheck' => 'false'];
+
+        $mform->addElement('textarea', 'content', get_string('content', 'miniapp'), $textareaattributes);
+        $mform->setType('content', PARAM_RAW);
+        $mform->addHelpButton('content', 'content', 'miniapp');
+
+        $mform->addElement('textarea', 'teachercontent', get_string('teachercontent', 'miniapp'), $textareaattributes);
+        $mform->setType('teachercontent', PARAM_RAW);
+        $mform->addHelpButton('teachercontent', 'teachercontent', 'miniapp');
+
+        // Appearance fieldset.
+        $mform->addElement('header', 'appearancesection', get_string('appearance'));
+
+        $mform->addElement('text', 'width', get_string('width', 'miniapp'), ['size' => 10]);
+        $mform->setType('width', PARAM_RAW_TRIMMED);
+        $mform->setDefault('width', \mod_miniapp\constants::DEFAULT_WIDTH);
+        $mform->addRule('width', null, 'required', null, 'client');
+        $mform->addHelpButton('width', 'width', 'miniapp');
+
+        $mform->addElement('text', 'height', get_string('height', 'miniapp'), ['size' => 10]);
+        $mform->setType('height', PARAM_RAW_TRIMMED);
+        $mform->setDefault('height', \mod_miniapp\constants::DEFAULT_HEIGHT);
+        $mform->addRule('height', null, 'required', null, 'client');
+        $mform->addHelpButton('height', 'height', 'miniapp');
+
         // Other standard elements that are displayed in their own fieldsets.
         $this->standard_grading_coursemodule_elements();
         $this->standard_coursemodule_elements();
 
         $this->add_action_buttons();
+    }
+
+    /**
+     * Unpacks the display configuration into the form fields
+     *
+     * @param array $defaultvalues
+     */
+    public function data_preprocessing(&$defaultvalues) {
+        parent::data_preprocessing($defaultvalues);
+
+        $displayconfig = json_decode($defaultvalues['displayconfig'] ?? '', true) ?: [];
+        foreach (['width', 'height'] as $key) {
+            if (isset($displayconfig[$key])) {
+                $defaultvalues[$key] = $displayconfig[$key];
+            }
+        }
+    }
+
+    /**
+     * Validates the form data
+     *
+     * @param array $data
+     * @param array $files
+     * @return array
+     */
+    public function validation($data, $files) {
+        $errors = parent::validation($data, $files);
+
+        if (!preg_match(\mod_miniapp\constants::WIDTH_REGEX, trim($data['width'] ?? ''))) {
+            $errors['width'] = get_string('invalidwidth', 'miniapp');
+        }
+        if (!preg_match(\mod_miniapp\constants::HEIGHT_REGEX, trim($data['height'] ?? ''))) {
+            $errors['height'] = get_string('invalidheight', 'miniapp');
+        }
+
+        return $errors;
     }
 }

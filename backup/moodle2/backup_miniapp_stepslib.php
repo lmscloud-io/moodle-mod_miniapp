@@ -30,21 +30,39 @@ class backup_miniapp_activity_structure_step extends backup_activity_structure_s
         // To know if we are including userinfo.
         $userinfo = $this->get_setting_value('userinfo');
 
-        // TODO: add all additional fields from the miniapp table.
         $miniapp = new backup_nested_element(
             'miniapp',
             ['id'],
-            ['name', 'intro', 'introformat', 'timemodified']
+            [
+                'name', 'intro', 'introformat', 'content', 'teachercontent', 'backend', 'backendconfig',
+                'displayconfig', 'grade', 'completionapp', 'timecreated', 'timemodified',
+            ]
         );
+
+        $attempts = new backup_nested_element('attempts');
+        $attempt = new backup_nested_element(
+            'attempt',
+            ['id'],
+            [
+                'userid', 'attempt', 'status', 'data', 'rawgrade', 'completed',
+                'timecreated', 'timemodified', 'timefinished',
+            ]
+        );
+
+        // Build the tree.
+        $miniapp->add_child($attempts);
+        $attempts->add_child($attempt);
 
         // Define sources.
         $miniapp->set_source_table('miniapp', ['id' => backup::VAR_ACTIVITYID]);
+        if ($userinfo) {
+            $attempt->set_source_table('miniapp_attempt', ['miniappid' => backup::VAR_PARENTID], 'id ASC');
+        }
 
         // Define id annotations.
-        // TODO: add all additional id annotations.
+        $attempt->annotate_ids('user', 'userid');
 
         // Define file annotations.
-        // TODO: add all additional file annotations.
         $miniapp->annotate_files('mod_miniapp', 'intro', null);
 
         // Return the root element (miniapp), wrapped into standard activity structure.

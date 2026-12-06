@@ -1,0 +1,62 @@
+{{!
+    This file is part of Moodle - http://moodle.org/
+
+    Moodle is free software: you can redistribute it and/or modify
+    it under the terms of the GNU General Public License as published by
+    the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version.
+
+    Moodle is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU General Public License for more details.
+
+    You should have received a copy of the GNU General Public License
+    along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+}}
+{{!
+    @template mod_miniapp/view
+
+    Mini app frame with an optional switch between the student and the teacher view
+
+    Context variables required for this template:
+    * hasviews - whether to display the switch between the views
+    * views - list of views, each with url, name and active
+    * hascontent - whether there is content to display
+    * content - HTML displayed in the frame
+    * sandbox - value of the sandbox attribute of the frame
+    * width - CSS width of the frame
+    * height - CSS height of the frame
+    * title - title of the frame
+
+    Example context (json):
+    {
+        "hasviews": true,
+        "views": [
+            {"url": "#", "name": "Student view", "active": true},
+            {"url": "#", "name": "Teacher view", "active": false}
+        ],
+        "hascontent": true,
+        "content": "<p>Hello world</p>",
+        "sandbox": "allow-scripts",
+        "width": "100%",
+        "height": "600px",
+        "title": "My mini app"
+    }
+}}
+<div class="mod_miniapp-view">
+    {{#hasviews}}
+    <div class="btn-group mb-3" role="group" aria-label="{{#str}}viewmode, mod_miniapp{{/str}}">
+        {{#views}}
+        <a href="{{url}}" class="btn btn-outline-secondary{{#active}} active{{/active}}"{{#active}} aria-current="page"{{/active}}>{{name}}</a>
+        {{/views}}
+    </div>
+    {{/hasviews}}
+    {{#hascontent}}
+    <iframe class="mod_miniapp-frame d-block mw-100 border-0" sandbox="{{sandbox}}" srcdoc="{{content}}" title="{{title}}"
+        style="width: {{width}}; height: {{height}};"></iframe>
+    {{/hascontent}}
+    {{^hascontent}}
+    <div class="alert alert-info">{{#str}}nocontent, mod_miniapp{{/str}}</div>
+    {{/hascontent}}
+</div>

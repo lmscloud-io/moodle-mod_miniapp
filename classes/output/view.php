@@ -1,0 +1,101 @@
+<?php
+// This file is part of Moodle - http://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+
+namespace mod_miniapp\output;
+
+use mod_miniapp\constants;
+
+/**
+ * Mini app frame with an optional switch between the student and the teacher view
+ *
+ * @package    mod_miniapp
+ * @copyright  Marina Glancy
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+class view implements \core\output\named_templatable, \renderable {
+    /**
+     * Constructor
+     *
+     * @param \stdClass $miniapp record from the miniapp table
+     * @param \cm_info $cm course module
+     * @param string $view constants::VIEW_STUDENT or constants::VIEW_TEACHER
+     * @param bool $canswitch whether to display the switch between the views
+     */
+    public function __construct(
+        /** @var \stdClass $miniapp record from the miniapp table */
+        protected \stdClass $miniapp,
+        /** @var \cm_info $cm course module */
+        protected \cm_info $cm,
+        /** @var string $view constants::VIEW_STUDENT or constants::VIEW_TEACHER */
+        protected string $view,
+        /** @var bool $canswitch whether to display the switch between the views */
+        protected bool $canswitch,
+    ) {
+    }
+
+    /**
+     * Export for template
+     *
+     * @param \renderer_base $output
+     * @return array
+     */
+    public function export_for_template(\renderer_base $output): array {
+        $displayconfig = json_decode($this->miniapp->displayconfig ?? '', true) ?: [];
+        $width = (string)($displayconfig['width'] ?? '');
+        if (!preg_match(constants::WIDTH_REGEX, $width)) {
+            $width = constants::DEFAULT_WIDTH;
+        }
+        $height = (string)($displayconfig['height'] ?? '');
+        if (!preg_match(constants::HEIGHT_REGEX, $height)) {
+            $height = constants::DEFAULT_HEIGHT;
+        }
+
+        $views = [];
+        if ($this->canswitch) {
+            $strings = [constants::VIEW_STUDENT => 'studentview', constants::VIEW_TEACHER => 'teacherview'];
+            foreach ($strings as $view => $string) {
+                $views[] = [
+                    'url' => (new \moodle_url($this->cm->url, ['view' => $view]))->out(false),
+                    'name' => get_string($string, 'mod_miniapp'),
+                    'active' => $view === $this->view,
+                ];
+            }
+        }
+
+        $content = $this->view === constants::VIEW_TEACHER ? $this->miniapp->teachercontent : $this->miniapp->content;
+
+        return [
+            'hasviews' => !empty($views),
+            'views' => $views,
+            'hascontent' => trim((string)$content) !== '',
+            'content' => (string)$content,
+            'sandbox' => constants::IFRAME_SANDBOX,
+            'width' => $width,
+            'height' => $height,
+            'title' => $this->cm->get_formatted_name(),
+        ];
+    }
+
+    /**
+     * Get the name of the template to use for this templatable
+     *
+     * @param \renderer_base $renderer
+     * @return string
+     */
+    public function get_template_name(\renderer_base $renderer): string {
+        return 'mod_miniapp/view';
+    }
+}

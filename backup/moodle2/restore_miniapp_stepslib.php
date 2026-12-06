@@ -29,8 +29,13 @@ class restore_miniapp_activity_structure_step extends restore_activity_structure
      */
     protected function define_structure() {
 
+        $userinfo = $this->get_setting_value('userinfo');
+
         $paths = [];
         $paths[] = new restore_path_element('miniapp', '/activity/miniapp');
+        if ($userinfo) {
+            $paths[] = new restore_path_element('miniapp_attempt', '/activity/miniapp/attempts/attempt');
+        }
 
         // Return the paths wrapped into standard activity structure.
         return $this->prepare_activity_structure($paths);
@@ -53,6 +58,24 @@ class restore_miniapp_activity_structure_step extends restore_activity_structure
         $newitemid = $DB->insert_record('miniapp', $data);
         // Immediately after inserting "activity" record, call this.
         $this->apply_activity_instance($newitemid);
+    }
+
+    /**
+     * Process a miniapp attempt restore
+     *
+     * @param array $data
+     * @return void
+     */
+    protected function process_miniapp_attempt($data) {
+        global $DB;
+
+        $data = (object)$data;
+        $oldid = $data->id;
+        $data->miniappid = $this->get_new_parentid('miniapp');
+        $data->userid = $this->get_mappingid('user', $data->userid);
+
+        $newitemid = $DB->insert_record('miniapp_attempt', $data);
+        $this->set_mapping('miniapp_attempt', $oldid, $newitemid);
     }
 
     /**

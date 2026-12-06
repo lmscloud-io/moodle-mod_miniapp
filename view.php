@@ -25,29 +25,44 @@
 require(__DIR__ . '/../../config.php');
 require_once(__DIR__ . '/lib.php');
 
+use mod_miniapp\constants;
+
 // Course module id.
 $id = optional_param('id', 0, PARAM_INT);
 
 // Activity instance id.
 $m = optional_param('m', 0, PARAM_INT);
 
+// Student or teacher view, the default depends on the capabilities.
+$view = optional_param('view', '', PARAM_ALPHA);
+
 if ($id) {
-    $cm = get_coursemodule_from_id('miniapp', $id, 0, false, MUST_EXIST);
-    $course = $DB->get_record('course', ['id' => $cm->course], '*', MUST_EXIST);
-    $moduleinstance = $DB->get_record('miniapp', ['id' => $cm->instance], '*', MUST_EXIST);
+    [$course, $cm] = get_course_and_cm_from_cmid($id, 'miniapp');
 } else {
-    $moduleinstance = $DB->get_record('miniapp', ['id' => $m], '*', MUST_EXIST);
-    $course = $DB->get_record('course', ['id' => $moduleinstance->course], '*', MUST_EXIST);
-    $cm = get_coursemodule_from_instance('miniapp', $moduleinstance->id, $course->id, false, MUST_EXIST);
+    [$course, $cm] = get_course_and_cm_from_instance($m, 'miniapp');
 }
+$moduleinstance = $DB->get_record('miniapp', ['id' => $cm->instance], '*', MUST_EXIST);
 
 require_login($course, true, $cm);
+$context = context_module::instance($cm->id);
+require_capability('mod/miniapp:view', $context);
+
+$canswitch = trim((string)$moduleinstance->teachercontent) !== ''
+    && has_capability('mod/miniapp:viewsubmissions', $context);
+if (!$canswitch) {
+    $view = constants::VIEW_STUDENT;
+} else if ($view !== constants::VIEW_STUDENT) {
+    $view = constants::VIEW_TEACHER;
+}
 
 \mod_miniapp\event\course_module_viewed::create_from_record($moduleinstance, $cm, $course)->trigger();
+$completion = new completion_info($course);
+$completion->set_module_viewed($cm);
 
-$PAGE->set_url('/mod/miniapp/view.php', ['id' => $cm->id]);
+$PAGE->set_url('/mod/miniapp/view.php', ['id' => $cm->id] + ($canswitch ? ['view' => $view] : []));
 $PAGE->set_title(format_string($moduleinstance->name));
 $PAGE->set_heading(format_string($course->fullname));
 
 echo $OUTPUT->header();
+echo $OUTPUT->render(new \mod_miniapp\output\view($moduleinstance, $cm, $view, $canswitch));
 echo $OUTPUT->footer();

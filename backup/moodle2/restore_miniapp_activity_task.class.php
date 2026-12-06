@@ -48,7 +48,7 @@ class restore_miniapp_activity_task extends restore_activity_task {
     public static function define_decode_contents() {
         $contents = [];
 
-        $contents[] = new restore_decode_content('miniapp', ['intro'], 'miniapp');
+        $contents[] = new restore_decode_content('miniapp', ['intro', 'content', 'teachercontent', 'backendconfig'], 'miniapp');
 
         return $contents;
     }
