@@ -17,6 +17,7 @@
 namespace mod_miniapp\output;
 
 use mod_miniapp\constants;
+use mod_miniapp\files;
 
 /**
  * Mini app frame with an optional switch between the student and the teacher view
@@ -75,13 +76,13 @@ class view implements \core\output\named_templatable, \renderable {
             }
         }
 
-        $content = $this->view === constants::VIEW_TEACHER ? $this->miniapp->teachercontent : $this->miniapp->content;
+        $content = (string)($this->view === constants::VIEW_TEACHER ? $this->miniapp->teachercontent : $this->miniapp->content);
 
         return [
             'hasviews' => !empty($views),
             'views' => $views,
-            'hascontent' => trim((string)$content) !== '',
-            'content' => (string)$content,
+            'hascontent' => trim($content) !== '',
+            'content' => files::rewrite_urls($content, $this->cm),
             'sandbox' => constants::IFRAME_SANDBOX,
             'width' => $width,
             'height' => $height,

@@ -72,6 +72,7 @@ function miniapp_add_instance($moduleinstance, $form = null) {
 
     $id = $DB->insert_record('miniapp', $moduleinstance);
     $moduleinstance->id = $id;
+    miniapp_save_files($moduleinstance);
     miniapp_grade_item_update($moduleinstance);
 
     $completiontimeexpected = !empty($moduleinstance->completionexpected) ? $moduleinstance->completionexpected : null;
@@ -102,6 +103,7 @@ function miniapp_update_instance($moduleinstance, $form = null) {
     $moduleinstance->displayconfig = miniapp_encode_displayconfig($moduleinstance);
 
     $DB->update_record('miniapp', $moduleinstance);
+    miniapp_save_files($moduleinstance);
     miniapp_grade_item_update($moduleinstance);
 
     $completiontimeexpected = !empty($moduleinstance->completionexpected) ? $moduleinstance->completionexpected : null;
@@ -129,6 +131,26 @@ function miniapp_encode_displayconfig(stdClass $moduleinstance): string {
 }
 
 /**
+ * Saves the files from the file manager in the form
+ *
+ * @param stdClass $moduleinstance form data, the files property is the draft item id of the file manager
+ */
+function miniapp_save_files(stdClass $moduleinstance): void {
+    global $CFG;
+    if (isset($moduleinstance->files)) {
+        require_once($CFG->libdir . '/filelib.php');
+        file_save_draft_area_files(
+            $moduleinstance->files,
+            context_module::instance($moduleinstance->coursemodule)->id,
+            'mod_miniapp',
+            \mod_miniapp\constants::FILEAREA,
+            0,
+            \mod_miniapp\files::OPTIONS
+        );
+    }
+}
+
+/**
  * Removes an instance of the Mini app from the database.
  *
  * @param int $id Id of the module instance
@@ -146,6 +168,11 @@ function miniapp_delete_instance($id) {
     $events = $DB->get_records('event', ['modulename' => 'miniapp', 'instance' => $record->id]);
     foreach ($events as $event) {
         calendar_event::load($event)->delete();
+    }
+
+    // Delete the user keys for the files. The files are deleted with the context.
+    if ($cm = get_coursemodule_from_instance('miniapp', $id)) {
+        \mod_miniapp\files::delete_user_keys($cm->id);
     }
 
     // Delete the grade item, the attempts and the instance.

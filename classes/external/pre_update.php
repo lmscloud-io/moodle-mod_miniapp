@@ -22,6 +22,7 @@ use core_external\external_multiple_structure;
 use core_external\external_single_structure;
 use core_external\external_value;
 use mod_miniapp\constants;
+use mod_miniapp\files;
 
 /**
  * Implementation of web service mod_miniapp_pre_update
@@ -93,6 +94,7 @@ class pre_update extends external_api {
             'grade' => (int)$miniapp->grade,
             'gradepass' => $gradeitem ? (float)$gradeitem->gradepass : 0.0,
             'groupmode' => (int)$cm->groupmode,
+            'files' => files::get_list($context),
         ];
         if ($includehtml) {
             $result['content'] = (string)$miniapp->content;
@@ -130,6 +132,15 @@ class pre_update extends external_api {
             'grade' => new external_value(PARAM_INT, 'Maximum grade, 0 when not graded, negative for a scale'),
             'gradepass' => new external_value(PARAM_FLOAT, 'Grade needed to pass, 0 when none'),
             'groupmode' => new external_value(PARAM_INT, '0 = no groups, 1 = separate groups, 2 = visible groups'),
+            'files' => new external_multiple_structure(
+                new external_single_structure([
+                    'path' => new external_value(PARAM_PATH, 'Path of the file as it follows @@PLUGINFILE@@/ in the HTML'),
+                    'size' => new external_value(PARAM_INT, 'Size in bytes'),
+                    'mimetype' => new external_value(PARAM_RAW, 'MIME type'),
+                ]),
+                'Files that the HTML can use. Change them with filesdraftitemid and deletefiles of ' .
+                'mod_miniapp_update_module, not by sending this list back.'
+            ),
         ]);
     }
 }

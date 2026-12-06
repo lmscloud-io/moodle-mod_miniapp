@@ -72,6 +72,7 @@ $functions = [
         'description' => 'List (get) the backends that Mini app activities can use on this site, with instructions ' .
             'for writing apps that send data to them.',
         'type' => 'read',
+        'capabilities' => 'mod/miniapp:addinstance, moodle/course:manageactivities',
         'tool_aiagent' => ['relevancescore' => 6, 'tags' => ['teacher', 'content', 'grading']],
     ],
 ];

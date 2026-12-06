@@ -50,4 +50,13 @@ class constants {
 
     /** @var string View that displays the teacher content */
     public const VIEW_TEACHER = 'teacher';
+
+    /** @var string File area of the files that the content can use */
+    public const FILEAREA = 'files';
+
+    /** @var string Script of the user keys that give the content access to the files */
+    public const USER_KEY_SCRIPT = 'mod_miniapp';
+
+    /** @var string Placeholder for the base URL of the files in the content */
+    public const FILES_PLACEHOLDER = '@@PLUGINFILE@@';
 }

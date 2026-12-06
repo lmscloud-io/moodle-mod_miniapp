@@ -48,7 +48,7 @@ class create_modules extends external_api {
                         0
                     ),
                     'name' => new external_value(PARAM_TEXT, 'Activity name'),
-                ] + helper::common_parameters(false) + helper::settings_parameters(false)),
+                ] + helper::common_parameters(false) + helper::settings_parameters(false) + helper::files_parameters(false)),
                 'Mini app activities to create'
             ),
         ]);
@@ -93,6 +93,9 @@ class create_modules extends external_api {
                     'itemid' => $module['introdraftitemid'],
                 ];
                 helper::apply_settings($moduleinfo, $module, $course->id);
+                if ($module['filesdraftitemid']) {
+                    $moduleinfo->files = $module['filesdraftitemid'];
+                }
                 $moduleinfo = \add_moduleinfo($moduleinfo, $course);
                 $created[] = [
                     'index' => $index,

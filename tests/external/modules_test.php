@@ -23,6 +23,7 @@ use core_external\external_api;
 #[\PHPUnit\Framework\Attributes\CoversClass(\mod_miniapp\external\update_module::class)]
 #[\PHPUnit\Framework\Attributes\CoversClass(\mod_miniapp\external\edit_content::class)]
 #[\PHPUnit\Framework\Attributes\CoversClass(\mod_miniapp\external\helper::class)]
+#[\PHPUnit\Framework\Attributes\CoversClass(\mod_miniapp\files::class)]
 /**
  * Tests for the web service functions that create, read and change Mini app activities
  *
@@ -31,6 +32,7 @@ use core_external\external_api;
  * @covers     \mod_miniapp\external\update_module
  * @covers     \mod_miniapp\external\edit_content
  * @covers     \mod_miniapp\external\helper
+ * @covers     \mod_miniapp\files
  * @package    mod_miniapp
  * @category   test
  * @copyright  Marina Glancy
@@ -147,7 +149,7 @@ final class modules_test extends \advanced_testcase {
 
         $settings = self::call('mod_miniapp_pre_update', ['cmid' => $cmid, 'includehtml' => true]);
         $this->assertSame('<p>Play again</p>', $settings['content']);
-        unset($settings['miniappid'], $settings['courseid']);
+        unset($settings['miniappid'], $settings['courseid'], $settings['files']);
         self::call('mod_miniapp_update_module', $settings);
         $after = $DB->get_record('miniapp', ['id' => $miniappid]);
         unset($miniapp->timemodified, $after->timemodified);
@@ -186,6 +188,66 @@ final class modules_test extends \advanced_testcase {
                 $this->assertSame($errorcode, json_decode($e->debuginfo)->errorcode);
             }
         }
+    }
+
+    /**
+     * Create a draft area of the current user with the given files
+     *
+     * @param array $files path => content
+     * @return int draft item id
+     */
+    private static function create_draft_area(array $files): int {
+        global $USER;
+        $draftitemid = file_get_unused_draft_itemid();
+        foreach ($files as $path => $content) {
+            get_file_storage()->create_file_from_string([
+                'contextid' => \context_user::instance($USER->id)->id,
+                'component' => 'user',
+                'filearea' => 'draft',
+                'itemid' => $draftitemid,
+                'filepath' => dirname('/' . $path) === '/' ? '/' : dirname('/' . $path) . '/',
+                'filename' => basename($path),
+            ], $content);
+        }
+        return $draftitemid;
+    }
+
+    /**
+     * Files are added with the new activity, then added, replaced and deleted without touching the others
+     */
+    public function test_files(): void {
+        $this->resetAfterTest();
+        $course = $this->getDataGenerator()->create_course();
+        $this->setUser($this->getDataGenerator()->create_and_enrol($course, 'editingteacher'));
+
+        $result = self::call('mod_miniapp_create_modules', [
+            'courseid' => $course->id,
+            'modules' => [['name' => 'Game', 'content' => '<img src="@@PLUGINFILE@@/img/cat.png">',
+                'filesdraftitemid' => self::create_draft_area(['img/cat.png' => 'cat', 'words.json' => '[]'])]],
+        ]);
+        $cmid = $result['modules'][0]['cmid'];
+        $files = self::call('mod_miniapp_pre_update', ['cmid' => $cmid])['files'];
+        $this->assertSame(['words.json', 'img/cat.png'], array_column($files, 'path'));
+        $this->assertSame([2, 3], array_column($files, 'size'));
+        $this->assertSame('application/json', $files[0]['mimetype']);
+
+        self::call('mod_miniapp_update_module', [
+            'cmid' => $cmid,
+            'filesdraftitemid' => self::create_draft_area(['words.json' => '["a"]', 'img/dog.png' => 'dog']),
+            'deletefiles' => ['img/cat.png'],
+        ]);
+        $files = self::call('mod_miniapp_pre_update', ['cmid' => $cmid])['files'];
+        $this->assertSame(['words.json', 'img/dog.png'], array_column($files, 'path'));
+        $this->assertSame([5, 3], array_column($files, 'size'));
+
+        try {
+            self::call('mod_miniapp_update_module', ['cmid' => $cmid, 'deletefiles' => ['words.json', 'img/cat.png']]);
+            $this->fail('Deleting a missing file must be refused');
+        } catch (\moodle_exception $e) {
+            $this->assertSame('filenotfound', json_decode($e->debuginfo)->errorcode);
+        }
+        $files = self::call('mod_miniapp_pre_update', ['cmid' => $cmid])['files'];
+        $this->assertSame(['words.json', 'img/dog.png'], array_column($files, 'path'));
     }
 
     /**

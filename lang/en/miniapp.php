@@ -37,6 +37,11 @@ $string['content'] = 'Student view (HTML)';
 $string['content_help'] = 'The page that students see. It is displayed in a sandboxed frame and can use any JavaScript and CSS.';
 $string['editnotfound'] = 'Edit {$a}: the old text was not found in the document. Read the current document and try again.';
 $string['editnotunique'] = 'Edit {$a->index}: the old text occurs {$a->count} times in the document. Include more surrounding text so that it occurs once.';
+$string['filenotfound'] = 'The activity has no file "{$a}".';
+$string['files'] = 'Files';
+$string['files_help'] = 'Files that the student and teacher views can use, such as images, sounds or data. In the HTML, refer to a file as @@PLUGINFILE@@/filename, or @@PLUGINFILE@@/folder/filename for a file in a folder.
+
+Everybody who can view the activity can open any of these files if they know its name, even if the app does not show it. Do not upload answer keys or other files that students must not see.';
 $string['height'] = 'Height';
 $string['height_help'] = 'Height of the frame in px or vh (percent of the browser window height), for example 600px or 80vh.';
 $string['invalidbackendconfig'] = 'The configuration is not valid JSON: {$a}';

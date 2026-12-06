@@ -64,6 +64,15 @@ class mod_miniapp_mod_form extends moodleform_mod {
         $mform->setType('teachercontent', PARAM_RAW);
         $mform->addHelpButton('teachercontent', 'teachercontent', 'miniapp');
 
+        $mform->addElement(
+            'filemanager',
+            'files',
+            get_string('files', 'miniapp'),
+            null,
+            ['maxbytes' => $this->get_course()->maxbytes] + \mod_miniapp\files::OPTIONS
+        );
+        $mform->addHelpButton('files', 'files', 'miniapp');
+
         // Backend fieldset.
         $mform->addElement('header', 'backendsection', get_string('backend', 'miniapp'));
 
@@ -106,6 +115,19 @@ class mod_miniapp_mod_form extends moodleform_mod {
      */
     public function data_preprocessing(&$defaultvalues) {
         parent::data_preprocessing($defaultvalues);
+
+        if ($this->current->instance) {
+            $draftitemid = file_get_submitted_draft_itemid('files');
+            file_prepare_draft_area(
+                $draftitemid,
+                $this->context->id,
+                'mod_miniapp',
+                \mod_miniapp\constants::FILEAREA,
+                0,
+                \mod_miniapp\files::OPTIONS
+            );
+            $defaultvalues['files'] = $draftitemid;
+        }
 
         $displayconfig = json_decode($defaultvalues['displayconfig'] ?? '', true) ?: [];
         foreach (['width', 'height'] as $key) {

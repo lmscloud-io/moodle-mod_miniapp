@@ -1,0 +1,145 @@
+<?php
+// This file is part of Moodle - http://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+
+namespace mod_miniapp;
+
+/**
+ * Files that the content of a mini app can use
+ *
+ * The content runs in a sandboxed frame that has no access to the Moodle session, so the files are served by
+ * file.php with a user key that is valid only for the files of one activity.
+ *
+ * @package    mod_miniapp
+ * @copyright  Marina Glancy
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+class files {
+    /** @var array Options of the file area, for the file manager and file_save_draft_area_files() */
+    public const OPTIONS = ['subdirs' => 1, 'maxfiles' => -1, 'maxbytes' => 0];
+
+    /**
+     * Replaces the placeholder in the content with the URL of the files for the current user
+     *
+     * @param string $content student or teacher content
+     * @param \cm_info $cm
+     * @return string
+     */
+    public static function rewrite_urls(string $content, \cm_info $cm): string {
+        global $USER;
+        if (!str_contains($content, constants::FILES_PLACEHOLDER)) {
+            return $content;
+        }
+        $key = get_user_key(constants::USER_KEY_SCRIPT, $USER->id, $cm->id);
+        $url = \moodle_url::make_file_url('/mod/miniapp/file.php', '/' . $cm->id . '/' . $key);
+        return str_replace(constants::FILES_PLACEHOLDER, $url->out(false), $content);
+    }
+
+    /**
+     * Deletes the user keys of an activity
+     *
+     * @param int $cmid
+     */
+    public static function delete_user_keys(int $cmid): void {
+        global $DB;
+        $DB->delete_records('user_private_key', ['script' => constants::USER_KEY_SCRIPT, 'instance' => $cmid]);
+    }
+
+    /**
+     * The files of an activity
+     *
+     * @param \context_module $context
+     * @return array[] each with path (as it follows the placeholder), size and mimetype, sorted by folder and name
+     */
+    public static function get_list(\context_module $context): array {
+        $files = get_file_storage()->get_area_files(
+            $context->id,
+            'mod_miniapp',
+            constants::FILEAREA,
+            0,
+            'filepath, filename',
+            false
+        );
+        $result = [];
+        foreach ($files as $file) {
+            $result[] = [
+                'path' => ltrim($file->get_filepath(), '/') . $file->get_filename(),
+                'size' => (int)$file->get_filesize(),
+                'mimetype' => (string)$file->get_mimetype(),
+            ];
+        }
+        return $result;
+    }
+
+    /**
+     * Finds a file of an activity by its path
+     *
+     * @param \context_module $context
+     * @param string $path path of the file as it follows the placeholder, for example "images/cat.png"
+     * @return \stored_file|null
+     */
+    public static function get_file(\context_module $context, string $path): ?\stored_file {
+        $parts = explode('/', trim($path, '/'));
+        $filename = array_pop($parts);
+        $filepath = $parts ? '/' . implode('/', $parts) . '/' : '/';
+        $file = get_file_storage()->get_file($context->id, 'mod_miniapp', constants::FILEAREA, 0, $filepath, $filename);
+        return ($file && !$file->is_directory()) ? $file : null;
+    }
+
+    /**
+     * Adds files from a draft area of the current user and deletes files, keeping the other files
+     *
+     * @param \context_module $context
+     * @param int $draftitemid draft area with the files to add; a file replaces the file with the same path; 0 for none
+     * @param string[] $deletepaths paths of the files to delete, as they follow the placeholder; if one of them is
+     *     not found, nothing changes
+     */
+    public static function update(\context_module $context, int $draftitemid, array $deletepaths): void {
+        global $USER;
+        $delete = [];
+        foreach ($deletepaths as $path) {
+            if (!$file = self::get_file($context, $path)) {
+                throw new \moodle_exception('filenotfound', 'mod_miniapp', '', $path);
+            }
+            $delete[] = $file;
+        }
+        foreach ($delete as $file) {
+            $file->delete();
+        }
+        if (!$draftitemid) {
+            return;
+        }
+        $fs = get_file_storage();
+        $usercontext = \context_user::instance($USER->id);
+        $target = ['contextid' => $context->id, 'component' => 'mod_miniapp', 'filearea' => constants::FILEAREA, 'itemid' => 0];
+        foreach ($fs->get_area_files($usercontext->id, 'user', 'draft', $draftitemid, 'filepath, filename', false) as $file) {
+            if ($file->get_filepath() !== '/') {
+                $fs->create_directory($context->id, 'mod_miniapp', constants::FILEAREA, 0, $file->get_filepath());
+            }
+            $existing = $fs->get_file(
+                $context->id,
+                'mod_miniapp',
+                constants::FILEAREA,
+                0,
+                $file->get_filepath(),
+                $file->get_filename()
+            );
+            if ($existing) {
+                $existing->delete();
+            }
+            $fs->create_file_from_storedfile($target, $file);
+        }
+    }
+}

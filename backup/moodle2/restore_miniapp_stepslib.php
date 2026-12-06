@@ -84,5 +84,6 @@ class restore_miniapp_activity_structure_step extends restore_activity_structure
     protected function after_execute() {
         // Add miniapp related files, no need to match by itemname (just internally handled context).
         $this->add_related_files('mod_miniapp', 'intro', null);
+        $this->add_related_files('mod_miniapp', \mod_miniapp\constants::FILEAREA, null);
     }
 }

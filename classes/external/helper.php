@@ -159,7 +159,7 @@ class helper {
         $default = fn($value) => $forupdate ? null : $value;
         $sandbox = 'It runs in a sandboxed iframe: scripts, forms, alert() and pop-ups work, but it has no access ' .
             'to the Moodle page, cookies, localStorage or sessionStorage. Inline any CSS and JavaScript or load them ' .
-            'from absolute URLs; Moodle files cannot be embedded.';
+            'from absolute URLs. Use the files of the activity (see filesdraftitemid) as @@PLUGINFILE@@/filename.ext.';
         return [
             'content' => new external_value(
                 PARAM_RAW,
@@ -219,6 +219,37 @@ class helper {
                 null
             ),
         ];
+    }
+
+    /**
+     * Description of the parameters that change the files of the activity in create_modules and update_module
+     *
+     * @param bool $forupdate Whether the description is for update_module, which adds and deletes files
+     * @return \core_external\external_description[]
+     */
+    public static function files_parameters(bool $forupdate): array {
+        $params = [
+            'filesdraftitemid' => new external_value(
+                PARAM_INT,
+                'Draft file area id with files that the HTML can use, such as images, sounds, fonts or data (JSON, ' .
+                'CSV). Refer to a file as @@PLUGINFILE@@/filename.ext, or @@PLUGINFILE@@/folder/filename.ext, anywhere ' .
+                'in the HTML, CSS or JavaScript, also with fetch(). Every user who can view the activity can open any ' .
+                'of these files if they know its name.' .
+                ($forupdate ? ' A file replaces the file with the same path; the other files stay.' : ''),
+                VALUE_DEFAULT,
+                $forupdate ? null : 0
+            ),
+        ];
+        if ($forupdate) {
+            $params['deletefiles'] = new external_multiple_structure(
+                new external_value(PARAM_PATH, 'Path of the file as it follows @@PLUGINFILE@@/, for example "images/cat.png"'),
+                'Files to delete. mod_miniapp_pre_update lists the files. If one of them is not found, nothing changes.',
+                VALUE_DEFAULT,
+                null,
+                NULL_ALLOWED
+            );
+        }
+        return $params;
     }
 
     /**

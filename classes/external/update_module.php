@@ -20,6 +20,7 @@ use core_external\external_api;
 use core_external\external_function_parameters;
 use core_external\external_single_structure;
 use core_external\external_value;
+use mod_miniapp\files;
 
 /**
  * Implementation of web service mod_miniapp_update_module
@@ -41,7 +42,7 @@ class update_module extends external_api {
                 'Course module id of the Mini app activity. Pass only the fields that change; the others stay.'
             ),
             'name' => new external_value(PARAM_TEXT, 'Activity name', VALUE_DEFAULT, null),
-        ] + helper::common_parameters(true) + helper::settings_parameters(true));
+        ] + helper::common_parameters(true) + helper::settings_parameters(true) + helper::files_parameters(true));
     }
 
     /**
@@ -65,6 +66,8 @@ class update_module extends external_api {
      * @param int|null $grade
      * @param float|null $gradepass
      * @param int|null $groupmode
+     * @param int|null $filesdraftitemid
+     * @param array|null $deletefiles
      * @return array
      */
     public static function execute(
@@ -85,7 +88,9 @@ class update_module extends external_api {
         ?string $height = null,
         ?int $grade = null,
         ?float $gradepass = null,
-        ?int $groupmode = null
+        ?int $groupmode = null,
+        ?int $filesdraftitemid = null,
+        ?array $deletefiles = null
     ): array {
         global $CFG;
         require_once($CFG->dirroot . '/course/modlib.php');
@@ -110,6 +115,8 @@ class update_module extends external_api {
             'grade' => $grade,
             'gradepass' => $gradepass,
             'groupmode' => $groupmode,
+            'filesdraftitemid' => $filesdraftitemid,
+            'deletefiles' => $deletefiles,
         ]), fn($value) => $value !== null);
         [$cm, $context] = helper::validate_cm($params['cmid']);
         require_capability('moodle/course:manageactivities', $context);
@@ -143,6 +150,9 @@ class update_module extends external_api {
             $data->introeditor['itemid'] = $params['introdraftitemid'];
         }
         helper::apply_settings($data, $params, $course->id);
+        if (isset($params['filesdraftitemid']) || isset($params['deletefiles'])) {
+            files::update($context, (int)($params['filesdraftitemid'] ?? 0), $params['deletefiles'] ?? []);
+        }
         \update_moduleinfo($cm, $data, $course);
         return [];
     }

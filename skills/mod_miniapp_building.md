@@ -26,6 +26,8 @@ Give the teacher up to four fields. Put each under a heading with its name as th
 
 When you change an app, give the complete new text of each field that changes, and say which fields stay as they are: the teacher replaces the whole field.
 
+If the app uses files of the activity, list them after the fields with the exact names to give them: the teacher uploads them in the "Files" field of the "Content" section.
+
 After the fields, you can recommend values for other settings in a short list:
 
 - **Appearance**: the **Width** of the frame (a number with px, % or vw, {{defaultwidth}} by default) and its **Height** (a number with px or vh, {{defaultheight}} by default). Recommend a height that fits the app.
@@ -35,11 +37,12 @@ After the fields, you can recommend values for other settings in a short list:
 
 ## Writing the app
 
-- The app runs in a sandboxed frame: scripts, forms, alert() and pop-ups work, but it has no access to the Moodle page, cookies, localStorage or sessionStorage. Inline any CSS and JavaScript or load them from absolute URLs; Moodle files cannot be embedded.
+- The app runs in a sandboxed frame: scripts, forms, alert() and pop-ups work, but it has no access to the Moodle page, cookies, localStorage or sessionStorage. Inline any CSS and JavaScript or load them from absolute URLs.
 - Make one self-contained document. It starts from scratch on every visit, so keep each session short and complete, such as one round of a game.
 - Design for the frame, not the browser window. It is {{defaultwidth}} wide and {{defaultheight}} high by default. Unlike most activity pages, the page has no maximum width apart from the side panels, so a 100% wide frame can be very wide on a large monitor and as narrow as a phone screen on mobile: limit the width of text and controls inside the document, and center them. A frame narrower than 100% is centered on the page. Use a responsive layout that fits the height, or recommend a height that fits the content.
 - Write all text in the language of the course, use readable font sizes and contrast, and make it work with a keyboard and a touch screen.
-- Use images by absolute URL, or draw with CSS, SVG or emoji. Avoid base64 data: it makes the document large, and the teacher pastes the whole document on every change.
+- Use images from the files of the activity or by absolute URL, or draw with CSS, SVG or emoji. Avoid base64 data: it makes the document large, and the teacher pastes the whole document on every change.
+- Files: the activity can store files for the app, such as images, sounds, fonts or data in JSON or CSV. Refer to a file as @@PLUGINFILE@@/name.ext, or @@PLUGINFILE@@/folder/name.ext, anywhere in the HTML, CSS or JavaScript, also with fetch(). Use the files the teacher has, or ask the teacher to upload files you name. Everybody who can view the activity can open any of these files if they know its name, so do not put answer keys there.
 - Without a backend, use the teacher view for what helps the teacher run the activity, such as the answer key or ideas for a class discussion.
 
 ## Backends
