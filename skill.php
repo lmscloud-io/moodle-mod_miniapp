@@ -23,6 +23,7 @@
  */
 
 require('../../config.php');
+require_once($CFG->libdir . '/filelib.php');
 
 require_login();
 
