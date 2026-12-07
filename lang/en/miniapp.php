@@ -82,6 +82,7 @@ $string['privacy:metadata:miniapp_attempt:timecreated'] = 'The time when the att
 $string['privacy:metadata:miniapp_attempt:timefinished'] = 'The time when the attempt was finished';
 $string['privacy:metadata:miniapp_attempt:timemodified'] = 'The time when the attempt was last changed';
 $string['privacy:metadata:miniapp_attempt:userid'] = 'The user who made the attempt';
+$string['resetattempts'] = 'Delete all attempts';
 $string['scalenotavailable'] = 'The scale with id {$a} is not available in this course.';
 $string['stealthnotallowed'] = 'An activity can be available but not shown on the course page only if the site allows it (allowstealth).';
 $string['studentview'] = 'Student view';

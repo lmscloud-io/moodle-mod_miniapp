@@ -21,6 +21,9 @@ namespace mod_miniapp;
 #[\PHPUnit\Framework\Attributes\CoversFunction('miniapp_delete_instance')]
 #[\PHPUnit\Framework\Attributes\CoversFunction('miniapp_supports')]
 #[\PHPUnit\Framework\Attributes\CoversFunction('miniapp_get_coursemodule_info')]
+#[\PHPUnit\Framework\Attributes\CoversFunction('miniapp_reset_course_form_definition')]
+#[\PHPUnit\Framework\Attributes\CoversFunction('miniapp_reset_course_form_defaults')]
+#[\PHPUnit\Framework\Attributes\CoversFunction('miniapp_reset_userdata')]
 #[\PHPUnit\Framework\Attributes\CoversClass(\backup_miniapp_activity_structure_step::class)]
 #[\PHPUnit\Framework\Attributes\CoversClass(\restore_miniapp_activity_structure_step::class)]
 /**
@@ -31,6 +34,9 @@ namespace mod_miniapp;
  * @covers     ::miniapp_delete_instance
  * @covers     ::miniapp_supports
  * @covers     ::miniapp_get_coursemodule_info
+ * @covers     ::miniapp_reset_course_form_definition
+ * @covers     ::miniapp_reset_course_form_defaults
+ * @covers     ::miniapp_reset_userdata
  * @covers     \backup_miniapp_activity_structure_step
  * @covers     \restore_miniapp_activity_structure_step
  * @package    mod_miniapp
@@ -173,5 +179,58 @@ final class lib_test extends \advanced_testcase {
             'filepath' => '/',
             'filename' => $filename,
         ], '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/></svg>');
+    }
+
+    /**
+     * The course reset form has the option to delete the attempts, ticked by default
+     */
+    public function test_reset_course_form(): void {
+        global $CFG;
+        require_once($CFG->dirroot . '/mod/miniapp/lib.php');
+        require_once($CFG->libdir . '/formslib.php');
+        $this->resetAfterTest();
+        $course = $this->getDataGenerator()->create_course();
+        $mform = new \MoodleQuickForm('reset', 'post', '');
+        miniapp_reset_course_form_definition($mform);
+        $this->assertTrue($mform->elementExists('reset_miniapp_attempts'));
+        $this->assertSame(['reset_miniapp_attempts' => 1], miniapp_reset_course_form_defaults($course));
+    }
+
+    /**
+     * Resetting the course deletes the attempts of its mini apps and their grades, and nothing in other courses
+     */
+    public function test_reset_userdata(): void {
+        global $CFG, $DB;
+        require_once($CFG->dirroot . '/mod/miniapp/lib.php');
+        require_once($CFG->libdir . '/gradelib.php');
+        $this->resetAfterTest();
+        $generator = $this->getDataGenerator();
+        $course = $generator->create_course();
+        $othercourse = $generator->create_course();
+        $user = $generator->create_and_enrol($course, 'student');
+        $generator->enrol_user($user->id, $othercourse->id, 'student');
+        $miniapp = $generator->create_module('miniapp', ['course' => $course->id, 'grade' => 10]);
+        $other = $generator->create_module('miniapp', ['course' => $othercourse->id, 'grade' => 10]);
+        foreach ([[$course, $miniapp], [$othercourse, $other]] as [$c, $m]) {
+            $cm = get_fast_modinfo($c)->get_cm($m->cmid);
+            attempts::finish($cm, attempts::start($cm, $user->id), null, 0.5);
+        }
+        $grade = function (\stdClass $c, \stdClass $m) use ($user) {
+            $grades = grade_get_grades($c->id, 'mod', 'miniapp', $m->id, $user->id);
+            return $grades->items[0]->grades[$user->id]->grade;
+        };
+        $this->assertEquals(5, $grade($course, $miniapp));
+
+        // Nothing is deleted without the option.
+        $this->assertSame([], miniapp_reset_userdata((object)['courseid' => $course->id]));
+        $this->assertEquals(2, $DB->count_records('miniapp_attempt'));
+
+        $status = miniapp_reset_userdata((object)['courseid' => $course->id, 'reset_miniapp_attempts' => 1]);
+        $this->assertCount(1, $status);
+        $this->assertFalse($status[0]['error']);
+        $this->assertEquals(0, $DB->count_records('miniapp_attempt', ['miniappid' => $miniapp->id]));
+        $this->assertNull($grade($course, $miniapp));
+        $this->assertEquals(1, $DB->count_records('miniapp_attempt', ['miniappid' => $other->id]));
+        $this->assertEquals(5, $grade($othercourse, $other));
     }
 }

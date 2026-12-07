@@ -355,6 +355,62 @@ function miniapp_scale_used_anywhere($scaleid) {
 }
 
 /**
+ * Adds the option to delete the attempts to the course reset form
+ *
+ * @param MoodleQuickForm $mform
+ */
+function miniapp_reset_course_form_definition(&$mform) {
+    $mform->addElement('header', 'miniappheader', get_string('modulenameplural', 'mod_miniapp'));
+    $mform->addElement('advcheckbox', 'reset_miniapp_attempts', get_string('resetattempts', 'mod_miniapp'));
+}
+
+/**
+ * Defaults of the course reset form
+ *
+ * @param stdClass $course
+ * @return array
+ */
+function miniapp_reset_course_form_defaults($course) {
+    return ['reset_miniapp_attempts' => 1];
+}
+
+/**
+ * Deletes the attempts in the mini apps of the course and their grades, if the course reset asks for it
+ *
+ * @param stdClass $data the data submitted from the course reset form, with courseid
+ * @return array status of each step, with component, item and error
+ */
+function miniapp_reset_userdata($data) {
+    global $DB;
+    if (empty($data->reset_miniapp_attempts)) {
+        return [];
+    }
+    $DB->delete_records_select(
+        'miniapp_attempt',
+        'miniappid IN (SELECT id FROM {miniapp} WHERE course = :courseid)',
+        ['courseid' => $data->courseid]
+    );
+    if (empty($data->reset_gradebook_grades)) {
+        $miniapps = $DB->get_records_sql(
+            "SELECT m.*, cm.idnumber AS cmidnumber
+               FROM {miniapp} m
+               JOIN {course_modules} cm ON cm.instance = m.id
+               JOIN {modules} md ON md.id = cm.module AND md.name = :modname
+              WHERE m.course = :courseid",
+            ['modname' => 'miniapp', 'courseid' => $data->courseid]
+        );
+        foreach ($miniapps as $miniapp) {
+            miniapp_grade_item_update($miniapp, 'reset');
+        }
+    }
+    return [[
+        'component' => get_string('modulenameplural', 'mod_miniapp'),
+        'item' => get_string('resetattempts', 'mod_miniapp'),
+        'error' => false,
+    ]];
+}
+
+/**
  * Serves the icon of the activity
  *
  * The icon is displayed on the course page, so the user needs access to the course, not to the activity.
