@@ -112,11 +112,14 @@ null, and the answer statistics or null while `stats` does not release them. `pr
 tries the student view: the attempts work, but nothing is stored, and the preview does not count in the statistics.
 
 - `miniapp.call("start")` starts an attempt, or returns the attempt in progress. Call it with a button or right
-  away. It fails when no attempt is left, which `canstart` tells beforehand.
+  away. It fails when no attempt is left, which `canstart` tells beforehand. `save` starts one too when none is in
+  progress, so an app can skip it.
 - `miniapp.call("save", {"answers": {...}, "finish": false})` saves answers into the attempt in progress. The answer
   to a `choice` question is an option id, or a list of option ids with `multiple`; to `text`, a string; to
   `number`, a number. null removes an answer, and questions left out keep their answers. Save the answers as the
-  student goes, and send `"finish": true` at the end; the required questions must then be answered.
+  student goes, and send `"finish": true` at the end; the required questions must then be answered. `"finish":
+  true` closes the attempt; the next `save` starts a new one if an attempt is left, from the last answers with
+  `buildonlast`.
 - Both return the state as `miniapp.ready()` gives it, without the questions and the statistics; the `save` that
   finishes the attempt adds `stats`, so the app can show the results right away. A wrong answer or an unknown
   question id fails the call with a message.
@@ -130,8 +133,9 @@ for a refresh button, and `miniapp.call("stats")` the statistics only.
 
 **Settings to recommend**: for a quiz, the grade type "Point" and the completion "Receive a grade" or "Make a
 submission"; for a poll or a feedback form, no grade and "Make a submission"; for a vote whose results the students
-see, `"stats": "aftersubmission"`, and `"maxattempts": 0` with `"buildonlast": true` if they may change their vote;
-a group mode if the teacher wants results per group.
+see, `"stats": "aftersubmission"`, and `"maxattempts": 0` with `"buildonlast": true` if they may change their vote,
+with the app saving the vote with `"finish": true` on each submit; a group mode if the teacher wants results per
+group.
 MD;
     }
 
@@ -325,29 +329,42 @@ MD;
      * @return array the state, as get_student_state() returns it
      */
     protected function start(\cm_info $cm, config $config): array {
-        global $USER;
-        $preview = !attempts::can_submit($cm);
-        $last = $this->get_last_attempt($cm, $preview);
-        if (!$last || $last['status'] !== constants::ATTEMPT_STATUS_INPROGRESS) {
-            $used = $last ? $last['attempt'] : 0;
-            if (!$preview && $config->maxattempts && $used >= $config->maxattempts) {
-                throw new \moodle_exception('noattemptsleft', 'miniappbackend_questionnaire');
-            }
-            $answers = $config->buildonlast && $last ? $this->get_answers($config, $last) : [];
-            if ($preview) {
-                $now = time();
-                $this->set_preview($cm, ['attempt' => $used + 1, 'status' => constants::ATTEMPT_STATUS_INPROGRESS,
-                    'data' => ['answers' => $answers], 'rawgrade' => null, 'timecreated' => $now, 'timemodified' => $now,
-                    'timefinished' => 0]);
-            } else {
-                attempts::start($cm, $USER->id, ['answers' => (object)$answers]);
-            }
-        }
+        $this->get_attempt_in_progress($cm, $config, !attempts::can_submit($cm));
         return $this->get_student_state($cm, $config);
     }
 
     /**
-     * Action "save": merges the answers into the attempt in progress, and finishes it if asked
+     * The attempt in progress of the current user, started now if there is none
+     *
+     * @param \cm_info $cm
+     * @param config $config
+     * @param bool $preview whether the attempts are a preview in the session
+     * @return array the attempt, as get_last_attempt() returns it
+     */
+    protected function get_attempt_in_progress(\cm_info $cm, config $config, bool $preview): array {
+        global $USER;
+        $last = $this->get_last_attempt($cm, $preview);
+        if ($last && $last['status'] === constants::ATTEMPT_STATUS_INPROGRESS) {
+            return $last;
+        }
+        $used = $last ? $last['attempt'] : 0;
+        if (!$preview && $config->maxattempts && $used >= $config->maxattempts) {
+            throw new \moodle_exception('noattemptsleft', 'miniappbackend_questionnaire');
+        }
+        $answers = $config->buildonlast && $last ? $this->get_answers($config, $last) : [];
+        if ($preview) {
+            $now = time();
+            $this->set_preview($cm, ['attempt' => $used + 1, 'status' => constants::ATTEMPT_STATUS_INPROGRESS,
+                'data' => ['answers' => $answers], 'rawgrade' => null, 'timecreated' => $now, 'timemodified' => $now,
+                'timefinished' => 0]);
+        } else {
+            attempts::start($cm, $USER->id, ['answers' => (object)$answers]);
+        }
+        return $this->get_last_attempt($cm, $preview);
+    }
+
+    /**
+     * Action "save": merges the answers into the attempt in progress, started now if there is none, and finishes it if asked
      *
      * @param \cm_info $cm
      * @param config $config
@@ -361,10 +378,7 @@ MD;
             throw new \moodle_exception('invaliddata', 'miniappbackend_questionnaire');
         }
         $preview = !attempts::can_submit($cm);
-        $attempt = $this->get_last_attempt($cm, $preview);
-        if (!$attempt || $attempt['status'] !== constants::ATTEMPT_STATUS_INPROGRESS) {
-            throw new \moodle_exception('noattemptinprogress', 'miniappbackend_questionnaire');
-        }
+        $attempt = $this->get_attempt_in_progress($cm, $config, $preview);
 
         $answers = $this->get_answers($config, $attempt);
         foreach ($newanswers as $id => $value) {

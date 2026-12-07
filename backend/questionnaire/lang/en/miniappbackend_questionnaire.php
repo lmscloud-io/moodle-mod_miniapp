@@ -55,7 +55,6 @@ $string['invaliddata'] = 'The data must be an object such as {"answers": {"q1": 
 $string['mustbeboolean'] = '"{$a}" must be true or false.';
 $string['mustbenumber'] = '"{$a}" must be a number.';
 $string['mustbeobject'] = '"{$a}" must be a JSON object.';
-$string['noattemptinprogress'] = 'There is no attempt in progress. Call "start" first.';
 $string['noattemptsleft'] = 'No attempts are left.';
 $string['optionunknownkey'] = 'unknown key "{$a->key}" in an option. The allowed keys are: {$a->allowed}. Put what the app shows in "display".';
 $string['pluginname'] = 'Questionnaire';

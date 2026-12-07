@@ -141,7 +141,7 @@ final class backend_test extends \advanced_testcase {
         $this->assertEquals(10, $grades->items[0]->grades[$student->id]->grade);
 
         $this->assert_error('noattemptsleft', fn() => self::call($miniapp, $cm, 'student', 'start'));
-        $this->assert_error('noattemptinprogress', fn() => self::call($miniapp, $cm, 'student', 'save', ['answers' => []]));
+        $this->assert_error('noattemptsleft', fn() => self::call($miniapp, $cm, 'student', 'save', ['answers' => []]));
     }
 
     /**
@@ -176,6 +176,26 @@ final class backend_test extends \advanced_testcase {
     }
 
     /**
+     * A save starts an attempt when none is in progress, so a student can vote again and again
+     */
+    public function test_save_starts_attempt(): void {
+        $this->resetAfterTest();
+        $course = $this->getDataGenerator()->create_course();
+        $this->setUser($this->getDataGenerator()->create_and_enrol($course, 'student'));
+        [$cm, $miniapp] = $this->create_questionnaire($course, ['maxattempts' => 0, 'buildonlast' => true]);
+
+        $state = self::call($miniapp, $cm, 'student', 'save', ['answers' => ['fruit' => 'c'], 'finish' => true]);
+        $this->assertSame(1, $state['attempt']['attempt']);
+        $this->assertSame('finished', $state['attempt']['status']);
+
+        // The next save starts a new attempt from the last answers.
+        $state = self::call($miniapp, $cm, 'student', 'save', ['finish' => true]);
+        $this->assertSame(2, $state['attempt']['attempt']);
+        $this->assertSame('finished', $state['attempt']['status']);
+        $this->assertSame(['fruit' => 'c'], $state['attempt']['answers']);
+    }
+
+    /**
      * Users who cannot submit get a preview in the session: nothing is stored and the attempts are not limited
      */
     public function test_preview(): void {
@@ -186,7 +206,6 @@ final class backend_test extends \advanced_testcase {
         [$cm, $miniapp] = $this->create_questionnaire($course);
 
         $this->assertTrue(backend::create($miniapp)->get_init_data($cm, 'student')['preview']);
-        self::call($miniapp, $cm, 'student', 'start');
         self::call($miniapp, $cm, 'student', 'save', ['answers' => ['fruit' => 'c']]);
         $state = self::call($miniapp, $cm, 'student', 'save', ['finish' => true]);
         $this->assertSame(['fruit' => 'c'], $state['attempt']['answers']);
