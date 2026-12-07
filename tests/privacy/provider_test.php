@@ -22,6 +22,7 @@ use core_privacy\local\request\approved_userlist;
 use core_privacy\local\request\userlist;
 use core_privacy\local\request\writer;
 use mod_miniapp\attempts;
+use mod_miniapp\constants;
 
 #[\PHPUnit\Framework\Attributes\CoversClass(\mod_miniapp\privacy\provider::class)]
 /**
@@ -42,12 +43,15 @@ final class provider_test extends \core_privacy\tests\provider_testcase {
     protected $cm2;
     /** @var \stdClass student with attempts in both activities */
     protected $student1;
-    /** @var \stdClass student with an attempt in the first activity */
+    /** @var \stdClass student with an attempt and a key in the first activity */
     protected $student2;
+    /** @var \stdClass student with only a key in the second activity */
+    protected $student3;
 
     /**
      * Two activities, the first student has two attempts in the first and one in the second, the second student one
-     * attempt in the first activity
+     * attempt in the first activity; the keys of the files of the first activity for the first two students, and of
+     * the second activity for the third student
      */
     protected function setUp(): void {
         parent::setUp();
@@ -61,16 +65,33 @@ final class provider_test extends \core_privacy\tests\provider_testcase {
         $this->cm2 = $modinfo->get_cm($miniapp2->cmid);
         $this->student1 = $generator->create_and_enrol($this->course, 'student');
         $this->student2 = $generator->create_and_enrol($this->course, 'student');
+        $this->student3 = $generator->create_and_enrol($this->course, 'student');
 
         $attempt = attempts::start($this->cm1, $this->student1->id, ['answers' => ['q1' => 'a']]);
         attempts::finish($this->cm1, $attempt, ['answers' => ['q1' => 'b']], 0.5);
         attempts::start($this->cm1, $this->student1->id, ['answers' => ['q1' => 'c']]);
         attempts::start($this->cm2, $this->student1->id);
         attempts::start($this->cm1, $this->student2->id, ['answers' => ['q1' => 'd']]);
+        get_user_key(constants::USER_KEY_SCRIPT, $this->student1->id, $this->cm1->id);
+        get_user_key(constants::USER_KEY_SCRIPT, $this->student2->id, $this->cm1->id);
+        get_user_key(constants::USER_KEY_SCRIPT, $this->student3->id, $this->cm2->id);
     }
 
     /**
-     * The attempts are described in the metadata
+     * Number of the keys of the files of an activity
+     *
+     * @param \cm_info $cm
+     * @param \stdClass|null $user only the key of this user
+     * @return int
+     */
+    protected function count_keys(\cm_info $cm, ?\stdClass $user = null): int {
+        global $DB;
+        $params = ['script' => constants::USER_KEY_SCRIPT, 'instance' => $cm->id];
+        return $DB->count_records('user_private_key', $params + ($user ? ['userid' => $user->id] : []));
+    }
+
+    /**
+     * The attempts and the keys are described in the metadata
      */
     public function test_get_metadata(): void {
         $collection = provider::get_metadata(new collection('mod_miniapp'));
@@ -80,22 +101,25 @@ final class provider_test extends \core_privacy\tests\provider_testcase {
         }
         $this->assertEqualsCanonicalizing(['userid', 'attempt', 'status', 'data', 'rawgrade', 'timecreated',
             'timemodified', 'timefinished'], $tables['miniapp_attempt']);
+        $this->assertArrayHasKey('core_userkey', $tables);
     }
 
     /**
-     * The contexts of a user are the activities where they have attempts
+     * The contexts of a user are the activities where they have attempts or keys
      */
     public function test_get_contexts_for_userid(): void {
         $contextids = provider::get_contexts_for_userid($this->student1->id)->get_contextids();
         $this->assertEqualsCanonicalizing([$this->cm1->context->id, $this->cm2->context->id], $contextids);
         $contextids = provider::get_contexts_for_userid($this->student2->id)->get_contextids();
         $this->assertEquals([$this->cm1->context->id], array_values($contextids));
+        $contextids = provider::get_contexts_for_userid($this->student3->id)->get_contextids();
+        $this->assertEquals([$this->cm2->context->id], array_values($contextids));
         $user = $this->getDataGenerator()->create_and_enrol($this->course, 'student');
         $this->assertEmpty(provider::get_contexts_for_userid($user->id)->get_contextids());
     }
 
     /**
-     * The users of an activity are those with attempts in it
+     * The users of an activity are those with attempts or keys in it
      */
     public function test_get_users_in_context(): void {
         $userlist = new userlist($this->cm1->context, 'mod_miniapp');
@@ -104,7 +128,7 @@ final class provider_test extends \core_privacy\tests\provider_testcase {
 
         $userlist = new userlist($this->cm2->context, 'mod_miniapp');
         provider::get_users_in_context($userlist);
-        $this->assertEquals([$this->student1->id], $userlist->get_userids());
+        $this->assertEqualsCanonicalizing([$this->student1->id, $this->student3->id], $userlist->get_userids());
 
         $userlist = new userlist(\context_course::instance($this->course->id), 'mod_miniapp');
         provider::get_users_in_context($userlist);
@@ -112,9 +136,12 @@ final class provider_test extends \core_privacy\tests\provider_testcase {
     }
 
     /**
-     * Each attempt is exported with its decoded data
+     * Each attempt is exported with its decoded data, and the key of the user with them
      */
     public function test_export_user_data(): void {
+        // The export runs as another user, who has a key too.
+        $this->setAdminUser();
+        get_user_key(constants::USER_KEY_SCRIPT, get_admin()->id, $this->cm1->id);
         $this->export_context_data_for_user($this->student1->id, $this->cm1->context, 'mod_miniapp');
         $writer = writer::with_context($this->cm1->context);
         $this->assertTrue($writer->has_any_data());
@@ -135,6 +162,17 @@ final class provider_test extends \core_privacy\tests\provider_testcase {
 
         // The other student's attempt is not exported.
         $this->assertEmpty($writer->get_data([$path, 3]));
+
+        $keys = $writer->get_related_data([], 'userkeys')->keys;
+        $this->assertCount(1, $keys);
+        $this->assertEquals($this->cm1->id, $keys[0]->instance);
+
+        // A user with only a key in the activity.
+        $this->export_context_data_for_user($this->student3->id, $this->cm2->context, 'mod_miniapp');
+        $writer = writer::with_context($this->cm2->context);
+        $this->assertEquals($this->cm2->name, $writer->get_data([])->name ?? null);
+        $this->assertCount(1, $writer->get_related_data([], 'userkeys')->keys);
+        $this->assertEmpty($writer->get_data([$path, 1]));
     }
 
     /**
@@ -146,13 +184,17 @@ final class provider_test extends \core_privacy\tests\provider_testcase {
         $this->assertEquals(0, $DB->count_records('miniapp_attempt', ['miniappid' => $this->cm1->instance]));
         $this->assertEquals(1, $DB->count_records('miniapp_attempt', ['miniappid' => $this->cm2->instance]));
 
+        $this->assertEquals(0, $this->count_keys($this->cm1));
+        $this->assertEquals(1, $this->count_keys($this->cm2));
+
         // Another context does nothing.
         provider::delete_data_for_all_users_in_context(\context_course::instance($this->course->id));
         $this->assertEquals(1, $DB->count_records('miniapp_attempt'));
+        $this->assertEquals(1, $this->count_keys($this->cm2));
     }
 
     /**
-     * Deleting the data of a user deletes their attempts in the approved activities only
+     * Deleting the data of a user deletes their attempts and keys in the approved activities only
      */
     public function test_delete_data_for_user(): void {
         global $DB;
@@ -167,10 +209,13 @@ final class provider_test extends \core_privacy\tests\provider_testcase {
             ['miniappid' => $this->cm2->instance, 'userid' => $this->student1->id]
         ));
         $this->assertEquals(1, $DB->count_records('miniapp_attempt', ['userid' => $this->student2->id]));
+        $this->assertEquals(0, $this->count_keys($this->cm1, $this->student1));
+        $this->assertEquals(1, $this->count_keys($this->cm1, $this->student2));
+        $this->assertEquals(1, $this->count_keys($this->cm2, $this->student3));
     }
 
     /**
-     * Deleting the data of several users in an activity deletes their attempts in that activity only
+     * Deleting the data of several users in an activity deletes their attempts and keys in that activity only
      */
     public function test_delete_data_for_users(): void {
         global $DB;
@@ -185,5 +230,8 @@ final class provider_test extends \core_privacy\tests\provider_testcase {
             ['miniappid' => $this->cm2->instance, 'userid' => $this->student1->id]
         ));
         $this->assertEquals(1, $DB->count_records('miniapp_attempt', ['userid' => $this->student2->id]));
+        $this->assertEquals(0, $this->count_keys($this->cm1, $this->student1));
+        $this->assertEquals(1, $this->count_keys($this->cm1, $this->student2));
+        $this->assertEquals(1, $this->count_keys($this->cm2, $this->student3));
     }
 }

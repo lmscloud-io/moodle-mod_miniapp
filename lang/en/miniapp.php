@@ -72,6 +72,7 @@ $string['nocontent'] = 'This mini app has no content yet.';
 $string['pluginadministration'] = 'Mini app administration';
 $string['pluginname'] = 'Mini app';
 $string['privacy:attempts'] = 'Attempts';
+$string['privacy:metadata:core_userkey'] = 'The app loads the files of the activity through a link with a key of the user, created when the user first opens an activity that has files.';
 $string['privacy:metadata:miniapp_attempt'] = 'The attempts of the users in the mini apps, with the data that the backend of the mini app stores for them.';
 $string['privacy:metadata:miniapp_attempt:attempt'] = 'The number of the attempt of the user';
 $string['privacy:metadata:miniapp_attempt:data'] = 'The data of the attempt, such as the answers of the user';

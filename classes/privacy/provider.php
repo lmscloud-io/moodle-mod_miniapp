@@ -25,9 +25,10 @@ use core_privacy\local\request\transform;
 use core_privacy\local\request\userlist;
 use core_privacy\local\request\writer;
 use mod_miniapp\attempts;
+use mod_miniapp\constants;
 
 /**
- * Privacy provider for mod_miniapp: the attempts of the users
+ * Privacy provider for mod_miniapp: the attempts of the users, and their keys for the files of the activities
  *
  * @package    mod_miniapp
  * @copyright  Marina Glancy
@@ -54,45 +55,58 @@ class provider implements
             'timemodified' => 'privacy:metadata:miniapp_attempt:timemodified',
             'timefinished' => 'privacy:metadata:miniapp_attempt:timefinished',
         ], 'privacy:metadata:miniapp_attempt');
+        $collection->add_subsystem_link('core_userkey', [], 'privacy:metadata:core_userkey');
         return $collection;
     }
 
     /**
-     * The contexts of the activities where the user has attempts
+     * The contexts of the activities where the user has attempts or a key
      *
      * @param int $userid
      * @return contextlist
      */
     public static function get_contexts_for_userid(int $userid): contextlist {
-        $sql = "SELECT ctx.id
-                  FROM {miniapp_attempt} a
-                  JOIN {course_modules} cm ON cm.instance = a.miniappid
-                  JOIN {modules} m ON m.id = cm.module AND m.name = :modname
-                  JOIN {context} ctx ON ctx.instanceid = cm.id AND ctx.contextlevel = :contextlevel
-                 WHERE a.userid = :userid";
+        $params = ['modname' => 'miniapp', 'contextlevel' => CONTEXT_MODULE, 'userid' => $userid,
+            'script' => constants::USER_KEY_SCRIPT];
         $contextlist = new contextlist();
-        $contextlist->add_from_sql($sql, ['modname' => 'miniapp', 'contextlevel' => CONTEXT_MODULE, 'userid' => $userid]);
+        $contextlist->add_from_sql("SELECT ctx.id
+                                      FROM {miniapp_attempt} a
+                                      JOIN {course_modules} cm ON cm.instance = a.miniappid
+                                      JOIN {modules} m ON m.id = cm.module AND m.name = :modname
+                                      JOIN {context} ctx ON ctx.instanceid = cm.id AND ctx.contextlevel = :contextlevel
+                                     WHERE a.userid = :userid", $params);
+        $contextlist->add_from_sql("SELECT ctx.id
+                                      FROM {user_private_key} k
+                                      JOIN {course_modules} cm ON cm.id = k.instance
+                                      JOIN {modules} m ON m.id = cm.module AND m.name = :modname
+                                      JOIN {context} ctx ON ctx.instanceid = cm.id AND ctx.contextlevel = :contextlevel
+                                     WHERE k.script = :script AND k.userid = :userid", $params);
         return $contextlist;
     }
 
     /**
-     * The users with attempts in the activity
+     * The users with attempts or a key in the activity
      *
      * @param userlist $userlist
      */
     public static function get_users_in_context(userlist $userlist) {
-        if (!$miniappid = self::get_miniapp_id($userlist->get_context())) {
+        if (!$cm = self::get_cm($userlist->get_context())) {
             return;
         }
         $userlist->add_from_sql(
             'userid',
             "SELECT userid FROM {miniapp_attempt} WHERE miniappid = :miniappid",
-            ['miniappid' => $miniappid]
+            ['miniappid' => $cm->instance]
+        );
+        $userlist->add_from_sql(
+            'userid',
+            "SELECT userid FROM {user_private_key} WHERE script = :script AND instance = :cmid",
+            ['script' => constants::USER_KEY_SCRIPT, 'cmid' => $cm->id]
         );
     }
 
     /**
-     * Exports the attempts of the user, one per subcontext
+     * Exports the attempts of the user, one per subcontext, and their key
      *
      * @param approved_contextlist $contextlist
      */
@@ -100,11 +114,16 @@ class provider implements
         global $DB;
         $user = $contextlist->get_user();
         foreach ($contextlist->get_contexts() as $context) {
-            if (!$miniappid = self::get_miniapp_id($context)) {
+            if (!$cm = self::get_cm($context)) {
                 continue;
             }
-            $records = $DB->get_records('miniapp_attempt', ['miniappid' => $miniappid, 'userid' => $user->id], 'attempt');
-            if (!$records) {
+            $records = $DB->get_records('miniapp_attempt', ['miniappid' => $cm->instance, 'userid' => $user->id], 'attempt');
+            $keys = $DB->get_records(
+                'user_private_key',
+                ['script' => constants::USER_KEY_SCRIPT, 'userid' => $user->id, 'instance' => $cm->id],
+                'id'
+            );
+            if (!$records && !$keys) {
                 continue;
             }
             $writer = writer::with_context($context);
@@ -121,23 +140,33 @@ class provider implements
                     'timefinished' => $record->timefinished ? transform::datetime($record->timefinished) : null,
                 ]);
             }
+            if ($keys) {
+                $writer->export_related_data([], 'userkeys', (object)['keys' => array_map(fn($key) => (object)[
+                    'script' => $key->script,
+                    'instance' => $key->instance,
+                    'iprestriction' => $key->iprestriction,
+                    'validuntil' => transform::datetime($key->validuntil),
+                    'timecreated' => transform::datetime($key->timecreated),
+                ], array_values($keys))]);
+            }
         }
     }
 
     /**
-     * Deletes the attempts of all users in the activity
+     * Deletes the attempts and the keys of all users in the activity
      *
      * @param \context $context
      */
     public static function delete_data_for_all_users_in_context(\context $context) {
         global $DB;
-        if ($miniappid = self::get_miniapp_id($context)) {
-            $DB->delete_records('miniapp_attempt', ['miniappid' => $miniappid]);
+        if ($cm = self::get_cm($context)) {
+            $DB->delete_records('miniapp_attempt', ['miniappid' => $cm->instance]);
+            \core_userkey\privacy\provider::delete_userkeys(constants::USER_KEY_SCRIPT, null, $cm->id);
         }
     }
 
     /**
-     * Deletes the attempts of the user in the activities
+     * Deletes the attempts and the keys of the user in the activities
      *
      * @param approved_contextlist $contextlist
      */
@@ -145,38 +174,46 @@ class provider implements
         global $DB;
         $userid = $contextlist->get_user()->id;
         foreach ($contextlist->get_contexts() as $context) {
-            if ($miniappid = self::get_miniapp_id($context)) {
-                $DB->delete_records('miniapp_attempt', ['miniappid' => $miniappid, 'userid' => $userid]);
+            if ($cm = self::get_cm($context)) {
+                $DB->delete_records('miniapp_attempt', ['miniappid' => $cm->instance, 'userid' => $userid]);
+                \core_userkey\privacy\provider::delete_userkeys(constants::USER_KEY_SCRIPT, $userid, $cm->id);
             }
         }
     }
 
     /**
-     * Deletes the attempts of the users in the activity
+     * Deletes the attempts and the keys of the users in the activity
      *
      * @param approved_userlist $userlist
      */
     public static function delete_data_for_users(approved_userlist $userlist) {
         global $DB;
-        if (!($miniappid = self::get_miniapp_id($userlist->get_context())) || !$userlist->get_userids()) {
+        if (!($cm = self::get_cm($userlist->get_context())) || !$userlist->get_userids()) {
             return;
         }
         [$usersql, $params] = $DB->get_in_or_equal($userlist->get_userids(), SQL_PARAMS_NAMED);
-        $params['miniappid'] = $miniappid;
-        $DB->delete_records_select('miniapp_attempt', "miniappid = :miniappid AND userid $usersql", $params);
+        $DB->delete_records_select(
+            'miniapp_attempt',
+            "miniappid = :miniappid AND userid $usersql",
+            $params + ['miniappid' => $cm->instance]
+        );
+        $DB->delete_records_select(
+            'user_private_key',
+            "script = :script AND instance = :cmid AND userid $usersql",
+            $params + ['script' => constants::USER_KEY_SCRIPT, 'cmid' => $cm->id]
+        );
     }
 
     /**
-     * The id of the mini app of a module context
+     * The course module of a module context
      *
      * @param \context $context
-     * @return int|null null when the context is not the context of a mini app
+     * @return \stdClass|null record with id and instance, null when the context is not the context of a mini app
      */
-    protected static function get_miniapp_id(\context $context): ?int {
+    protected static function get_cm(\context $context): ?\stdClass {
         if ($context->contextlevel != CONTEXT_MODULE) {
             return null;
         }
-        $cm = get_coursemodule_from_id('miniapp', $context->instanceid);
-        return $cm ? (int)$cm->instance : null;
+        return get_coursemodule_from_id('miniapp', $context->instanceid) ?: null;
     }
 }
