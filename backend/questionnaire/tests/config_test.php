@@ -35,14 +35,15 @@ final class config_test extends \advanced_testcase {
     public static function get_example(): string {
         return json_encode([
             'questions' => [
-                ['id' => 'fruit', 'type' => 'choice', 'text' => 'Which is a fruit?',
-                    'options' => [['id' => 'a', 'text' => 'Apple'], ['id' => 'c', 'text' => 'Carrot']],
+                ['id' => 'fruit', 'type' => 'choice', 'display' => ['text' => 'Which is a fruit?'],
+                    'options' => [['id' => 'a', 'display' => ['text' => 'Apple']], ['id' => 'c']],
                     'grading' => ['maxgrade' => 2, 'correct' => ['a']],
                     'feedback' => ['correct' => 'Yes!', 'options' => ['c' => 'A carrot is a root.']]],
-                ['id' => 'word', 'type' => 'text', 'optional' => true, 'text' => 'Name a red fruit.',
+                ['id' => 'word', 'type' => 'text', 'optional' => true, 'display' => ['text' => 'Name a red fruit.'],
                     'grading' => ['correct' => ['apple', 'an apple'], 'casesensitive' => false]],
-                ['id' => 'rate', 'type' => 'number', 'min' => 1, 'max' => 5, 'step' => 1, 'text' => 'How much?',
-                    'teacheronly' => ['note' => 'Compare with last term.'], 'style' => new \stdClass()],
+                ['id' => 'rate', 'type' => 'number', 'min' => 1, 'max' => 5, 'step' => 1,
+                    'display' => ['text' => 'How much?', 'style' => new \stdClass()],
+                    'teacheronly' => ['note' => 'Compare with last term.']],
             ],
             'maxattempts' => 0,
             'buildonlast' => true,
@@ -72,13 +73,13 @@ final class config_test extends \advanced_testcase {
         // Students get no grading, feedback or teacher-only data; teachers get no grading data.
         // The display fields stay as they were, an empty object included.
         $student = json_decode(json_encode($config->export_questions('student')), true);
-        $this->assertSame(['id', 'type', 'text', 'options'], array_keys($student[0]));
+        $this->assertSame(['id', 'type', 'display', 'options'], array_keys($student[0]));
         $this->assertSame(
-            '{"id":"rate","type":"number","min":1,"max":5,"step":1,"text":"How much?","style":{}}',
+            '{"id":"rate","type":"number","min":1,"max":5,"step":1,"display":{"text":"How much?","style":{}}}',
             json_encode($config->export_questions('student')[2])
         );
         $teacher = json_decode(json_encode($config->export_questions('teacher')), true);
-        $this->assertSame(['id', 'type', 'text', 'options', 'feedback'], array_keys($teacher[0]));
+        $this->assertSame(['id', 'type', 'display', 'options', 'feedback'], array_keys($teacher[0]));
         $this->assertSame(['note' => 'Compare with last term.'], $teacher[2]['teacheronly']);
         $this->assertArrayHasKey('grading', (array)$config->get_question('fruit'));
 
@@ -109,9 +110,20 @@ final class config_test extends \advanced_testcase {
             'duplicate id' => [$config($q, $q), 'Question "q1": another question has the same id.'],
             'type' => [$config(['type' => 'essay'] + $q), 'Question "q1": "type" must be'],
             'optional' => [$config(['optional' => 1] + $q), '"optional" must be true or false.'],
-            'feedback string' => [$config(['feedback' => 'Well done'] + $q), '"feedback" must be a JSON object'],
+            'display field' => [$config(['text' => 'Hi'] + $q), 'Question "q1": unknown key "text". The allowed keys'],
+            'key of another type' => [$config(['multiple' => true] + $q), 'unknown key "multiple"'],
+            'display string' => [$config(['display' => 'Hi'] + $q), '"display" must be a JSON object.'],
+            'feedback string' => [$config(['feedback' => 'Well done'] + $q), '"feedback" must be a JSON object.'],
             'no options' => [$config(['id' => 'q1', 'type' => 'choice']), 'a choice question needs "options"'],
             'option ids' => [$config(['options' => [['id' => 'a'], ['id' => 'a']]] + $choice), 'needs "options"'],
+            'option field' => [
+                $config(['options' => [['id' => 'a', 'text' => 'A']]] + $choice),
+                'unknown key "text" in an option. The allowed keys are: id, display.',
+            ],
+            'option display' => [
+                $config(['options' => [['id' => 'a', 'display' => []]]] + $choice),
+                '"options.display" must be a JSON object.',
+            ],
             'min max' => [$config(['id' => 'q1', 'type' => 'number', 'min' => 5, 'max' => 1]), '"min" must not be'],
             'step' => [$config(['id' => 'q1', 'type' => 'number', 'step' => 0]), '"step" must be greater than 0.'],
             'grading key' => [$config(['grading' => ['case-sensitive' => true]] + $q), 'unknown key "case-sensitive"'],

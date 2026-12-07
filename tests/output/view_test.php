@@ -39,7 +39,7 @@ final class view_test extends \advanced_testcase {
         $student = $this->getDataGenerator()->create_and_enrol($course, 'student');
         $script = "<script>const quote = '&#39;', dquote = \"&#34;\", amp = '&amp;';</script>";
         $text = 'Say &#34;hi&#34; &amp; &#39;bye&#39;';
-        $config = json_encode(['questions' => [['id' => 'q', 'type' => 'text', 'text' => $text]]]);
+        $config = json_encode(['questions' => [['id' => 'q', 'type' => 'text', 'display' => ['text' => $text]]]]);
         $miniapp = $this->getDataGenerator()->create_module('miniapp', ['course' => $course->id,
             'content' => '<p>App</p>' . $script, 'backend' => 'questionnaire', 'backendconfig' => $config]);
         $cm = get_fast_modinfo($course)->get_cm($miniapp->cmid);
@@ -55,6 +55,6 @@ final class view_test extends \advanced_testcase {
         $frame = $doc->getElementsByTagName('iframe')->item(0);
         $this->assertStringEndsWith('<p>App</p>' . $script, $frame->getAttribute('srcdoc'));
         $bridgeconfig = json_decode($frame->getAttribute('data-config'), true);
-        $this->assertSame($text, $bridgeconfig['initdata']['questions'][0]['text']);
+        $this->assertSame($text, $bridgeconfig['initdata']['questions'][0]['display']['text']);
     }
 }

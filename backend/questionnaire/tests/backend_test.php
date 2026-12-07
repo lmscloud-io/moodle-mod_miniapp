@@ -40,11 +40,11 @@ final class backend_test extends \advanced_testcase {
     private function create_questionnaire(\stdClass $course, array $settings = []): array {
         global $DB;
         $config = json_encode(['questions' => [
-            ['id' => 'fruit', 'type' => 'choice', 'text' => 'Which is a fruit?',
-                'options' => [['id' => 'a', 'text' => 'Apple'], ['id' => 'c', 'text' => 'Carrot']],
+            ['id' => 'fruit', 'type' => 'choice', 'display' => ['text' => 'Which is a fruit?'],
+                'options' => [['id' => 'a', 'display' => ['text' => 'Apple']], ['id' => 'c', 'display' => ['text' => 'Carrot']]],
                 'grading' => ['maxgrade' => 2, 'correct' => ['a']],
                 'feedback' => ['correct' => 'Yes!', 'incorrect' => 'Not quite.']],
-            ['id' => 'why', 'type' => 'text', 'optional' => true, 'text' => 'Why?',
+            ['id' => 'why', 'type' => 'text', 'optional' => true, 'display' => ['text' => 'Why?'],
                 'teacheronly' => ['note' => 'Read these.']],
         ]] + $settings);
         $miniapp = $this->getDataGenerator()->create_module('miniapp', ['course' => $course->id,
@@ -95,8 +95,8 @@ final class backend_test extends \advanced_testcase {
         $this->setUser($student);
 
         $init = json_decode(json_encode(backend::create($miniapp)->get_init_data($cm, 'student')), true);
-        $this->assertSame(['id', 'type', 'text', 'options'], array_keys($init['questions'][0]));
-        $this->assertSame(['id', 'type', 'optional', 'text'], array_keys($init['questions'][1]));
+        $this->assertSame(['id', 'type', 'display', 'options'], array_keys($init['questions'][0]));
+        $this->assertSame(['id', 'type', 'optional', 'display'], array_keys($init['questions'][1]));
         $this->assertSame(['attempt' => null, 'attemptsused' => 0, 'maxattempts' => 1, 'canstart' => true,
             'preview' => false], array_diff_key($init, ['questions' => 1]));
 
@@ -213,7 +213,7 @@ final class backend_test extends \advanced_testcase {
 
         $this->setUser($teacher);
         $init = json_decode(json_encode(backend::create($miniapp)->get_init_data($cm, 'teacher')), true);
-        $this->assertSame(['id', 'type', 'text', 'options', 'feedback'], array_keys($init['questions'][0]));
+        $this->assertSame(['id', 'type', 'display', 'options', 'feedback'], array_keys($init['questions'][0]));
         $this->assertSame(['note' => 'Read these.'], $init['questions'][1]['teacheronly']);
         $this->assertSame(2, $init['participants']);
         $this->assertSame([1, 2], array_column($init['attempts'], 'attempt'));

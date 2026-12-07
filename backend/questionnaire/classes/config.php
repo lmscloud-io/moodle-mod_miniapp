@@ -53,6 +53,22 @@ class config {
     /** @var string[] Keys of a question that are never sent to the app or kept back from students */
     public const HIDDEN_KEYS = ['grading', 'feedback', 'teacheronly'];
 
+    /** @var string[] Keys of a question that must be objects; the app shows what is in "display" */
+    public const OBJECT_KEYS = ['display', 'grading', 'feedback', 'teacheronly'];
+
+    /** @var string[] Allowed keys in every question; each type allows a few more, see TYPE_KEYS */
+    public const QUESTION_KEYS = ['id', 'type', 'optional', 'display', 'grading', 'feedback', 'teacheronly'];
+
+    /** @var array[] Allowed keys of each type in addition to QUESTION_KEYS */
+    public const TYPE_KEYS = [
+        self::TYPE_CHOICE => ['multiple', 'options'],
+        self::TYPE_TEXT => [],
+        self::TYPE_NUMBER => ['min', 'max', 'step'],
+    ];
+
+    /** @var string[] Allowed keys in an option of a choice question */
+    public const OPTION_KEYS = ['id', 'display'];
+
     /** @var string[] Allowed keys in the grading data of a question */
     public const GRADING_KEYS = ['correct', 'maxgrade', 'casesensitive'];
 
@@ -179,14 +195,20 @@ class config {
         if (isset($ids[$question->id])) {
             return get_string('questionduplicateid', 'miniappbackend_questionnaire');
         }
-        $types = [self::TYPE_CHOICE, self::TYPE_TEXT, self::TYPE_NUMBER];
-        if (!in_array($question->type ?? null, $types, true)) {
+        if (!is_string($question->type ?? null) || !array_key_exists($question->type, self::TYPE_KEYS)) {
             return get_string('questiontype', 'miniappbackend_questionnaire');
+        }
+        $allowed = array_merge(self::QUESTION_KEYS, self::TYPE_KEYS[$question->type]);
+        foreach (array_keys((array)$question) as $key) {
+            if (!in_array($key, $allowed, true)) {
+                $a = ['key' => $key, 'allowed' => implode(', ', $allowed)];
+                return get_string('questionunknownkey', 'miniappbackend_questionnaire', $a);
+            }
         }
         if (isset($question->optional) && !is_bool($question->optional)) {
             return get_string('mustbeboolean', 'miniappbackend_questionnaire', 'optional');
         }
-        foreach (self::HIDDEN_KEYS as $key) {
+        foreach (self::OBJECT_KEYS as $key) {
             if (isset($question->$key) && !$question->$key instanceof \stdClass) {
                 return get_string('mustbeobject', 'miniappbackend_questionnaire', $key);
             }
@@ -207,6 +229,15 @@ class config {
                     return get_string('questionoptions', 'miniappbackend_questionnaire');
                 }
                 $optionids[$id] = true;
+                foreach (array_keys((array)$option) as $key) {
+                    if (!in_array($key, self::OPTION_KEYS, true)) {
+                        $a = ['key' => $key, 'allowed' => implode(', ', self::OPTION_KEYS)];
+                        return get_string('optionunknownkey', 'miniappbackend_questionnaire', $a);
+                    }
+                }
+                if (isset($option->display) && !$option->display instanceof \stdClass) {
+                    return get_string('mustbeobject', 'miniappbackend_questionnaire', 'options.display');
+                }
             }
         } else if ($question->type === self::TYPE_NUMBER) {
             foreach (['min', 'max', 'step'] as $key) {

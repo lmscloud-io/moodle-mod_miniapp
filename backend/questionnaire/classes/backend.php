@@ -39,12 +39,15 @@ them and calculates the score.
 
 **Configuration**, a JSON object:
 
-- `questions`: the list of questions. Each question is an object with:
+- `questions`: the list of questions. Each question is an object with these keys and no others:
   - `id`: a string, unique in the questionnaire. Answers are stored by it, so keep it when the question changes.
   - `type`: `choice`, `text` or `number`. A `choice` question has `options`, a list of objects each with a unique
-    string `id`, and `multiple`: true if several options can be chosen. A `number` question can have `min`, `max`
-    and `step`.
+    string `id` and an optional `display`, and `multiple`: true if several options can be chosen. A `number`
+    question can have `min`, `max` and `step`.
   - `optional`: true if the question can be left unanswered. Questions are required by default.
+  - `display`, an object with everything the app shows, such as `text`, `image` or `hint`. The app gets it
+    unchanged; the backend never reads it. To show something from `grading` in the app, such as the points or the
+    correct answer right after each question, copy it into `display`.
   - `grading`, an object that is never sent to the app: `correct`, the correct answers, and `maxgrade`, the weight
     of the question (1 by default). A question without `correct` is not graded. For `choice`, `correct` is a list of
     option ids: with one answer any of them is correct, with `multiple` the selection must be exactly this set. For
@@ -55,10 +58,6 @@ them and calculates the score.
     `{"correct": "...", "incorrect": "...", "options": {"c": "..."}}`. Students get it after finishing, only with
     the review "answers"; the teacher view always gets it.
   - `teacheronly`, an object that only the teacher view gets, such as notes.
-  - Any other key, such as `text`, `image` or `hint`, is a display field: the app gets it unchanged. Also in an
-    option, only `id` is reserved. `grading`, `feedback` and `teacheronly` must be objects, so give a display field
-    another name. To show something from `grading` in the app, such as the points or the correct answer right
-    after each question, copy it into a display field.
 - `maxattempts`: the number of attempts, 0 for unlimited. Default 1.
 - `buildonlast`: true if a new attempt starts with the answers of the last attempt. Default false. With unlimited
   attempts and `teacherattempts` "last", students can change their answers, for example in a vote.
@@ -72,8 +71,8 @@ them and calculates the score.
 Example:
 
 ```json
-{"questions": [{"id": "q1", "type": "choice", "text": "Which is a fruit?",
-  "options": [{"id": "a", "text": "Apple"}, {"id": "b", "text": "Carrot"}],
+{"questions": [{"id": "q1", "type": "choice", "display": {"text": "Which is a fruit?"},
+  "options": [{"id": "a", "display": {"text": "Apple"}}, {"id": "b", "display": {"text": "Carrot"}}],
   "grading": {"correct": ["a"]}, "feedback": {"correct": "Yes!"}}],
  "maxattempts": 0, "review": "answers"}
 ```
