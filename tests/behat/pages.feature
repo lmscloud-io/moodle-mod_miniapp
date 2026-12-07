@@ -121,3 +121,28 @@ Feature: Teachers and students open the Mini app pages without errors
     When I am on the "Call game" "miniapp activity" page logged in as "student1"
     And I switch to "mod_miniapp-frame" class iframe
     Then I should see "Ready with null, 3 calls failed: This mini app has no backend to receive the data."
+
+  @javascript
+  Scenario: A frame with the height auto is as high as the document of the app
+    Given the following "activities" exist:
+      | activity | name       | course | section | height | content                                                                                                                                                                                                                                                                                                                                                                                                                   |
+      | miniapp  | Tall app   | C1     | 1       | auto   | <div id="box" style="height: 900px"><button id="shrink">Shrink</button><p id="out">Waiting</p></div><script>const out = document.getElementById('out'); const show = () => { out.textContent = 'Frame ' + window.innerHeight; }; window.addEventListener('resize', show); document.getElementById('shrink').addEventListener('click', () => { document.getElementById('box').style.height = '200px'; }); show();</script> |
+      | miniapp  | Fixed app  | C1     | 1       | 300px  | <div id="box" style="height: 900px"><button id="shrink">Shrink</button><p id="out">Waiting</p></div><script>const out = document.getElementById('out'); const show = () => { out.textContent = 'Frame ' + window.innerHeight; }; window.addEventListener('resize', show); document.getElementById('shrink').addEventListener('click', () => { document.getElementById('box').style.height = '200px'; }); show();</script> |
+      | miniapp  | Screen app | C1     | 1       | auto   | <style>body { min-height: 100vh; margin: 0; padding: 10px; }</style><p id="out">Waiting</p><script>const out = document.getElementById('out'); const show = () => { out.textContent = 'Frame ' + window.innerHeight; }; window.addEventListener('resize', show); show();</script>                                                                                                                                         |
+    When I am on the "Tall app" "miniapp activity" page logged in as "student1"
+    And I switch to "mod_miniapp-frame" class iframe
+    Then I should see "Frame 916"
+    And I press "Shrink"
+    And I should see "Frame 216"
+    And I switch to the main frame
+    # A fixed height does not follow the document.
+    And I am on the "Fixed app" "miniapp activity" page
+    And I switch to "mod_miniapp-frame" class iframe
+    And I should see "Frame 300"
+    And I switch to the main frame
+    # A document as high as the frame grows with it, so the frame follows it only once.
+    And I am on the "Screen app" "miniapp activity" page
+    And I switch to "mod_miniapp-frame" class iframe
+    And I should see "Frame 620"
+    And I wait "1" seconds
+    And I should see "Frame 620"

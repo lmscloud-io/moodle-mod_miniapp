@@ -194,7 +194,8 @@ class helper {
             ),
             'height' => new external_value(
                 PARAM_RAW,
-                'Height of the frame: a number with px or vh, for example "600px" or "80vh".',
+                'Height of the frame: "auto" to make it as high as the document of the app, or a number with px or ' .
+                'vh, for example "600px" or "80vh".',
                 $optional,
                 $default(constants::DEFAULT_HEIGHT)
             ),

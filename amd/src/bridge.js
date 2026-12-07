@@ -18,7 +18,8 @@
  *
  * The app connects with a MessageChannel (js/miniapp.js in the frame). This module gives the app the initial
  * data, hands each call of the app to the backend's page module and posts the results back. The page module
- * decides how the calls reach the server; the default is mod_miniapp/transport.
+ * decides how the calls reach the server; the default is mod_miniapp/transport. A frame with the height auto
+ * gets the height of the document that the app reports.
  *
  * @module     mod_miniapp/bridge
  * @copyright  Marina Glancy
@@ -61,6 +62,11 @@ export const init = (frameid, pagemodule) => {
 
     const receive = (event) => {
         const message = event.data;
+        if (config.autoheight && message && message.type === 'height' && Number.isFinite(message.height) &&
+                message.height >= 0) {
+            frame.style.height = message.height + 'px';
+            return;
+        }
         if (!message || message.type !== 'call' || !Number.isInteger(message.id) || typeof message.action !== 'string') {
             return;
         }
@@ -80,6 +86,6 @@ export const init = (frameid, pagemodule) => {
         }
         port = event.ports[0];
         port.onmessage = receive;
-        port.postMessage({type: 'connected', initdata: config.initdata});
+        port.postMessage({type: 'connected', initdata: config.initdata, autoheight: config.autoheight});
     });
 };

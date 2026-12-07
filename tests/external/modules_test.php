@@ -154,7 +154,7 @@ final class modules_test extends \advanced_testcase {
         $defaults = $DB->get_record('miniapp', ['id' => $result['modules'][1]['miniappid']]);
         $this->assertSame('', $defaults->backend);
         $this->assertEquals(0, $defaults->grade);
-        $this->assertSame(['width' => '100%', 'height' => '600px'], json_decode($defaults->displayconfig, true));
+        $this->assertSame(['width' => '100%', 'height' => 'auto'], json_decode($defaults->displayconfig, true));
         $groupmode = $DB->get_field('course_modules', 'groupmode', ['id' => $result['modules'][1]['cmid']]);
         $this->assertEquals(SEPARATEGROUPS, $groupmode);
     }

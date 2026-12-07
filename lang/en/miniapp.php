@@ -48,14 +48,14 @@ $string['files_help'] = 'Files that the student and teacher views can use, such 
 
 Everybody who can view the activity can open any of these files if they know its name, even if the app does not show it. Do not upload answer keys or other files that students must not see.';
 $string['height'] = 'Height';
-$string['height_help'] = 'Height of the frame in px or vh (percent of the browser window height), for example 600px or 80vh.';
+$string['height_help'] = 'Height of the frame: auto to make it as high as the content of the app, or a number in px or vh (percent of the browser window height), for example 600px or 80vh. Use a fixed height for an app that fills its frame, such as a game board.';
 $string['icon'] = 'Icon';
 $string['icon_help'] = 'An icon of the activity, one SVG file, displayed next to the activity name on the course page. Moodle paints it in the colour of the activity type, like the standard icons. Leave it empty for the standard icon.';
 $string['invalidbackendconfig'] = 'The configuration is not valid JSON: {$a}';
 $string['invalideditfield'] = 'Only content or teachercontent can be edited.';
 $string['invalidgradepass'] = 'The passing grade must be between 0 and the maximum grade.';
 $string['invalidgroupmode'] = 'The group mode must be 0 (no groups), 1 (separate groups) or 2 (visible groups).';
-$string['invalidheight'] = 'Enter a height such as 600px or 80vh.';
+$string['invalidheight'] = 'Enter auto or a height such as 600px or 80vh.';
 $string['invalidicon'] = 'The icon must be one SVG file.';
 $string['invalidview'] = 'The view must be "student" or "teacher".';
 $string['invalidwidth'] = 'Enter a width such as 100%, 800px or 90vw.';

@@ -25,11 +25,12 @@
     * groupselector - HTML of the group selector, for an activity with a group mode when the backend shows it to the user
     * hascontent - whether there is content to display
     * content - HTML displayed in the frame, escaped for the attribute
-    * config - JSON configuration of the bridge between the frame and the page, for mod_miniapp/bridge, escaped for the attribute
+    * config - JSON configuration of the bridge between the frame and the page, for mod_miniapp/bridge, escaped for the attribute;
+        with autoheight, the bridge makes the frame as high as the app's document
     * pagemodule - AMD module that handles the calls of the app
     * sandbox - value of the sandbox attribute of the frame
     * width - CSS width of the frame
-    * height - CSS height of the frame
+    * height - CSS height of the frame, the initial one with autoheight
     * title - title of the frame
 
     Example context (json):
@@ -42,7 +43,7 @@
         "groupselector": "",
         "hascontent": true,
         "content": "&lt;p&gt;Hello world&lt;/p&gt;",
-        "config": "{&quot;cmid&quot;: 1, &quot;view&quot;: &quot;student&quot;, &quot;nonce&quot;: &quot;abc&quot;, &quot;interval&quot;: 1000, &quot;initdata&quot;: null}",
+        "config": "{&quot;cmid&quot;: 1, &quot;view&quot;: &quot;student&quot;, &quot;nonce&quot;: &quot;abc&quot;, &quot;interval&quot;: 1000, &quot;autoheight&quot;: true, &quot;initdata&quot;: null}",
         "pagemodule": "mod_miniapp/transport",
         "sandbox": "allow-scripts",
         "width": "100%",

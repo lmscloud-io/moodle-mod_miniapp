@@ -54,14 +54,20 @@ class constants {
     /** @var string Default width of the iframe */
     public const DEFAULT_WIDTH = '100%';
 
+    /** @var string Height of the iframe that follows the height of the app's document */
+    public const HEIGHT_AUTO = 'auto';
+
     /** @var string Default height of the iframe */
-    public const DEFAULT_HEIGHT = '600px';
+    public const DEFAULT_HEIGHT = self::HEIGHT_AUTO;
+
+    /** @var string Height of an iframe with the height auto until the app reports the height of its document */
+    public const INITIAL_HEIGHT = '600px';
 
     /** @var string Allowed format of the iframe width */
     public const WIDTH_REGEX = '/^\d+(\.\d+)?(px|%|vw)$/';
 
     /** @var string Allowed format of the iframe height */
-    public const HEIGHT_REGEX = '/^\d+(\.\d+)?(px|vh)$/';
+    public const HEIGHT_REGEX = '/^(auto|\d+(\.\d+)?(px|vh))$/';
 
     /** @var string Value of the sandbox attribute of the iframe */
     public const IFRAME_SANDBOX = 'allow-scripts allow-forms allow-modals allow-popups';

@@ -65,6 +65,7 @@ class view implements \core\output\named_templatable, \renderable {
         if (!preg_match(constants::HEIGHT_REGEX, $height)) {
             $height = constants::DEFAULT_HEIGHT;
         }
+        $autoheight = $height === constants::HEIGHT_AUTO;
 
         $views = [];
         if ($this->canswitch) {
@@ -98,6 +99,7 @@ class view implements \core\output\named_templatable, \renderable {
             'view' => $this->view,
             'nonce' => $nonce,
             'interval' => constants::BRIDGE_INTERVAL,
+            'autoheight' => $autoheight,
             'initdata' => files::rewrite_urls_in_data($initdata, $this->cm),
         ];
 
@@ -111,7 +113,7 @@ class view implements \core\output\named_templatable, \renderable {
             'pagemodule' => $backend->get_page_module(),
             'sandbox' => constants::IFRAME_SANDBOX,
             'width' => $width,
-            'height' => $height,
+            'height' => $autoheight ? constants::INITIAL_HEIGHT : $height,
             'title' => $this->cm->get_formatted_name(),
         ];
     }

@@ -77,6 +77,29 @@ final class view_test extends \advanced_testcase {
     }
 
     /**
+     * A frame with the height "auto" starts at the initial height and the page resizes it; other heights are fixed
+     */
+    public function test_height(): void {
+        global $DB, $PAGE;
+        $this->resetAfterTest();
+        $course = $this->getDataGenerator()->create_course();
+        $this->setUser($this->getDataGenerator()->create_and_enrol($course, 'student'));
+        $auto = $this->getDataGenerator()->create_module('miniapp', ['course' => $course->id, 'content' => '<p>App</p>']);
+        $fixed = $this->getDataGenerator()->create_module('miniapp', ['course' => $course->id, 'content' => '<p>App</p>',
+            'height' => '70vh']);
+
+        foreach ([[$auto, '600px', true], [$fixed, '70vh', false]] as [$instance, $height, $autoheight]) {
+            $cm = get_fast_modinfo($course)->get_cm($instance->cmid);
+            $PAGE->set_url($cm->url);
+            $record = $DB->get_record('miniapp', ['id' => $instance->id]);
+            $data = (new view($record, $cm, constants::VIEW_STUDENT, false))->export_for_template($PAGE->get_renderer('core'));
+            $this->assertSame($height, $data['height']);
+            $bridgeconfig = json_decode(htmlspecialchars_decode($data['config'], ENT_QUOTES | ENT_HTML401), true);
+            $this->assertSame($autoheight, $bridgeconfig['autoheight']);
+        }
+    }
+
+    /**
      * The backend decides who gets the group selector, in either view
      */
     public function test_group_selector(): void {

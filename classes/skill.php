@@ -41,7 +41,6 @@ class skill {
         return strtr($template, [
             '{{backends}}' => self::get_backends_markdown(),
             '{{defaultwidth}}' => constants::DEFAULT_WIDTH,
-            '{{defaultheight}}' => constants::DEFAULT_HEIGHT,
         ]);
     }
 

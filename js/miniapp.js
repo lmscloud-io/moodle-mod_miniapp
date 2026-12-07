@@ -18,7 +18,8 @@
  *
  * It is added to the top of the app's document, in a script tag with the origin of the Moodle site and a
  * nonce of the page. It connects to the page with a MessageChannel; the page checks the nonce, passes the
- * calls to the backend's module (amd/src/bridge.js) and posts the results and messages back.
+ * calls to the backend's module (amd/src/bridge.js) and posts the results and messages back. When the
+ * frame has the height auto, it also tells the page the height of the document.
  *
  * The frame has no Moodle libraries, so this file is plain JavaScript with native promises.
  *
@@ -82,6 +83,24 @@
         waiting.length = 0;
     };
 
+    // Report the height of the document whenever it changes, for the page to make the frame as high. A document
+    // that is as high as the frame, for example with 100vh, grows when the frame grows: the height that changes
+    // right after the frame was resized is not reported, or the frame would grow forever.
+    const followHeight = () => {
+        let reported = null;
+        let frameheight = window.innerHeight;
+        new ResizeObserver(() => {
+            const height = Math.ceil(document.documentElement.getBoundingClientRect().height);
+            const resized = window.innerHeight !== frameheight;
+            frameheight = window.innerHeight;
+            if (height === reported || (resized && height > frameheight)) {
+                return;
+            }
+            reported = height;
+            port.postMessage({type: 'height', height});
+        }).observe(document.documentElement);
+    };
+
     // The page may not listen yet when the app starts, so offer a new channel until it accepts one.
     const connect = () => {
         if (port) {
@@ -99,6 +118,9 @@
                 port = channel.port1;
                 resolveReady(event.data.initdata);
                 waiting.splice(0).forEach((message) => port.postMessage(message));
+                if (event.data.autoheight) {
+                    followHeight();
+                }
             }
         };
         window.parent.postMessage({type: 'miniapp:connect', nonce}, origin, [channel.port2]);
