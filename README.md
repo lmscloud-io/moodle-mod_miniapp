@@ -1,32 +1,52 @@
 # Mini app
 
-Vibe-code your interactive and *graded* activity within minutes and make your Moodle courses more engaging
-without installing any other plugins.
+✨ Vibe-code your own activity, exactly the way you like it!
 
-Flexible and safe, and can run even with `$CFG->forceclean`.
+Supports:
 
-Here are some examples of what you can create:
+- ✅ completion on submission
+- 🏆 grading
+- 👥 group mode
 
-- a quiz with drag and drop, sorting or matching questions, with the grade in the gradebook
-- flashcards or a memory game for vocabulary
-- a listening exercise with audio files uploaded to the activity
-- an interactive simulation or graph: a pendulum, a supply and demand curve, a geometry construction
-- a poll or a feedback form, with the results summarised in charts for the teacher
-- a timeline, a map or a labelled diagram to explore
-- a branching scenario or a role play
+🔒 Flexible and safe. No XSS or HTML injection possible, works even with "Content cleaning everywhere"
+(`$CFG->forceclean`).
 
-## How it works
+## 🎯 What can you do with it?
+
+- quizzes
+- games
+- polls
+- graphs and charts
+- interactive content
+- and much more
+
+## 🖼️ Examples
+
+| Prompt | Result |
+| --- | --- |
+| 🚩 *Make a flag quiz with 10 countries. Draw the flags yourself, and give four options for each, with look-alike flags to make it tricky. Grade it and show the right answers at the end.* | ![Flag quiz](https://lmscloud.io/images/mod_miniapp/flags.png) |
+| 🐾 *Make a drag-and-drop game for young learners: sort 12 animals into mammals, birds, reptiles and fish. Include a few tricky ones like the dolphin and the bat. Grade it and show which ones were right.* | ![Sort the animals](https://lmscloud.io/images/mod_miniapp/animals-result.png) |
+| 🌈 *Ask students to describe today's lesson in one word. After they answer, show everyone's words as a colourful word cloud, and give me a teacher view with the counts.* | ![Word cloud](https://lmscloud.io/images/mod_miniapp/words.png) |
+| 🎯 *Make a physics simulation: students set the angle and the speed of a cannon and try to hit a target. Draw the trajectory and show the maximum height and the distance.* | ![Cannon challenge](https://lmscloud.io/images/mod_miniapp/cannon.png) |
+
+## ⚙️ How it works
 
 The teacher describes the activity to an AI assistant, with the skill they can download from the activity form,
 and pastes the HTML that the assistant writes into the form. With the
 [AI agent](https://lmscloud.io/products/ai-agent) plugin, the agent can create the activity itself.
+
+<img src="https://lmscloud.io/images/mod_miniapp/how-it-works.png" alt="Download the Mini app skill from the activity form" width="600">
 
 The HTML runs in a sandboxed frame with its own origin: it cannot read the Moodle page, its cookies or its
 sesskey, and it is never added to the page, so text cleaning does not apply to it. The app sends data to the
 server only through the activity's backend, a subplugin that checks the data and records the responses, grades
 and completion.
 
-## License
+## 🔌 Backend subplugins
+
+If this is not enough, you can extend the plugin functionality with additional backend plugins.
+
+## 📜 License
 
 This program is free software: you can redistribute it and/or modify it under the terms of the GNU General Public
 License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later
