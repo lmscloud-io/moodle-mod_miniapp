@@ -30,20 +30,20 @@ Feature: Teachers and students open the Mini app pages without errors
       | Contains text | Building Moodle mini apps |
       | Contains text | Questionnaire             |
     And I set the following fields to these values:
-      | Name                  | Fruit game                                                                                                                                                                  |
-      | Student view (HTML)   | <p>Hello students</p><p id="out"></p><script>fetch('@@PLUGINFILE@@/fruit.txt').then(r => r.text()).then(t => { document.getElementById('out').textContent = 'Loaded ' + t; });</script> |
-      | Teacher view (HTML)   | <p>Hello teachers</p>                                                                                                                                                       |
-      | Backend               | Questionnaire                                                                                                                                                               |
-      | Backend configuration | {"questions": []}                                                                                                                                                           |
-      | Width                 | 800px                                                                                                                                                                       |
-      | Height                | 400px                                                                                                                                                                       |
-      | Student view button   | Try the game                                                                                                                                                                |
-      | grade[modgrade_type]  | Point                                                                                                                                                                       |
-      | grade[modgrade_point] | 10                                                                                                                                                                          |
-      | Grade to pass         | 5                                                                                                                                                                           |
-      | Group mode            | Separate groups                                                                                                                                                             |
-      | Add requirements      | 1                                                                                                                                                                           |
-      | Make a submission     | 1                                                                                                                                                                           |
+      | Name                  | Fruit game                                                                                                                                                                                                     |
+      | Student view (HTML)   | <p>Hello students</p><p id="out"></p><script>const quote = '&#39;'; fetch('@@PLUGINFILE@@/fruit.txt').then(r => r.text()).then(t => { document.getElementById('out').textContent = 'Loaded ' + t; });</script> |
+      | Teacher view (HTML)   | <p>Hello teachers</p>                                                                                                                                                                                          |
+      | Backend               | Questionnaire                                                                                                                                                                                                  |
+      | Backend configuration | {"questions": []}                                                                                                                                                                                              |
+      | Width                 | 800px                                                                                                                                                                                                          |
+      | Height                | 400px                                                                                                                                                                                                          |
+      | Student view button   | Try the game                                                                                                                                                                                                   |
+      | grade[modgrade_type]  | Point                                                                                                                                                                                                          |
+      | grade[modgrade_point] | 10                                                                                                                                                                                                             |
+      | Grade to pass         | 5                                                                                                                                                                                                              |
+      | Group mode            | Separate groups                                                                                                                                                                                                |
+      | Add requirements      | 1                                                                                                                                                                                                              |
+      | Make a submission     | 1                                                                                                                                                                                                              |
     And I upload "mod/miniapp/tests/fixtures/fruit.txt" file to "Files" filemanager
     And I upload "mod/miniapp/tests/fixtures/icon.svg" file to "Icon" filemanager
     And I press "Save and display"

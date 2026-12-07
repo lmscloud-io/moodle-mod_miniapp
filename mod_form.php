@@ -14,6 +14,8 @@
 // You should have received a copy of the GNU General Public License
 // along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
 
+use mod_miniapp\form\code_textarea;
+
 defined('MOODLE_INTERNAL') || die();
 
 require_once($CFG->dirroot . '/course/moodleform_mod.php');
@@ -56,11 +58,11 @@ class mod_miniapp_mod_form extends moodleform_mod {
 
         $textareaattributes = ['rows' => 5, 'cols' => 80, 'spellcheck' => 'false'];
 
-        $mform->addElement('textarea', 'content', get_string('content', 'miniapp'), $textareaattributes);
+        $mform->addElement(new code_textarea('content', get_string('content', 'miniapp'), $textareaattributes));
         $mform->setType('content', PARAM_RAW);
         $mform->addHelpButton('content', 'content', 'miniapp');
 
-        $mform->addElement('textarea', 'teachercontent', get_string('teachercontent', 'miniapp'), $textareaattributes);
+        $mform->addElement(new code_textarea('teachercontent', get_string('teachercontent', 'miniapp'), $textareaattributes));
         $mform->setType('teachercontent', PARAM_RAW);
         $mform->addHelpButton('teachercontent', 'teachercontent', 'miniapp');
 
@@ -81,7 +83,7 @@ class mod_miniapp_mod_form extends moodleform_mod {
         $mform->setType('backend', PARAM_PLUGIN);
         $mform->addHelpButton('backend', 'backend', 'miniapp');
 
-        $mform->addElement('textarea', 'backendconfig', get_string('backendconfig', 'miniapp'), $textareaattributes);
+        $mform->addElement(new code_textarea('backendconfig', get_string('backendconfig', 'miniapp'), $textareaattributes));
         $mform->setType('backendconfig', PARAM_RAW);
         $mform->addHelpButton('backendconfig', 'backendconfig', 'miniapp');
 
