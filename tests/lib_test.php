@@ -17,6 +17,7 @@
 namespace mod_miniapp;
 
 #[\PHPUnit\Framework\Attributes\CoversFunction('miniapp_add_instance')]
+#[\PHPUnit\Framework\Attributes\CoversFunction('miniapp_update_instance')]
 #[\PHPUnit\Framework\Attributes\CoversFunction('miniapp_delete_instance')]
 #[\PHPUnit\Framework\Attributes\CoversFunction('miniapp_supports')]
 #[\PHPUnit\Framework\Attributes\CoversFunction('miniapp_get_coursemodule_info')]
@@ -26,6 +27,7 @@ namespace mod_miniapp;
  * Tests for Mini app
  *
  * @covers     ::miniapp_add_instance
+ * @covers     ::miniapp_update_instance
  * @covers     ::miniapp_delete_instance
  * @covers     ::miniapp_supports
  * @covers     ::miniapp_get_coursemodule_info
@@ -105,6 +107,28 @@ final class lib_test extends \advanced_testcase {
         $this->assertEquals('My test module (copy)', $name);
         $files = get_file_storage()->get_area_files(\context_module::instance($cmnew->id)->id, 'mod_miniapp', 'icon', 0, '', false);
         $this->assertSame(['star.svg'], array_values(array_map(fn($file) => $file->get_filename(), $files)));
+    }
+
+    /**
+     * The HTML is stored with line feeds, whereas a browser sends carriage returns and line feeds
+     */
+    public function test_line_endings(): void {
+        global $CFG, $DB;
+        require_once($CFG->dirroot . '/course/modlib.php');
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $course = $this->getDataGenerator()->create_course();
+        $mod = $this->getDataGenerator()->create_module('miniapp', ['course' => $course->id,
+            'content' => "<p>One</p>\r\n<p>Two</p>", 'teachercontent' => "<p>Key</p>\r\n"]);
+        $record = $DB->get_record('miniapp', ['id' => $mod->id]);
+        $this->assertSame("<p>One</p>\n<p>Two</p>", $record->content);
+        $this->assertSame("<p>Key</p>\n", $record->teachercontent);
+
+        [$cm, , , $data] = get_moduleinfo_data(get_coursemodule_from_id('miniapp', $mod->cmid), $course);
+        unset($data->gradepass);
+        $data->content = "<p>Three</p>\r\n<p>Four</p>";
+        update_moduleinfo($cm, $data, $course);
+        $this->assertSame("<p>Three</p>\n<p>Four</p>", $DB->get_field('miniapp', 'content', ['id' => $mod->id]));
     }
 
     /**

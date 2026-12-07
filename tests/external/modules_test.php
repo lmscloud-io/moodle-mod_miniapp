@@ -301,7 +301,7 @@ final class modules_test extends \advanced_testcase {
     }
 
     /**
-     * Pieces of the HTML are replaced in order, and nothing is saved when one of them cannot be applied
+     * Pieces of the HTML are replaced in order, with either line ending, and nothing is saved when one of them cannot be applied
      */
     public function test_edit_content(): void {
         global $DB;
@@ -343,5 +343,13 @@ final class modules_test extends \advanced_testcase {
             }
         }
         $this->assertSame('<p class="a">Only</p>', $DB->get_field('miniapp', 'content', ['id' => $miniappid]));
+
+        // A document stored with carriage returns, as a browser sends it, takes edits with either line ending.
+        $DB->set_field('miniapp', 'content', "<p class=\"a\">Only</p>\r\n<p>Last</p>", ['id' => $miniappid]);
+        self::call('mod_miniapp_edit_content', ['cmid' => $cmid, 'edits' => [
+            ['oldtext' => "</p>\n<p>Last", 'newtext' => "</p>\n<p>End"],
+            ['oldtext' => "Only</p>\r\n", 'newtext' => "First</p>\r\n"],
+        ]]);
+        $this->assertSame("<p class=\"a\">First</p>\n<p>End</p>", $DB->get_field('miniapp', 'content', ['id' => $miniappid]));
     }
 }

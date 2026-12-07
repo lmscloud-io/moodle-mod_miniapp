@@ -80,15 +80,16 @@ class edit_content extends external_api {
         [$cm, $context, $miniapp] = helper::validate_cm($cmid);
         require_capability('moodle/course:manageactivities', $context);
 
-        $text = (string)$miniapp->$field;
+        $text = str_replace("\r\n", "\n", (string)$miniapp->$field);
         foreach (array_values($edits) as $index => $edit) {
-            $count = $edit['oldtext'] === '' ? 0 : substr_count($text, $edit['oldtext']);
+            $oldtext = str_replace("\r\n", "\n", $edit['oldtext']);
+            $count = $oldtext === '' ? 0 : substr_count($text, $oldtext);
             if ($count === 0) {
                 throw new \moodle_exception('editnotfound', 'mod_miniapp', '', $index + 1);
             } else if ($count > 1) {
                 throw new \moodle_exception('editnotunique', 'mod_miniapp', '', ['index' => $index + 1, 'count' => $count]);
             }
-            $text = str_replace($edit['oldtext'], $edit['newtext'], $text);
+            $text = str_replace($oldtext, str_replace("\r\n", "\n", $edit['newtext']), $text);
         }
 
         $course = get_course($cm->course);

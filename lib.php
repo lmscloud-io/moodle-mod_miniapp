@@ -69,6 +69,7 @@ function miniapp_add_instance($moduleinstance, $form = null) {
     $moduleinstance->timecreated = time();
     $moduleinstance->timemodified = time();
     $moduleinstance->displayconfig = miniapp_encode_displayconfig($moduleinstance);
+    miniapp_normalise_line_endings($moduleinstance);
 
     $id = $DB->insert_record('miniapp', $moduleinstance);
     $moduleinstance->id = $id;
@@ -101,6 +102,7 @@ function miniapp_update_instance($moduleinstance, $form = null) {
     $moduleinstance->timemodified = time();
     $moduleinstance->id = $moduleinstance->instance;
     $moduleinstance->displayconfig = miniapp_encode_displayconfig($moduleinstance);
+    miniapp_normalise_line_endings($moduleinstance);
 
     $old = $DB->get_record('miniapp', ['id' => $moduleinstance->id], 'id, backend, backendconfig', MUST_EXIST);
     $DB->update_record('miniapp', $moduleinstance);
@@ -123,6 +125,19 @@ function miniapp_update_instance($moduleinstance, $form = null) {
     );
 
     return true;
+}
+
+/**
+ * Converts the line endings of the HTML documents in the form data to line feeds
+ *
+ * @param stdClass $moduleinstance form data
+ */
+function miniapp_normalise_line_endings(stdClass $moduleinstance): void {
+    foreach (['content', 'teachercontent'] as $field) {
+        if (isset($moduleinstance->$field)) {
+            $moduleinstance->$field = str_replace("\r\n", "\n", $moduleinstance->$field);
+        }
+    }
 }
 
 /**
