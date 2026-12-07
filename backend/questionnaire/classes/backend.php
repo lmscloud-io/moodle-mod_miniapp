@@ -109,8 +109,11 @@ above the frame; with a group mode, students who get statistics get the group se
 
 **Student view.** `miniapp.ready()` gives `{"questions", "attempt", "attemptsused", "maxattempts", "canstart",
 "preview", "stats"}`: the questions without `grading`, `feedback` and `teacheronly`, the student's last attempt or
-null, and the answer statistics or null while `stats` does not release them. `preview` is true for a teacher who
-tries the student view: the attempts work, but nothing is stored, and the preview does not count in the statistics.
+null, and the answer statistics or null while `stats` does not release them. `preview` is true for a user who
+cannot submit, such as a teacher who tries the student view or a guest: the attempts work, but nothing is stored,
+and the preview does not count in the statistics. When the attempts are limited, as they are by default, the
+previews of users who cannot view the submissions, such as guests, get no score, marks or correct answers: show such
+a finished attempt without them.
 
 - `miniapp.call("start")` starts an attempt, or returns the attempt in progress. Call it with a button or right
   away. It fails when no attempt is left, which `canstart` tells beforehand. `save` starts one too when none is in
@@ -250,8 +253,9 @@ MD;
         $last = $this->get_last_attempt($cm, $preview);
         $used = $last ? $last['attempt'] : 0;
         $inprogress = $last && $last['status'] === constants::ATTEMPT_STATUS_INPROGRESS;
+        $review = $this->get_student_review($cm, $config, $preview);
         return [
-            'attempt' => $last ? $this->export_attempt($config, $last, constants::VIEW_STUDENT) : null,
+            'attempt' => $last ? $this->export_attempt($config, $last, $review) : null,
             'attemptsused' => $used,
             'maxattempts' => $config->maxattempts,
             'canstart' => $inprogress || $preview || !$config->maxattempts || $used < $config->maxattempts,
@@ -274,7 +278,7 @@ MD;
             'attempts' => array_map(fn($attempt) => [
                 'userid' => $attempt['userid'],
                 'fullname' => $attempt['fullname'],
-            ] + $this->export_attempt($config, $attempt, constants::VIEW_TEACHER), $attempts),
+            ] + $this->export_attempt($config, $attempt, config::REVIEW_MARKS), $attempts),
             'stats' => $stats,
         ];
     }
@@ -579,18 +583,36 @@ MD;
     }
 
     /**
+     * What the current user gets after finishing an attempt in the student view
+     *
+     * The review setting decides, except that previews of users who cannot view the submissions, such as guests, get
+     * no review when the attempts are limited.
+     *
+     * @param \cm_info $cm
+     * @param config $config
+     * @param bool $preview whether the attempts of the user are previews
+     * @return string one of the config::REVIEW_* constants
+     */
+    protected function get_student_review(\cm_info $cm, config $config, bool $preview): string {
+        if ($preview && $config->maxattempts && !has_capability('mod/miniapp:viewsubmissions', $cm->context)) {
+            return config::REVIEW_NONE;
+        }
+        return $config->review;
+    }
+
+    /**
      * An attempt as the app receives it
      *
-     * Finished attempts have the score and the marks, for students as far as the review setting allows; students
-     * get the correct answers and the feedback with review "answers".
+     * Finished attempts have the score and the marks as the review level allows, and with review "answers" the correct
+     * answers and the feedback.
      *
      * @param config $config
      * @param array $attempt as attempts::export() returns it
-     * @param string $view constants::VIEW_STUDENT or constants::VIEW_TEACHER
+     * @param string $review one of the config::REVIEW_* constants: config::REVIEW_MARKS for the teacher view
      * @return array with attempt, status, answers, timecreated, timemodified and timefinished, and for a finished
-     *     attempt score, maxscore, marks, correctanswers and feedback as the view and the review setting allow
+     *     attempt score, maxscore, marks, correctanswers and feedback as the review level allows
      */
-    protected function export_attempt(config $config, array $attempt, string $view): array {
+    protected function export_attempt(config $config, array $attempt, string $review): array {
         $answers = $this->get_answers($config, $attempt);
         $result = [
             'attempt' => $attempt['attempt'],
@@ -604,7 +626,6 @@ MD;
             return $result;
         }
 
-        $review = $view === constants::VIEW_TEACHER ? config::REVIEW_MARKS : $config->review;
         if ($config->is_graded() && $review !== config::REVIEW_NONE) {
             $marks = grader::get_marks($config, $answers);
             $result['score'] = array_sum(array_column($marks, 'mark'));

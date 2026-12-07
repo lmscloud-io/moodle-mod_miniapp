@@ -216,6 +216,43 @@ final class backend_test extends \advanced_testcase {
     }
 
     /**
+     * With limited attempts, previews of users who cannot view the submissions get no review; the others do
+     */
+    public function test_preview_review(): void {
+        $this->resetAfterTest();
+        $generator = $this->getDataGenerator();
+        $course = $generator->create_course();
+        $teacher = $generator->create_and_enrol($course, 'editingteacher');
+        $student = $generator->create_and_enrol($course, 'student');
+        $this->setUser($teacher);
+        [$cm, $miniapp] = $this->create_questionnaire($course, ['maxattempts' => 1, 'review' => 'answers']);
+        [$cmunlimited, $miniappunlimited] = $this->create_questionnaire($course, ['maxattempts' => 0, 'review' => 'answers']);
+        $reviewkeys = ['score', 'maxscore', 'marks', 'correctanswers', 'feedback'];
+
+        // The guest gets no review with limited attempts, in the reply and in the initial data.
+        $this->setGuestUser();
+        $attempt = self::vote($miniapp, $cm, ['fruit' => 'c'])['attempt'];
+        $this->assertSame('finished', $attempt['status']);
+        $this->assertSame([], array_intersect_key($attempt, array_flip($reviewkeys)));
+        $attempt = self::init($miniapp, $cm, 'student')['attempt'];
+        $this->assertSame([], array_intersect_key($attempt, array_flip($reviewkeys)));
+
+        // With unlimited attempts the guest gets the review.
+        $attempt = self::vote($miniappunlimited, $cmunlimited, ['fruit' => 'c'])['attempt'];
+        $this->assertSame(['fruit' => ['a']], $attempt['correctanswers']);
+
+        // A teacher previewing the student view gets the review.
+        $this->setUser($teacher);
+        $attempt = self::vote($miniapp, $cm, ['fruit' => 'c'])['attempt'];
+        $this->assertSame(['fruit' => ['a']], $attempt['correctanswers']);
+
+        // So does a student in their own attempt.
+        $this->setUser($student);
+        $attempt = self::vote($miniapp, $cm, ['fruit' => 'c'])['attempt'];
+        $this->assertSame(['fruit' => ['a']], $attempt['correctanswers']);
+    }
+
+    /**
      * The initial data of a view as the app receives it
      *
      * @param \stdClass $miniapp
