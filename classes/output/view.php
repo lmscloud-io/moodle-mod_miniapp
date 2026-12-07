@@ -16,6 +16,7 @@
 
 namespace mod_miniapp\output;
 
+use mod_miniapp\attempts;
 use mod_miniapp\backend;
 use mod_miniapp\bridge;
 use mod_miniapp\constants;
@@ -91,6 +92,7 @@ class view implements \core\output\named_templatable, \renderable {
         }
 
         [$about, $completion] = $this->export_about($output);
+        $note = $this->export_submit_note($backend);
 
         $content = (string)($this->view === constants::VIEW_TEACHER ? $this->miniapp->teachercontent : $this->miniapp->content);
         $hascontent = trim($content) !== '';
@@ -110,8 +112,10 @@ class view implements \core\output\named_templatable, \renderable {
             'hasabout' => $about !== '',
             'about' => $about,
             'completion' => $completion,
+            'hasviewbar' => !empty($views) || $note !== '',
             'hasviews' => !empty($views),
             'views' => $views,
+            'note' => $note,
             'groupselector' => $groupselector,
             'hascontent' => $hascontent,
             'content' => self::escape_attribute(bridge::inject(files::rewrite_urls($content, $this->cm), $nonce)),
@@ -157,6 +161,30 @@ class view implements \core\output\named_templatable, \renderable {
             }
         }
         return [$about, $completion];
+    }
+
+    /**
+     * The note in the student view: whether the attempts of the user are stored or are a preview
+     *
+     * Users who can view the submissions are told about the capability; others who participate get no note.
+     *
+     * @param backend $backend
+     * @return string the note, or an empty string for none
+     */
+    protected function export_submit_note(backend $backend): string {
+        if ($this->view !== constants::VIEW_STUDENT || !$backend->allows_submissions()) {
+            return '';
+        }
+        $capability = get_capability_string('mod/miniapp:submit');
+        $teacher = has_capability('mod/miniapp:viewsubmissions', $this->cm->context);
+        if (attempts::can_submit($this->cm)) {
+            return $teacher ? get_string('submitnote:allowed', 'mod_miniapp', $capability) : '';
+        }
+        if (!is_enrolled($this->cm->context, null, '', true)) {
+            return get_string('submitnote:notenrolled', 'mod_miniapp');
+        }
+        return $teacher ? get_string('submitnote:nocapability', 'mod_miniapp', $capability)
+            : get_string('submitnote:preview', 'mod_miniapp');
     }
 
     /**

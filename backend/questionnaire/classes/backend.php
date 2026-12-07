@@ -160,6 +160,11 @@ MD;
     }
 
     #[\Override]
+    public function allows_submissions(): bool {
+        return true;
+    }
+
+    #[\Override]
     public function show_group_selector(\cm_info $cm): bool {
         if (has_capability('mod/miniapp:viewsubmissions', $cm->context)) {
             return true;

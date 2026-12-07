@@ -141,6 +141,18 @@ class backend {
     }
 
     /**
+     * Whether the backend makes a distinction between the users with and without the capability mod/miniapp:submit
+     *
+     * With true, the student view tells the user whether they participate or only get a preview,
+     * see attempts::can_submit().
+     *
+     * @return bool
+     */
+    public function allows_submissions(): bool {
+        return false;
+    }
+
+    /**
      * Whether the page shows the group selector to the current user, in either view
      *
      * Called only for an activity with a group mode. The selected group is the one that

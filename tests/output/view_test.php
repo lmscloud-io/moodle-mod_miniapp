@@ -146,6 +146,60 @@ final class view_test extends \advanced_testcase {
     }
 
     /**
+     * The student view tells the user whether their attempts are stored or are a preview
+     */
+    public function test_submit_note(): void {
+        global $DB, $PAGE;
+        $this->resetAfterTest();
+        $generator = $this->getDataGenerator();
+        $course = $generator->create_course();
+        $student = $generator->create_and_enrol($course, 'student');
+        $teacher = $generator->create_and_enrol($course, 'editingteacher');
+        $viewer = $generator->create_and_enrol($course, 'guest');
+        $both = $generator->create_and_enrol($course, 'editingteacher');
+        $generator->enrol_user($both->id, $course->id, 'student');
+        $questionnaire = $generator->create_module('miniapp', ['course' => $course->id, 'content' => '<p>App</p>',
+            'backend' => 'questionnaire', 'backendconfig' => '{"questions": []}']);
+        $nobackend = $generator->create_module('miniapp', ['course' => $course->id, 'content' => '<p>App</p>']);
+        $export = function (\stdClass $instance, string $view, bool $canswitch) use ($DB, $PAGE): array {
+            $cm = get_fast_modinfo($instance->course)->get_cm($instance->cmid);
+            $PAGE->set_url($cm->url);
+            $record = $DB->get_record('miniapp', ['id' => $instance->id]);
+            return (new view($record, $cm, $view, $canswitch))->export_for_template($PAGE->get_renderer('core'));
+        };
+        $capability = get_capability_string('mod/miniapp:submit');
+
+        // A student gets no note and, without the switch, no line for it.
+        $this->setUser($student);
+        $data = $export($questionnaire, constants::VIEW_STUDENT, false);
+        $this->assertSame('', $data['note']);
+        $this->assertFalse($data['hasviewbar']);
+
+        // A teacher gets a preview, also without the switch, but no note in the teacher view or without a backend.
+        $this->setUser($teacher);
+        $data = $export($questionnaire, constants::VIEW_STUDENT, false);
+        $this->assertSame(get_string('submitnote:nocapability', 'mod_miniapp', $capability), $data['note']);
+        $this->assertTrue($data['hasviewbar']);
+        $this->assertSame('', $export($questionnaire, constants::VIEW_TEACHER, true)['note']);
+        $this->assertSame('', $export($nobackend, constants::VIEW_STUDENT, false)['note']);
+
+        // An enrolled user who can only view gets a preview, without the capability.
+        $this->setUser($viewer);
+        $data = $export($questionnaire, constants::VIEW_STUDENT, false);
+        $this->assertSame(get_string('submitnote:preview', 'mod_miniapp'), $data['note']);
+
+        // A teacher who is also a student participates.
+        $this->setUser($both);
+        $data = $export($questionnaire, constants::VIEW_STUDENT, true);
+        $this->assertSame(get_string('submitnote:allowed', 'mod_miniapp', $capability), $data['note']);
+
+        // An administrator who is not enrolled gets a preview.
+        $this->setAdminUser();
+        $data = $export($questionnaire, constants::VIEW_STUDENT, true);
+        $this->assertSame(get_string('submitnote:notenrolled', 'mod_miniapp'), $data['note']);
+    }
+
+    /**
      * The backend decides who gets the group selector, in either view
      */
     public function test_group_selector(): void {

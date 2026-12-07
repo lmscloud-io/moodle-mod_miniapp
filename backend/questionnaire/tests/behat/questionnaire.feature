@@ -41,6 +41,9 @@ Feature: Students answer a questionnaire and teachers see the attempts
     And I am on the "Fruit quiz" "miniapp activity" page logged in as "teacher1"
     And I switch to "mod_miniapp-frame" class iframe
     And I should see "1 attempt by Sam Student of 1"
+    And I switch to the main frame
+    And I click on "Student view" "link"
+    And I should see "Preview only: you do not have the capability" in the ".mod_miniapp-note" "css_element"
 
   @javascript
   Scenario: Students see the votes of the selected group after they vote

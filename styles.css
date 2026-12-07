@@ -19,3 +19,8 @@
 .mod_miniapp-completion {
     margin-left: auto;
 }
+
+.mod_miniapp-viewbar {
+    column-gap: 1rem;
+    row-gap: 0.5rem;
+}

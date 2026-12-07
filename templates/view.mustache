@@ -24,8 +24,10 @@
     * hasabout - whether the line opens the description and the completion requirements
     * about - HTML of the description and the completion requirements
     * completion - HTML of the completion that stays in view, the manual completion button or "Done"
+    * hasviewbar - whether to display the line with the switch and the note
     * hasviews - whether to display the switch between the views
     * views - list of views, each with url, name and active
+    * note - text next to the switch in the student view: whether the attempts of the user are stored or are a preview
     * groupselector - HTML of the group selector, for an activity with a group mode when the backend shows it to the user
     * hascontent - whether there is content to display
     * content - HTML displayed in the frame, escaped for the attribute
@@ -43,11 +45,13 @@
         "hasabout": true,
         "about": "<p>Read this first</p>",
         "completion": "",
+        "hasviewbar": true,
         "hasviews": true,
         "views": [
             {"url": "#", "name": "Student view", "active": true},
             {"url": "#", "name": "Teacher view", "active": false}
         ],
+        "note": "Preview only: you are not enrolled in this course.",
         "groupselector": "",
         "hascontent": true,
         "content": "&lt;p&gt;Hello world&lt;/p&gt;",
@@ -98,13 +102,20 @@
         <div class="mod_miniapp-completion">{{{completion}}}</div>
     </div>
     {{/hasinfo}}
-    {{#hasviews}}
-    <div class="btn-group mb-3" role="group" aria-label="{{#str}}viewmode, mod_miniapp{{/str}}">
-        {{#views}}
-        <a href="{{url}}" class="btn btn-outline-secondary{{#active}} active{{/active}}"{{#active}} aria-current="page"{{/active}}>{{name}}</a>
-        {{/views}}
+    {{#hasviewbar}}
+    <div class="mod_miniapp-viewbar d-flex flex-wrap align-items-center mb-3">
+        {{#hasviews}}
+        <div class="btn-group" role="group" aria-label="{{#str}}viewmode, mod_miniapp{{/str}}">
+            {{#views}}
+            <a href="{{url}}" class="btn btn-outline-secondary{{#active}} active{{/active}}"{{#active}} aria-current="page"{{/active}}>{{name}}</a>
+            {{/views}}
+        </div>
+        {{/hasviews}}
+        {{#note}}
+        <div class="mod_miniapp-note small text-muted">{{note}}</div>
+        {{/note}}
     </div>
-    {{/hasviews}}
+    {{/hasviewbar}}
     {{{groupselector}}}
     {{#hascontent}}
     <iframe id="{{uniqid}}-frame" class="mod_miniapp-frame d-block mw-100 mx-auto border-0" sandbox="{{sandbox}}"
