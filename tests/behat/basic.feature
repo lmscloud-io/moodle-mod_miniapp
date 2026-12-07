@@ -30,6 +30,7 @@ Feature: Basic operations with module Mini app
     And I log in as "student1"
     And I am on "Course 1" course homepage
     And I click on "Test module name" "link" in the "region-main" "region"
+    And I click on "About this activity" "text"
     Then I should see "Test module description"
     And I am on "Course 1" course homepage
     And I click on "Mini apps" "link" in the "Activities" "block"
