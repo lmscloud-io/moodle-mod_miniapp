@@ -33,9 +33,9 @@ class backend extends \mod_miniapp\backend {
     #[\Override]
     public static function get_instructions(): string {
         return <<<'MD'
-Stores the answers to polls, feedback forms and quizzes in attempts, grades the answers and completes the activity
-when a student finishes an attempt. The app shows the questions as it likes; the backend checks the answers, keeps
-them and calculates the score.
+Stores the answers to polls, feedback forms and quizzes in attempts and grades them. When a student finishes an
+attempt, its score goes to the gradebook and the condition "Make a submission" is met. The app shows the questions as
+it likes; the backend checks the answers, keeps them and calculates the score.
 
 **Configuration**, a JSON object:
 
@@ -68,7 +68,8 @@ them and calculates the score.
 - `grademethod`: which attempt counts in the gradebook: "highest", "last", "first" or "average". Default "highest".
   The gradebook gets the score divided by the maximum score, times the maximum grade of the activity.
 - `review`: what students get after finishing an attempt: "none", "grade" (the score), "marks" (also the marks per
-  question) or "answers" (also the correct answers and the feedback). Default "marks".
+  question) or "answers" (also the correct answers and the feedback). Default "marks". With "answers" and more
+  than one attempt, students see the correct answers before they try again: tell the teacher.
 - `stats`: when students get the answer statistics: "never", "aftersubmission" (once they have finished an
   attempt) or "always". Default "never". The teacher view always gets them.
 

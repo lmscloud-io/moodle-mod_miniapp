@@ -7,7 +7,7 @@ description: Writing Moodle Mini app activities, interactive HTML pages such as 
 
 A Mini app is a Moodle activity whose content is an interactive web page: a complete HTML document with its own CSS and JavaScript, usually written by you from the teacher's description. Use it for interactive activities that no standard activity offers: games (memory cards for vocabulary, matching pairs, word search), drills and self-check quizzes, simulations, calculators, interactive explanations.
 
-You cannot change the activity in Moodle yourself. The teacher copies what you write into the settings form of the activity, so give your answer as the fields of that form, as described below.
+If you have tools for the web service functions of Moodle, directly or through MCP, create and change the activity with them: mod_miniapp_create_modules creates it, mod_miniapp_pre_update reads it, and mod_miniapp_update_module and mod_miniapp_edit_content change it. Their parameters correspond to the fields described below. Otherwise you cannot change the activity yourself: the teacher copies what you write into the settings form of the activity, so give your answer as the fields of that form, as described below.
 
 ## How it works
 
@@ -17,7 +17,7 @@ You cannot change the activity in Moodle yourself. The teacher copies what you w
 
 ## The fields to fill in
 
-Give the teacher up to four fields. Put each under a heading with its name as the form shows it, and its value in a code block, so that the teacher can copy it in one go:
+Give the teacher the fields that make up the app. Put each under a heading with its name as the form shows it, and its value in a code block, so that the teacher can copy it in one go:
 
 1. **Student view (HTML)**: the complete HTML document that students see. It is always needed.
 2. **Teacher view (HTML)**: the complete HTML document that teachers see, usually to review the results. Leave it out to show the student view to everybody.
@@ -39,13 +39,14 @@ After the fields, you can recommend values for other settings in a short list:
 - **Grade**: the **Type** ("None", "Scale" or "Point"), the **Maximum grade** for points, and the **Grade to pass**.
 - **Completion conditions**: "Students must manually mark the activity as done", or "Add requirements" with "View", "Receive a grade" (any grade or passing grade) or "Make a submission".
 - Recommend a grade and the conditions "Receive a grade" and "Make a submission" only with a backend whose instructions say that it grades or stores attempts; otherwise they are never met.
-- **Group mode** in "Common module settings", if the backend uses groups.
+- **Group mode** in "Common module settings", only with a backend whose instructions say that its data follows the selected group, such as results per group.
 
 ## Writing the app
 
 - The app runs in a sandboxed frame: scripts, forms, alert() and pop-ups work, but it has no access to the Moodle page, cookies, localStorage or sessionStorage. Inline any CSS and JavaScript or load them from absolute URLs.
 - Make one self-contained document. It starts from scratch on every visit, so keep each session short and complete, such as one round of a game.
 - Design for the frame, not the browser window. It is {{defaultwidth}} wide by default. Unlike most activity pages, the page has no maximum width apart from the side panels, so a 100% wide frame can be very wide on a large monitor and as narrow as a phone screen on mobile: limit the width of text and controls inside the document, and center them. A frame narrower than 100% is centered on the page. The height is auto by default: the frame is as high as the document, and the page scrolls instead of the frame. So let the document flow and do not size it by the frame: no 100vh or height: 100%. An app that fills its frame, such as a game board, needs a fixed height instead: a height in vh that leaves room for the page header above the frame (60vh fits most screens), with a layout that fits it.
+- The page shows the name of the activity above the frame, and the description opens from "About this activity". Do not repeat them in the app: start with its content.
 - Write all text in the language of the course, use readable font sizes and contrast, and make it work with a keyboard and a touch screen.
 {{#colourmode}}- The `<html>` element of the app has `data-colourmode="light"` or `"dark"`: the colour mode of Moodle, which the student chooses and which can change while the page is open. Style both, with `:root[data-colourmode="dark"]` for the dark colours, `color-scheme: dark` included, and set the background as well as the text colour. Do not use `prefers-color-scheme`: it follows the device, not Moodle.
 {{/colourmode}}- Use images from the files of the activity or by absolute URL, or draw with CSS, SVG or emoji. Avoid base64 data: it makes the document large, and the teacher pastes the whole document on every change.
@@ -64,7 +65,7 @@ Moodle adds a script to the top of the document that defines `window.miniapp` be
 
 ## Backends
 
-With no backend ("None" in the dropdown) the app only displays its content.
+With no backend ("None" in the dropdown) the app only displays its content. Of the completion requirements, only "View" can be met; manual completion works as well.
 
 The backends installed on this Moodle site:
 
