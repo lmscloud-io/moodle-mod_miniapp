@@ -96,7 +96,7 @@ final class backend_test extends \advanced_testcase {
 
         $init = json_decode(json_encode(backend::create($miniapp)->get_init_data($cm, 'student')), true);
         $this->assertSame(['id', 'type', 'display', 'options'], array_keys($init['questions'][0]));
-        $this->assertSame(['id', 'type', 'optional', 'display'], array_keys($init['questions'][1]));
+        $this->assertSame(['id', 'type', 'optional', 'display', 'limit'], array_keys($init['questions'][1]));
         $this->assertSame(['attempt' => null, 'attemptsused' => 0, 'maxattempts' => 1, 'canstart' => true,
             'preview' => false, 'stats' => null], array_diff_key($init, ['questions' => 1]));
 
@@ -117,6 +117,12 @@ final class backend_test extends \advanced_testcase {
         $this->assertSame('inprogress', $state['attempt']['status']);
 
         $this->assert_error('invalidanswer', fn() => self::call($miniapp, $cm, 'student', 'save', ['answers' => ['fruit' => 'x']]));
+
+        // Text answers have at most 255 characters by default, counted as characters, not bytes.
+        $save = fn(array $answers) => self::call($miniapp, $cm, 'student', 'save', ['answers' => $answers]);
+        $this->assertSame(str_repeat('é', 255), $save(['why' => str_repeat('é', 255)])['attempt']['answers']['why']);
+        $this->assert_error('invalidanswer', fn() => $save(['why' => str_repeat('é', 256)]));
+        self::call($miniapp, $cm, 'student', 'save', ['answers' => ['why' => 'Crunchy']]);
         $this->assert_error('unknownquestion', fn() => self::call($miniapp, $cm, 'student', 'save', ['answers' => ['q9' => 1]]));
         $this->assert_error('invaliddata', fn() => self::call($miniapp, $cm, 'student', 'save', ['finish' => 'yes']));
         $this->assert_error('answersmissing', fn() => self::call(
@@ -213,6 +219,27 @@ final class backend_test extends \advanced_testcase {
         $this->assertTrue($state['canstart']);
         $this->assertSame(2, self::call($miniapp, $cm, 'student', 'start')['attempt']['attempt']);
         $this->assertSame(0, $DB->count_records('miniapp_attempt'));
+    }
+
+    /**
+     * The limit of a text question replaces the default limit of its answers
+     */
+    public function test_text_limit(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $course = $this->getDataGenerator()->create_course();
+        $this->setUser($this->getDataGenerator()->create_and_enrol($course, 'student'));
+        $record = $this->getDataGenerator()->create_module('miniapp', ['course' => $course->id, 'backend' => 'questionnaire',
+            'backendconfig' => '{"questions": [{"id": "long", "type": "text", "limit": 300}, {"id": "short", "type": "text", '
+                . '"limit": 3}]}']);
+        $miniapp = $DB->get_record('miniapp', ['id' => $record->id]);
+        $cm = get_fast_modinfo($course)->get_cm($record->cmid);
+
+        $save = fn(array $answers) => self::call($miniapp, $cm, 'student', 'save', ['answers' => $answers]);
+        $state = $save(['long' => str_repeat('a', 300), 'short' => 'abc']);
+        $this->assertSame(300, strlen($state['attempt']['answers']['long']));
+        $this->assert_error('invalidanswer', fn() => $save(['long' => str_repeat('a', 301)]));
+        $this->assert_error('invalidanswer', fn() => $save(['short' => 'abcd']));
     }
 
     /**

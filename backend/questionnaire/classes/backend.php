@@ -42,8 +42,10 @@ it likes; the backend checks the answers, keeps them and calculates the score.
 - `questions`: the list of questions. Each question is an object with these keys and no others:
   - `id`: a string, unique in the questionnaire. Answers are stored by it, so keep it when the question changes.
   - `type`: `choice`, `text` or `number`. A `choice` question has `options`, a list of objects each with a unique
-    string `id` and an optional `display`, and `multiple`: true if several options can be chosen. A `number`
-    question can have `min`, `max` and `step`.
+    string `id` and an optional `display`, and `multiple`: true if several options can be chosen. A `text` question
+    has `limit`, the maximum length of the answer in characters, from 1 to 10000; without it the limit is 255.
+    Always set it, to the longest answer the question needs. The app gets the limit of every text question, the
+    default included: give the input the same `maxlength`. A `number` question can have `min`, `max` and `step`.
   - `optional`: true if the question can be left unanswered. Questions are required by default.
   - `display`, an object with everything the app shows, such as `text`, `image` or `hint`. The app gets it
     unchanged; the backend never reads it. To show something from `grading` in the app, such as the points or the
@@ -539,6 +541,15 @@ MD;
                     'miniappbackend_questionnaire',
                     '',
                     ['id' => $question->id, 'expected' => get_string('answertext', 'miniappbackend_questionnaire')]
+                );
+            }
+            $limit = config::get_text_limit($question);
+            if (\core_text::strlen($value) > $limit) {
+                throw new \moodle_exception(
+                    'invalidanswer',
+                    'miniappbackend_questionnaire',
+                    '',
+                    ['id' => $question->id, 'expected' => get_string('answertextlimit', 'miniappbackend_questionnaire', $limit)]
                 );
             }
             return trim($value) === '' ? null : $value;

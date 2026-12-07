@@ -39,7 +39,7 @@ final class config_test extends \advanced_testcase {
                     'options' => [['id' => 'a', 'display' => ['text' => 'Apple']], ['id' => 'c']],
                     'grading' => ['maxgrade' => 2, 'correct' => ['a']],
                     'feedback' => ['correct' => 'Yes!', 'options' => ['c' => 'A carrot is a root.']]],
-                ['id' => 'word', 'type' => 'text', 'optional' => true, 'stats' => false,
+                ['id' => 'word', 'type' => 'text', 'optional' => true, 'stats' => false, 'limit' => 40,
                     'display' => ['text' => 'Name a red fruit.'],
                     'grading' => ['correct' => ['apple', 'an apple'], 'casesensitive' => false]],
                 ['id' => 'rate', 'type' => 'number', 'min' => 1, 'max' => 5, 'step' => 1,
@@ -78,6 +78,7 @@ final class config_test extends \advanced_testcase {
         $student = json_decode(json_encode($config->export_questions('student')), true);
         $this->assertSame(['id', 'type', 'display', 'options'], array_keys($student[0]));
         $this->assertFalse($student[1]['stats']);
+        $this->assertSame(40, $student[1]['limit']);
         $this->assertSame(
             '{"id":"rate","type":"number","min":1,"max":5,"step":1,"display":{"text":"How much?","style":{}}}',
             json_encode($config->export_questions('student')[2])
@@ -86,6 +87,12 @@ final class config_test extends \advanced_testcase {
         $this->assertSame(['id', 'type', 'display', 'options', 'feedback'], array_keys($teacher[0]));
         $this->assertSame(['note' => 'Compare with last term.'], $teacher[2]['teacheronly']);
         $this->assertArrayHasKey('grading', (array)$config->get_question('fruit'));
+
+        // The views get the default limit of a text question without one.
+        $config = config::parse('{"questions": [{"id": "q", "type": "text"}]}');
+        $this->assertSame(255, $config->export_questions('student')[0]->limit);
+        $this->assertSame(255, config::get_text_limit($config->get_question('q')));
+        $this->assertFalse(isset($config->get_question('q')->limit));
 
         // An empty configuration is a questionnaire without questions, with the default settings.
         $config = config::parse('');
@@ -133,6 +140,10 @@ final class config_test extends \advanced_testcase {
             ],
             'min max' => [$config(['id' => 'q1', 'type' => 'number', 'min' => 5, 'max' => 1]), '"min" must not be'],
             'step' => [$config(['id' => 'q1', 'type' => 'number', 'step' => 0]), '"step" must be greater than 0.'],
+            'limit zero' => [$config(['limit' => 0] + $q), '"limit" must be a whole number from 1 to 10000.'],
+            'limit above the cap' => [$config(['limit' => 10001] + $q), '"limit" must be a whole number from 1 to 10000.'],
+            'limit string' => [$config(['limit' => '50'] + $q), '"limit" must be a whole number from 1 to 10000.'],
+            'limit in choice' => [$config(['limit' => 5] + $choice), 'unknown key "limit"'],
             'grading key' => [$config(['grading' => ['case-sensitive' => true]] + $q), 'unknown key "case-sensitive"'],
             'maxgrade' => [$config(['grading' => ['maxgrade' => -1, 'correct' => ['x']]] + $q), '"grading.maxgrade" must be'],
             'maxgrade without correct' => [$config(['grading' => ['maxgrade' => 2]] + $q), '"grading.correct" is missing'],

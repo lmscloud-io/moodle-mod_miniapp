@@ -62,6 +62,12 @@ class config {
     /** @var string[] Keys of a question that are never sent to the app or kept back from students */
     public const HIDDEN_KEYS = ['grading', 'feedback', 'teacheronly'];
 
+    /** @var int Maximum length of a text answer, in characters, for a text question without a limit */
+    public const TEXT_LIMIT = 255;
+
+    /** @var int Highest limit that a text question can set */
+    public const TEXT_LIMIT_MAX = 10000;
+
     /** @var string[] Keys of a question that must be objects; the app shows what is in "display" */
     public const OBJECT_KEYS = ['display', 'grading', 'feedback', 'teacheronly'];
 
@@ -71,7 +77,7 @@ class config {
     /** @var array[] Allowed keys of each type in addition to QUESTION_KEYS */
     public const TYPE_KEYS = [
         self::TYPE_CHOICE => ['multiple', 'options'],
-        self::TYPE_TEXT => [],
+        self::TYPE_TEXT => ['limit'],
         self::TYPE_NUMBER => ['min', 'max', 'step'],
     ];
 
@@ -273,6 +279,10 @@ class config {
             if (isset($question->step) && $question->step <= 0) {
                 return get_string('questionstep', 'miniappbackend_questionnaire');
             }
+        } else if ($question->type === self::TYPE_TEXT && property_exists($question, 'limit')) {
+            if (!is_int($question->limit) || $question->limit < 1 || $question->limit > self::TEXT_LIMIT_MAX) {
+                return get_string('questionlimit', 'miniappbackend_questionnaire', self::TEXT_LIMIT_MAX);
+            }
         }
 
         return isset($question->grading) ? self::validate_grading($question) : null;
@@ -367,6 +377,16 @@ class config {
     }
 
     /**
+     * Maximum length of the answer to a text question, in characters
+     *
+     * @param \stdClass $question a text question
+     * @return int
+     */
+    public static function get_text_limit(\stdClass $question): int {
+        return $question->limit ?? self::TEXT_LIMIT;
+    }
+
+    /**
      * Whether any question is graded
      *
      * @return bool
@@ -395,6 +415,9 @@ class config {
             $copy = clone $question;
             foreach ($hidden as $key) {
                 unset($copy->$key);
+            }
+            if ($question->type === self::TYPE_TEXT) {
+                $copy->limit = self::get_text_limit($question);
             }
             return $copy;
         }, $this->questions);
