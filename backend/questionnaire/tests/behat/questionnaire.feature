@@ -27,7 +27,10 @@ Feature: Students answer a questionnaire and teachers see the attempts
     Then I should see "Score 2 of 2"
     And I switch to the main frame
     And I reload the page
+    And I should see "Done" in the ".mod_miniapp-completion" "css_element"
+    And I click on "About this activity" "text"
     And the "Make a submission" completion condition of "Fruit quiz" is displayed as "done"
+    And I press the escape key
     And I switch to "mod_miniapp-frame" class iframe
     And I should see "Score 2 of 2"
     And I switch to the main frame

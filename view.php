@@ -62,6 +62,9 @@ $completion->set_module_viewed($cm);
 $PAGE->set_url('/mod/miniapp/view.php', ['id' => $cm->id] + ($canswitch ? ['view' => $view] : []));
 $PAGE->set_title(format_string($moduleinstance->name));
 $PAGE->set_heading(format_string($course->fullname));
+// The description and the completion are on one line above the frame, see \mod_miniapp\output\view.
+$PAGE->activityheader->set_description('');
+$PAGE->activityheader->set_hidecompletion(true);
 
 echo $OUTPUT->header();
 echo $OUTPUT->render(new \mod_miniapp\output\view($moduleinstance, $cm, $view, $canswitch));

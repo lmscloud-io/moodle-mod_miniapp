@@ -292,9 +292,8 @@ class helper {
         return [
             'intro' => new external_value(
                 PARAM_RAW,
-                'Description of the activity (HTML), shown above the app, which it pushes down the page: leave it ' .
-                'empty unless the teacher asks for a description. Files from introdraftitemid can be embedded as ' .
-                '@@PLUGINFILE@@/filename.ext.',
+                'Description of the activity (HTML), which students open from a line above the app. Files from ' .
+                'introdraftitemid can be embedded as @@PLUGINFILE@@/filename.ext.',
                 $optional,
                 $default('')
             ),

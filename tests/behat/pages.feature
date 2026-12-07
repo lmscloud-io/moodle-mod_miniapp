@@ -83,7 +83,9 @@ Feature: Teachers and students open the Mini app pages without errors
     And "//li[contains(@class, 'modtype_miniapp')]//img[contains(@src, '/mod_miniapp/icon/')]" "xpath_element" should exist
     And I am on the "Fruit game" "miniapp activity" page
     And I should not see "Teacher view"
+    And I click on "About this activity" "text"
     And the "Make a submission" completion condition of "Fruit game" is displayed as "todo"
+    And I press the escape key
     And I switch to "mod_miniapp-frame" class iframe
     And I should see "Loaded Apples and pears"
 
@@ -146,3 +148,35 @@ Feature: Teachers and students open the Mini app pages without errors
     And I should see "Frame 620"
     And I wait "1" seconds
     And I should see "Frame 620"
+
+  @javascript
+  Scenario: The description and the completion are on one line above the app
+    Given the following config values are set as admin:
+      | config          | value | plugin        |
+      | enablelinearnav | 0     | format_topics |
+    And the following "activities" exist:
+      | activity | name        | course | section | intro           | content     | completion |
+      | miniapp  | Manual game | C1     | 1       | Read this first | <p>Game</p> | 1          |
+    When I am on the "Manual game" "miniapp activity" page logged in as "student1"
+    Then I should not see "Read this first"
+    And the manual completion button of "Manual game" is displayed as "Mark as done"
+    And I click on "About this activity" "text"
+    And I should see "Read this first"
+    And I press the escape key
+    And I should not see "Read this first"
+    And I click on "About this activity" "text"
+    And I click on "#page-header" "css_element"
+    And I should not see "Read this first"
+    And I toggle the manual completion state of "Manual game"
+    And the manual completion button of "Manual game" is displayed as "Done"
+
+  @javascript
+  Scenario: With the linear navigation footer, the line above the app shows the completion that the footer changes
+    Given the site is running Moodle version 5.3 or higher
+    And the following "activities" exist:
+      | activity | name        | course | section | content     | completion |
+      | miniapp  | Manual game | C1     | 1       | <p>Game</p> | 1          |
+    When I am on the "Manual game" "miniapp activity" page logged in as "student1"
+    Then I should not see "Done" in the ".mod_miniapp-completion" "css_element"
+    And I toggle the manual completion state of "Manual game"
+    And I should see "Done" in the ".mod_miniapp-completion" "css_element"

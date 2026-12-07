@@ -1,0 +1,21 @@
+.mod_miniapp-about {
+    position: relative;
+}
+
+.mod_miniapp-about > summary {
+    color: var(--bs-link-color, #0f6cbf);
+    cursor: pointer;
+}
+
+.mod_miniapp-about > .mod_miniapp-about-panel {
+    position: absolute;
+    z-index: 3;
+    width: 40rem;
+    max-width: calc(100vw - 2rem);
+    max-height: 60vh;
+    overflow-y: auto;
+}
+
+.mod_miniapp-completion {
+    margin-left: auto;
+}

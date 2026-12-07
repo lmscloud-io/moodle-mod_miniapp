@@ -20,6 +20,10 @@
     Mini app frame with an optional switch between the student and the teacher view
 
     Context variables required for this template:
+    * hasinfo - whether to display the line above the frame, with the description and the completion
+    * hasabout - whether the line opens the description and the completion requirements
+    * about - HTML of the description and the completion requirements
+    * completion - HTML of the completion that stays in view, the manual completion button or "Done"
     * hasviews - whether to display the switch between the views
     * views - list of views, each with url, name and active
     * groupselector - HTML of the group selector, for an activity with a group mode when the backend shows it to the user
@@ -35,6 +39,10 @@
 
     Example context (json):
     {
+        "hasinfo": true,
+        "hasabout": true,
+        "about": "<p>Read this first</p>",
+        "completion": "",
         "hasviews": true,
         "views": [
             {"url": "#", "name": "Student view", "active": true},
@@ -52,6 +60,44 @@
     }
 }}
 <div class="mod_miniapp-view">
+    {{#hasinfo}}
+    <div class="mod_miniapp-info d-flex flex-wrap align-items-center mb-2">
+        {{#hasabout}}
+        <details id="{{uniqid}}-about" class="mod_miniapp-about">
+            <summary>{{#str}}aboutactivity, mod_miniapp{{/str}}</summary>
+            <div class="mod_miniapp-about-panel card shadow p-3">{{{about}}}</div>
+        </details>
+        {{#js}}
+        (function() {
+            var about = document.getElementById('{{uniqid}}-about');
+            var close = function() {
+                about.open = false;
+            };
+            document.addEventListener('click', function(e) {
+                if (!about.contains(e.target)) {
+                    close();
+                }
+            });
+            document.addEventListener('keydown', function(e) {
+                if (e.key === 'Escape' && about.open) {
+                    close();
+                    about.querySelector('summary').focus();
+                }
+            });
+            // A click in the app does not reach the page, but takes the focus away from it.
+            window.addEventListener('blur', function() {
+                setTimeout(function() {
+                    if (document.activeElement && document.activeElement.tagName === 'IFRAME') {
+                        close();
+                    }
+                });
+            });
+        })();
+        {{/js}}
+        {{/hasabout}}
+        <div class="mod_miniapp-completion">{{{completion}}}</div>
+    </div>
+    {{/hasinfo}}
     {{#hasviews}}
     <div class="btn-group mb-3" role="group" aria-label="{{#str}}viewmode, mod_miniapp{{/str}}">
         {{#views}}

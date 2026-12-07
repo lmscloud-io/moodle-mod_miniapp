@@ -100,6 +100,52 @@ final class view_test extends \advanced_testcase {
     }
 
     /**
+     * One line above the frame has the completion of the activity and opens its description and completion requirements
+     */
+    public function test_about(): void {
+        global $DB, $PAGE;
+        $this->resetAfterTest();
+        set_config('enablelinearnav', 0, 'format_topics');
+        $generator = $this->getDataGenerator();
+        $course = $generator->create_course(['enablecompletion' => 1, 'format' => 'topics']);
+        $student = $generator->create_and_enrol($course, 'student');
+        $manual = $generator->create_module('miniapp', ['course' => $course->id, 'content' => '<p>App</p>',
+            'intro' => '<p>Read this first</p>', 'completion' => COMPLETION_TRACKING_MANUAL]);
+        $automatic = $generator->create_module('miniapp', ['course' => $course->id, 'content' => '<p>App</p>',
+            'completion' => COMPLETION_TRACKING_AUTOMATIC, 'completionsubmit' => 1, 'backend' => 'questionnaire',
+            'backendconfig' => '{"questions": []}']);
+        // The generator replaces an empty description with its own text, but not one that is blank HTML.
+        $plain = $generator->create_module('miniapp', ['course' => $course->id, 'content' => '<p>App</p>', 'intro' => '<p></p>']);
+        $export = function (\stdClass $instance) use ($DB, $PAGE): array {
+            $cm = get_fast_modinfo($instance->course)->get_cm($instance->cmid);
+            $PAGE->set_url($cm->url);
+            $record = $DB->get_record('miniapp', ['id' => $instance->id]);
+            return (new view($record, $cm, constants::VIEW_STUDENT, false))->export_for_template($PAGE->get_renderer('core'));
+        };
+        $this->setUser($student);
+
+        // Manual completion: the button stays in view, the description opens from the line.
+        $data = $export($manual);
+        $this->assertTrue($data['hasinfo']);
+        $this->assertStringContainsString('Read this first', $data['about']);
+        $this->assertStringNotContainsString('toggle-manual-completion', $data['about']);
+        $this->assertStringContainsString('data-action="toggle-manual-completion"', $data['completion']);
+
+        // Automatic completion: the requirements open from the line, and "Done" stays in view once complete.
+        $data = $export($automatic);
+        $this->assertStringContainsString(get_string('completiondetail:submit', 'mod_miniapp'), $data['about']);
+        $this->assertStringNotContainsString(get_string('done', 'core_completion'), $data['completion']);
+        $cm = get_fast_modinfo($course)->get_cm($automatic->cmid);
+        \mod_miniapp\attempts::finish($cm, \mod_miniapp\attempts::start($cm, $student->id), null, null);
+        $this->assertStringContainsString(get_string('done', 'core_completion'), $export($automatic)['completion']);
+
+        // Without a description and without completion there is no line.
+        $data = $export($plain);
+        $this->assertFalse($data['hasinfo']);
+        $this->assertSame('', $data['about'] . $data['completion']);
+    }
+
+    /**
      * The backend decides who gets the group selector, in either view
      */
     public function test_group_selector(): void {

@@ -25,6 +25,7 @@
 
 defined('MOODLE_INTERNAL') || die();
 
+$string['aboutactivity'] = 'About this activity';
 $string['aiwarning'] = 'The sections "Content" and "Backend" are meant to be filled in by AI. <a href="{$a}">Download the Mini app skill</a>, give it to your AI assistant and describe the activity you want. The assistant will write up to four texts for you to paste into these fields, and may recommend values for other settings.';
 $string['attemptfinished'] = 'This attempt is already finished.';
 $string['backend'] = 'Backend';

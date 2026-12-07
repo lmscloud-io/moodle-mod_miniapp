@@ -90,6 +90,8 @@ class view implements \core\output\named_templatable, \renderable {
             $groupselector = groups_print_activity_menu($this->cm, $url, true);
         }
 
+        [$about, $completion] = $this->export_about($output);
+
         $content = (string)($this->view === constants::VIEW_TEACHER ? $this->miniapp->teachercontent : $this->miniapp->content);
         $hascontent = trim($content) !== '';
         $nonce = random_string(32);
@@ -104,6 +106,10 @@ class view implements \core\output\named_templatable, \renderable {
         ];
 
         return [
+            'hasinfo' => $about !== '' || $completion !== '',
+            'hasabout' => $about !== '',
+            'about' => $about,
+            'completion' => $completion,
             'hasviews' => !empty($views),
             'views' => $views,
             'groupselector' => $groupselector,
@@ -116,6 +122,41 @@ class view implements \core\output\named_templatable, \renderable {
             'height' => $autoheight ? constants::INITIAL_HEIGHT : $height,
             'title' => $this->cm->get_formatted_name(),
         ];
+    }
+
+    /**
+     * The description and the completion requirements, which open from the line above the frame, and the completion
+     * that stays in view on that line
+     *
+     * The completion in view is the manual completion button, unless the linear navigation footer has it, or "Done".
+     * The page header has neither, see view.php.
+     *
+     * @param \renderer_base $output
+     * @return string[] HTML of the description and the requirements, and HTML of the completion
+     */
+    protected function export_about(\renderer_base $output): array {
+        global $PAGE, $USER;
+        $about = '';
+        if (!html_is_blank((string)$this->miniapp->intro)) {
+            $about = format_module_intro('miniapp', $this->miniapp, $this->cm->id);
+        }
+
+        $completion = '';
+        $details = \core_completion\cm_completion_details::get_instance($this->cm, $USER->id);
+        $data = (array)(new \core_course\output\activity_completion($this->cm, $details))->export_for_template($output);
+        if ($data['hascompletion'] && $data['uservisible']) {
+            if ($data['isautomatic']) {
+                $about .= $output->render_from_template('core_course/activity_info', ['showmanualcompletion' => false] + $data);
+            }
+            $navigation = '\core_courseformat\local\linearnavigationsettings';
+            $footer = class_exists($navigation) && $navigation::show_navigation_footer($PAGE);
+            if ($data['showmanualcompletion'] && !$footer) {
+                $completion = $output->render_from_template('core_course/completion_manual', $data);
+            } else if ($data['istrackeduser']) {
+                $completion = $output->render_from_template('mod_miniapp/completion_status', $data);
+            }
+        }
+        return [$about, $completion];
     }
 
     /**
