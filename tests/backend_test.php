@@ -39,6 +39,7 @@ final class backend_test extends \advanced_testcase {
 
         $this->assertNull($backend->get_init_data($cm, constants::VIEW_STUDENT));
         $this->assertSame(constants::BRIDGE_DEFAULT_MODULE, $backend->get_page_module());
+        $this->assertFalse($backend->show_group_selector($cm));
         $this->assertSame(
             [['error' => get_string('nobackendcalls', 'mod_miniapp')]],
             $backend->handle_calls($cm, constants::VIEW_STUDENT, [['action' => 'ping', 'data' => null]])

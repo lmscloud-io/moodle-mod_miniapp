@@ -296,6 +296,38 @@ class attempts {
     }
 
     /**
+     * The last finished attempt of each active participant that the current user can see, following the group mode
+     *
+     * @param \cm_info $cm
+     * @return array[] userid => the attempt as export() returns it
+     */
+    public static function get_last_finished(\cm_info $cm): array {
+        global $DB;
+        if (!$users = self::get_participants_sql($cm)) {
+            return [];
+        }
+        [$sql, $params] = $users;
+        $records = $DB->get_records_sql(
+            "SELECT a.* FROM {miniapp_attempt} a
+               JOIN ($sql) eu ON eu.id = a.userid
+               JOIN (SELECT userid, MAX(attempt) AS attempt FROM {miniapp_attempt}
+                      WHERE miniappid = :lastminiappid AND status = :finished GROUP BY userid) l
+                    ON l.userid = a.userid AND l.attempt = a.attempt
+              WHERE a.miniappid = :miniappid",
+            $params + [
+                'miniappid' => $cm->instance,
+                'lastminiappid' => $cm->instance,
+                'finished' => constants::ATTEMPT_STATUS_FINISHED,
+            ]
+        );
+        $last = [];
+        foreach ($records as $record) {
+            $last[(int)$record->userid] = self::export($record);
+        }
+        return $last;
+    }
+
+    /**
      * Gradebook grades of the users from the scores of their finished attempts
      *
      * @param \stdClass $miniapp record from the miniapp table

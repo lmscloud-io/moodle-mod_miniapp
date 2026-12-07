@@ -58,6 +58,8 @@ them and calculates the score.
     `{"correct": "...", "incorrect": "...", "options": {"c": "..."}}`. Students get it after finishing, only with
     the review "answers"; the teacher view always gets it.
   - `teacheronly`, an object that only the teacher view gets, such as notes.
+  - `stats`: false to leave the question out of the answer statistics, for example a free-text comment in a
+    questionnaire with a vote.
 - `maxattempts`: the number of attempts, 0 for unlimited. Default 1.
 - `buildonlast`: true if a new attempt starts with the answers of the last attempt. Default false. With unlimited
   attempts and `teacherattempts` "last", students can change their answers, for example in a vote.
@@ -67,6 +69,8 @@ them and calculates the score.
   The gradebook gets the score divided by the maximum score, times the maximum grade of the activity.
 - `review`: what students get after finishing an attempt: "none", "grade" (the score), "marks" (also the marks per
   question) or "answers" (also the correct answers and the feedback). Default "marks".
+- `stats`: when students get the answer statistics: "never", "aftersubmission" (once they have finished an
+  attempt) or "always". Default "never". The teacher view always gets them.
 
 Example:
 
@@ -82,9 +86,30 @@ Example:
 also has, as far as the review allows: `score`, `maxscore`, `marks` (question id => `{"mark", "maxmark",
 "correct"}`), `correctanswers` (question id => `grading.correct`) and `feedback` (question id => `feedback`).
 
+**Answer statistics** count how many participants gave each answer: `{"participants", "respondents", "questions"}`.
+`participants` is the number of students in the selected group, and `respondents` those of them with a finished
+attempt; each counts once, with their last finished attempt. `questions` maps the id of each question, except
+those with `"stats": false`, to `{"answered", "answers"}`: `answered` is the number of respondents who answered it,
+and `answers` a list of `{"value", "count"}`. For `choice`, every option in its order, with its id as the `value`
+and 0 if nobody picked it; with `multiple`, a respondent counts once for each option picked. For `text`, answers
+that match as in grading are counted together and shown in their most frequent spelling; for `number`, each value,
+rounded to the `step` of the question if it has one. Text and number answers come with the highest count first.
+Use them for the results of a vote, a tag cloud or a distribution of ratings. The counts follow the group selected
+above the frame; with a group mode, students who get statistics get the group selector too.
+
+- Text answers are released word for word, with no filtering. Tell the teacher that everyone who can open the
+  activity will read them, guests included if the course lets them in, and suggest `"stats": false` on free-text
+  questions that are not meant to be shared.
+- Answers in the statistics, and in the attempts of the teacher view, are what students typed. Show them as text
+  (`textContent`), never as HTML: a script in an answer would run in the frame of everyone who sees it.
+- With "always" on a graded questionnaire, students see the most common answers before they attempt it.
+- In a small group, the counts can show who answered what.
+- Refresh the statistics on a user action, or at most every 30 seconds.
+
 **Student view.** `miniapp.ready()` gives `{"questions", "attempt", "attemptsused", "maxattempts", "canstart",
-"preview"}`: the questions without `grading`, `feedback` and `teacheronly`, and the student's last attempt or null.
-`preview` is true for a teacher who tries the student view: the attempts work, but nothing is stored.
+"preview", "stats"}`: the questions without `grading`, `feedback` and `teacheronly`, the student's last attempt or
+null, and the answer statistics or null while `stats` does not release them. `preview` is true for a teacher who
+tries the student view: the attempts work, but nothing is stored, and the preview does not count in the statistics.
 
 - `miniapp.call("start")` starts an attempt, or returns the attempt in progress. Call it with a button or right
   away. It fails when no attempt is left, which `canstart` tells beforehand.
@@ -92,17 +117,21 @@ also has, as far as the review allows: `score`, `maxscore`, `marks` (question id
   to a `choice` question is an option id, or a list of option ids with `multiple`; to `text`, a string; to
   `number`, a number. null removes an answer, and questions left out keep their answers. Save the answers as the
   student goes, and send `"finish": true` at the end; the required questions must then be answered.
-- Both return the state as `miniapp.ready()` gives it, without the questions. A wrong answer or an unknown question
-  id fails the call with a message.
+- Both return the state as `miniapp.ready()` gives it, without the questions and the statistics; the `save` that
+  finishes the attempt adds `stats`, so the app can show the results right away. A wrong answer or an unknown
+  question id fails the call with a message.
+- `miniapp.call("stats")` returns the answer statistics, or null.
 
-**Teacher view.** `miniapp.ready()` gives `{"questions", "participants", "attempts"}`: the questions without
-`grading`, the number of students in the group selected above the frame, and the attempts that `teacherattempts`
-selects, each with `userid`, `fullname`, the score and the marks. `miniapp.call("results")` returns
-`{"participants", "attempts"}` again, for example for a refresh button. Count and chart the answers in the app.
+**Teacher view.** `miniapp.ready()` gives `{"questions", "participants", "attempts", "stats"}`: the questions
+without `grading`, the number of students in the group selected above the frame, the attempts that
+`teacherattempts` selects, each with `userid`, `fullname`, the score and the marks, and the answer statistics,
+whatever the setting. `miniapp.call("results")` returns `{"participants", "attempts", "stats"}` again, for example
+for a refresh button, and `miniapp.call("stats")` the statistics only.
 
 **Settings to recommend**: for a quiz, the grade type "Point" and the completion "Receive a grade" or "Make a
-submission"; for a poll or a feedback form, no grade and "Make a submission"; a group mode if the teacher wants
-results per group.
+submission"; for a poll or a feedback form, no grade and "Make a submission"; for a vote whose results the students
+see, `"stats": "aftersubmission"`, and `"maxattempts": 0` with `"buildonlast": true` if they may change their vote;
+a group mode if the teacher wants results per group.
 MD;
     }
 
@@ -127,6 +156,19 @@ MD;
     }
 
     #[\Override]
+    public function show_group_selector(\cm_info $cm): bool {
+        if (has_capability('mod/miniapp:viewsubmissions', $cm->context)) {
+            return true;
+        }
+        try {
+            $stats = $this->get_config()->stats;
+        } catch (\moodle_exception $e) {
+            return false;
+        }
+        return $stats === config::STATS_ALWAYS || ($stats === config::STATS_AFTERSUBMISSION && attempts::can_submit($cm));
+    }
+
+    #[\Override]
     public function get_grade_method(): string {
         try {
             return $this->get_config()->grademethod;
@@ -146,7 +188,8 @@ MD;
         if ($view === constants::VIEW_TEACHER) {
             return $questions + $this->get_results($cm, $config);
         }
-        return $questions + $this->get_student_state($cm, $config);
+        $state = $this->get_student_state($cm, $config);
+        return $questions + $state + ['stats' => $this->get_released_stats($cm, $config, $view, $state)];
     }
 
     #[\Override]
@@ -158,6 +201,8 @@ MD;
             return $this->save($cm, $this->get_config(), $data);
         } else if (!$student && $action === 'results') {
             return $this->get_results($cm, $this->get_config());
+        } else if ($action === 'stats') {
+            return $this->get_released_stats($cm, $this->get_config(), $view);
         }
         return parent::handle_call($cm, $view, $action, $data);
     }
@@ -209,16 +254,66 @@ MD;
      *
      * @param \cm_info $cm
      * @param config $config
-     * @return array with participants (their number in the selected group) and attempts
+     * @return array with participants (their number in the selected group), attempts and stats
      */
     protected function get_results(\cm_info $cm, config $config): array {
         $attempts = attempts::get_for_teacher($cm, $config->teacherattempts);
+        $stats = $this->get_stats($cm, $config);
         return [
-            'participants' => attempts::count_participants($cm),
+            'participants' => $stats['participants'],
             'attempts' => array_map(fn($attempt) => [
                 'userid' => $attempt['userid'],
                 'fullname' => $attempt['fullname'],
             ] + $this->export_attempt($config, $attempt, constants::VIEW_TEACHER), $attempts),
+            'stats' => $stats,
+        ];
+    }
+
+    /**
+     * The answer statistics if the current user gets them in a view
+     *
+     * The teacher view always gets them. In the student view the setting decides; "aftersubmission" needs a
+     * finished attempt, which every attempt after the first one implies.
+     *
+     * @param \cm_info $cm
+     * @param config $config
+     * @param string $view
+     * @param array|null $state the student state from get_student_state(), if the caller has it
+     * @return array|null as get_stats() returns them, null if they are not released
+     */
+    protected function get_released_stats(\cm_info $cm, config $config, string $view, ?array $state = null): ?array {
+        if ($view === constants::VIEW_STUDENT && $config->stats !== config::STATS_ALWAYS) {
+            if ($config->stats !== config::STATS_AFTERSUBMISSION) {
+                return null;
+            }
+            $last = $state ? $state['attempt'] : $this->get_last_attempt($cm, !attempts::can_submit($cm));
+            if (!$last || ($last['status'] !== constants::ATTEMPT_STATUS_FINISHED && $last['attempt'] <= 1)) {
+                return null;
+            }
+        }
+        return $this->get_stats($cm, $config);
+    }
+
+    /**
+     * The answer statistics of the participants in the selected group
+     *
+     * Each participant counts once, with the last finished attempt; answers that the configuration no longer
+     * accepts do not count. Preview attempts never count.
+     *
+     * @param \cm_info $cm
+     * @param config $config
+     * @return array with participants, respondents (participants with a finished attempt) and questions
+     *     (question id => answered and answers, see stats::count())
+     */
+    protected function get_stats(\cm_info $cm, config $config): array {
+        $answersets = [];
+        foreach (attempts::get_last_finished($cm) as $attempt) {
+            $answersets[] = $this->get_answers($config, $attempt);
+        }
+        return [
+            'participants' => attempts::count_participants($cm),
+            'respondents' => count($answersets),
+            'questions' => stats::count($config, $answersets),
         ];
     }
 
@@ -257,7 +352,7 @@ MD;
      * @param \cm_info $cm
      * @param config $config
      * @param mixed $data with answers (question id => answer, null removes the answer) and finish
-     * @return array the state, as get_student_state() returns it
+     * @return array the state, as get_student_state() returns it, and stats when the attempt is finished
      */
     protected function save(\cm_info $cm, config $config, mixed $data): array {
         $newanswers = is_array($data) ? ($data['answers'] ?? []) : null;
@@ -314,7 +409,11 @@ MD;
         } else {
             attempts::save($attempt['record'], ['answers' => (object)$answers]);
         }
-        return $this->get_student_state($cm, $config);
+        $state = $this->get_student_state($cm, $config);
+        if ($finish) {
+            $state['stats'] = $this->get_released_stats($cm, $config, constants::VIEW_STUDENT, $state);
+        }
+        return $state;
     }
 
     /**

@@ -40,6 +40,7 @@ $string['configsetting_buildonlast'] = '"buildonlast" must be true or false.';
 $string['configsetting_grademethod'] = '"grademethod" must be "highest", "last", "first" or "average".';
 $string['configsetting_maxattempts'] = '"maxattempts" must be a whole number, 0 for unlimited attempts.';
 $string['configsetting_review'] = '"review" must be "none", "grade", "marks" or "answers".';
+$string['configsetting_stats'] = '"stats" must be "never", "aftersubmission" or "always".';
 $string['configsetting_teacherattempts'] = '"teacherattempts" must be "last", "best" or "all".';
 $string['configunknownkey'] = 'Unknown key "{$a->key}" in the configuration. The allowed keys are: {$a->allowed}.';
 $string['gradingcasesensitive'] = '"grading.casesensitive" must be true or false, and only text questions have it.';

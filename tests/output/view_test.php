@@ -57,4 +57,41 @@ final class view_test extends \advanced_testcase {
         $bridgeconfig = json_decode($frame->getAttribute('data-config'), true);
         $this->assertSame($text, $bridgeconfig['initdata']['questions'][0]['display']['text']);
     }
+
+    /**
+     * The backend decides who gets the group selector, in either view
+     */
+    public function test_group_selector(): void {
+        global $DB, $PAGE;
+        $this->resetAfterTest();
+        $generator = $this->getDataGenerator();
+        $course = $generator->create_course(['groupmode' => SEPARATEGROUPS, 'groupmodeforce' => 1]);
+        $teacher = $generator->create_and_enrol($course, 'editingteacher');
+        $student = $generator->create_and_enrol($course, 'student');
+        $group = $generator->create_group(['courseid' => $course->id]);
+        $generator->create_group_member(['groupid' => $group->id, 'userid' => $student->id]);
+        $nobackend = $generator->create_module('miniapp', ['course' => $course->id, 'content' => '<p>App</p>',
+            'teachercontent' => '<p>Teacher</p>']);
+        $questionnaire = $generator->create_module('miniapp', ['course' => $course->id, 'content' => '<p>App</p>',
+            'teachercontent' => '<p>Teacher</p>', 'backend' => 'questionnaire', 'backendconfig' => '{"stats": "always"}']);
+        $otherscourse = $generator->create_course();
+        $generator->enrol_user($teacher->id, $otherscourse->id, 'editingteacher');
+        $nogroups = $generator->create_module('miniapp', ['course' => $otherscourse->id, 'content' => '<p>App</p>',
+            'teachercontent' => '<p>Teacher</p>', 'backend' => 'questionnaire', 'backendconfig' => '{"stats": "always"}']);
+        $selector = function (\stdClass $instance, string $view, bool $canswitch) use ($DB, $PAGE): string {
+            $cm = get_fast_modinfo($instance->course)->get_cm($instance->cmid);
+            $PAGE->set_url($cm->url);
+            $record = $DB->get_record('miniapp', ['id' => $instance->id]);
+            return (new view($record, $cm, $view, $canswitch))->export_for_template($PAGE->get_renderer('core'))['groupselector'];
+        };
+
+        $this->setUser($teacher);
+        $this->assertSame('', $selector($nobackend, constants::VIEW_TEACHER, true));
+        $this->assertNotSame('', $selector($questionnaire, constants::VIEW_TEACHER, true));
+        $this->assertNotSame('', $selector($questionnaire, constants::VIEW_STUDENT, true));
+        $this->assertSame('', $selector($nogroups, constants::VIEW_TEACHER, true));
+        $this->setUser($student);
+        $this->assertSame('', $selector($nobackend, constants::VIEW_STUDENT, false));
+        $this->assertNotSame('', $selector($questionnaire, constants::VIEW_STUDENT, false));
+    }
 }

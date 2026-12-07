@@ -39,7 +39,8 @@ final class config_test extends \advanced_testcase {
                     'options' => [['id' => 'a', 'display' => ['text' => 'Apple']], ['id' => 'c']],
                     'grading' => ['maxgrade' => 2, 'correct' => ['a']],
                     'feedback' => ['correct' => 'Yes!', 'options' => ['c' => 'A carrot is a root.']]],
-                ['id' => 'word', 'type' => 'text', 'optional' => true, 'display' => ['text' => 'Name a red fruit.'],
+                ['id' => 'word', 'type' => 'text', 'optional' => true, 'stats' => false,
+                    'display' => ['text' => 'Name a red fruit.'],
                     'grading' => ['correct' => ['apple', 'an apple'], 'casesensitive' => false]],
                 ['id' => 'rate', 'type' => 'number', 'min' => 1, 'max' => 5, 'step' => 1,
                     'display' => ['text' => 'How much?', 'style' => new \stdClass()],
@@ -50,6 +51,7 @@ final class config_test extends \advanced_testcase {
             'teacherattempts' => 'all',
             'grademethod' => 'average',
             'review' => 'answers',
+            'stats' => 'aftersubmission',
         ]);
     }
 
@@ -64,6 +66,7 @@ final class config_test extends \advanced_testcase {
         $this->assertSame('all', $config->teacherattempts);
         $this->assertSame('average', $config->grademethod);
         $this->assertSame('answers', $config->review);
+        $this->assertSame('aftersubmission', $config->stats);
         $this->assertTrue($config->is_graded());
         $this->assertSame(2.0, config::get_maxmark($config->get_question('fruit')));
         $this->assertSame(1.0, config::get_maxmark($config->get_question('word')));
@@ -74,6 +77,7 @@ final class config_test extends \advanced_testcase {
         // The display fields stay as they were, an empty object included.
         $student = json_decode(json_encode($config->export_questions('student')), true);
         $this->assertSame(['id', 'type', 'display', 'options'], array_keys($student[0]));
+        $this->assertFalse($student[1]['stats']);
         $this->assertSame(
             '{"id":"rate","type":"number","min":1,"max":5,"step":1,"display":{"text":"How much?","style":{}}}',
             json_encode($config->export_questions('student')[2])
@@ -88,6 +92,7 @@ final class config_test extends \advanced_testcase {
         $this->assertSame([], $config->questions);
         $this->assertSame(1, $config->maxattempts);
         $this->assertSame('marks', $config->review);
+        $this->assertSame('never', $config->stats);
         $this->assertFalse($config->is_graded());
     }
 
@@ -105,11 +110,13 @@ final class config_test extends \advanced_testcase {
             'unknown key' => ['{"maxattempt": 1}', 'Unknown key "maxattempt"'],
             'setting' => ['{"maxattempts": -1}', '"maxattempts" must be a whole number'],
             'review' => ['{"review": "all"}', '"review" must be'],
+            'stats setting' => ['{"stats": "after"}', '"stats" must be "never", "aftersubmission" or "always".'],
             'questions' => ['{"questions": {}}', '"questions" must be a list'],
             'no id' => [$config(['type' => 'text']), 'Question #1: every question needs an "id"'],
             'duplicate id' => [$config($q, $q), 'Question "q1": another question has the same id.'],
             'type' => [$config(['type' => 'essay'] + $q), 'Question "q1": "type" must be'],
             'optional' => [$config(['optional' => 1] + $q), '"optional" must be true or false.'],
+            'question stats' => [$config(['stats' => 'no'] + $q), '"stats" must be true or false.'],
             'display field' => [$config(['text' => 'Hi'] + $q), 'Question "q1": unknown key "text". The allowed keys'],
             'key of another type' => [$config(['multiple' => true] + $q), 'unknown key "multiple"'],
             'display string' => [$config(['display' => 'Hi'] + $q), '"display" must be a JSON object.'],
@@ -167,5 +174,12 @@ final class config_test extends \advanced_testcase {
         $config = config::parse($matches[1]);
         $this->assertCount(1, $config->questions);
         $this->assertSame('answers', $config->review);
+    }
+
+    /**
+     * The skill tells apps to show what students typed as text, since it reaches the frames of other users
+     */
+    public function test_instructions_answers_as_text(): void {
+        $this->assertStringContainsString('never as HTML', backend::get_instructions());
     }
 }

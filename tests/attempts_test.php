@@ -222,4 +222,45 @@ final class attempts_test extends \advanced_testcase {
             array_column($all, 'userid')
         );
     }
+
+    /**
+     * The statistics take the last finished attempt of each participant that the current user can see
+     */
+    public function test_get_last_finished(): void {
+        $this->resetAfterTest();
+        $generator = $this->getDataGenerator();
+        $course = $generator->create_course(['groupmode' => SEPARATEGROUPS, 'groupmodeforce' => 1]);
+        $miniapp = $generator->create_module('miniapp', ['course' => $course->id]);
+        $cm = get_fast_modinfo($course)->get_cm($miniapp->cmid);
+        $group1 = $generator->create_group(['courseid' => $course->id]);
+        $group2 = $generator->create_group(['courseid' => $course->id]);
+        $users = [];
+        foreach (['a' => $group1, 'b' => $group1, 'c' => $group2, 'teacher' => $group1, 'nogroup' => null] as $name => $group) {
+            $users[$name] = $generator->create_and_enrol($course, $name === 'teacher' ? 'teacher' : 'student');
+            if ($group) {
+                $generator->create_group_member(['groupid' => $group->id, 'userid' => $users[$name]->id]);
+            }
+        }
+        attempts::finish($cm, attempts::start($cm, $users['a']->id, ['n' => 1]), ['n' => 1], null);
+        attempts::finish($cm, attempts::start($cm, $users['a']->id, ['n' => 2]), ['n' => 2], null);
+        attempts::start($cm, $users['a']->id, ['n' => 3]);
+        attempts::start($cm, $users['b']->id);
+        attempts::finish($cm, attempts::start($cm, $users['c']->id), ['n' => 1], null);
+
+        // The teacher and the student of the first group get only the second attempt of A.
+        $this->setUser($users['teacher']);
+        $last = attempts::get_last_finished($cm);
+        $this->assertSame([(int)$users['a']->id], array_keys($last));
+        $this->assertSame(2, $last[$users['a']->id]['attempt']);
+        $this->assertSame(['n' => 2], $last[$users['a']->id]['data']);
+        $this->assertArrayNotHasKey('fullname', $last[$users['a']->id]);
+        $this->setUser($users['a']);
+        $this->assertSame([(int)$users['a']->id], array_keys(attempts::get_last_finished($cm)));
+
+        // The administrator sees all groups, and a student without a group sees nobody.
+        $this->setAdminUser();
+        $this->assertEqualsCanonicalizing([$users['a']->id, $users['c']->id], array_keys(attempts::get_last_finished($cm)));
+        $this->setUser($users['nogroup']);
+        $this->assertSame([], attempts::get_last_finished($cm));
+    }
 }

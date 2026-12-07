@@ -38,3 +38,35 @@ Feature: Students answer a questionnaire and teachers see the attempts
     And I am on the "Fruit quiz" "miniapp activity" page logged in as "teacher1"
     And I switch to "mod_miniapp-frame" class iframe
     And I should see "1 attempt by Sam Student of 1"
+
+  @javascript
+  Scenario: Students see the votes of the selected group after they vote
+    Given the following "users" exist:
+      | username | firstname | lastname | email                |
+      | student2 | Sue       | Second   | student2@example.com |
+    And the following "course enrolments" exist:
+      | user     | course | role    |
+      | student2 | C1     | student |
+    And the following "groups" exist:
+      | name    | course | idnumber |
+      | Group 1 | C1     | G1       |
+      | Group 2 | C1     | G2       |
+    And the following "group members" exist:
+      | user     | group |
+      | student1 | G1    |
+      | student2 | G2    |
+    And the following "activities" exist:
+      | activity | name       | course | section | backend       | groupmode | backendconfig                                                                                                         | content                                                                                                                                                                                                                                                                                                                                                                              |
+      | miniapp  | Fruit vote | C1     | 1       | questionnaire | 2         | {"questions": [{"id": "fruit", "type": "choice", "options": [{"id": "a"}, {"id": "c"}]}], "stats": "aftersubmission"} | <p id="out">Waiting</p><script>const show = (s) => { document.getElementById('out').textContent = 'Votes ' + s.questions.fruit.answers.map((x) => x.value + '=' + x.count).join(' '); }; miniapp.ready().then((d) => d.attempt ? show(d.stats) : miniapp.call('start').then(() => miniapp.call('save', {answers: {fruit: 'a'}, finish: true})).then((s) => show(s.stats)));</script> |
+    When I am on the "Fruit vote" "miniapp activity" page logged in as "student1"
+    And I switch to "mod_miniapp-frame" class iframe
+    Then I should see "Votes a=1 c=0"
+    And I switch to the main frame
+    # The second student votes and sees only their own group, then all participants.
+    And I am on the "Fruit vote" "miniapp activity" page logged in as "student2"
+    And I switch to "mod_miniapp-frame" class iframe
+    And I should see "Votes a=1 c=0"
+    And I switch to the main frame
+    And I set the field "Visible groups" to "All participants"
+    And I switch to "mod_miniapp-frame" class iframe
+    And I should see "Votes a=2 c=0"

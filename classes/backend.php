@@ -141,6 +141,19 @@ class backend {
     }
 
     /**
+     * Whether the page shows the group selector to the current user, in either view
+     *
+     * Called only for an activity with a group mode. The selected group is the one that
+     * groups_get_activity_group() returns while the backend handles the calls.
+     *
+     * @param \cm_info $cm course module of the activity
+     * @return bool
+     */
+    public function show_group_selector(\cm_info $cm): bool {
+        return false;
+    }
+
+    /**
      * AMD module on the page that handles the calls of the app
      *
      * The module exports init(frame), where frame has cmid, view, interval and post(name, data), which posts

@@ -98,7 +98,7 @@ final class backend_test extends \advanced_testcase {
         $this->assertSame(['id', 'type', 'display', 'options'], array_keys($init['questions'][0]));
         $this->assertSame(['id', 'type', 'optional', 'display'], array_keys($init['questions'][1]));
         $this->assertSame(['attempt' => null, 'attemptsused' => 0, 'maxattempts' => 1, 'canstart' => true,
-            'preview' => false], array_diff_key($init, ['questions' => 1]));
+            'preview' => false, 'stats' => null], array_diff_key($init, ['questions' => 1]));
 
         // The app starts the attempt through the web service, and the answers are an object even when empty.
         $_POST['sesskey'] = sesskey();
@@ -194,6 +194,209 @@ final class backend_test extends \advanced_testcase {
         $this->assertTrue($state['canstart']);
         $this->assertSame(2, self::call($miniapp, $cm, 'student', 'start')['attempt']['attempt']);
         $this->assertSame(0, $DB->count_records('miniapp_attempt'));
+    }
+
+    /**
+     * The initial data of a view as the app receives it
+     *
+     * @param \stdClass $miniapp
+     * @param \cm_info $cm
+     * @param string $view
+     * @return array
+     */
+    private static function init(\stdClass $miniapp, \cm_info $cm, string $view): array {
+        return json_decode(json_encode(backend::create($miniapp)->get_init_data($cm, $view)), true);
+    }
+
+    /**
+     * The current user answers the fruit question in a new attempt and finishes it
+     *
+     * @param \stdClass $miniapp
+     * @param \cm_info $cm
+     * @param array $answers
+     * @return array the reply to the save that finishes the attempt
+     */
+    private static function vote(\stdClass $miniapp, \cm_info $cm, array $answers): array {
+        self::call($miniapp, $cm, 'student', 'start');
+        return self::call($miniapp, $cm, 'student', 'save', ['answers' => $answers, 'finish' => true]);
+    }
+
+    /**
+     * Students get the statistics as the setting allows, in the initial data, after finishing and on request
+     */
+    public function test_stats_release(): void {
+        $this->resetAfterTest();
+        $course = $this->getDataGenerator()->create_course();
+        $student = $this->getDataGenerator()->create_and_enrol($course, 'student');
+        $this->getDataGenerator()->create_and_enrol($course, 'student');
+        $this->setUser($student);
+
+        // Never: the key is there, without the statistics.
+        [$cm, $miniapp] = $this->create_questionnaire($course, ['stats' => 'never']);
+        $this->assertArrayHasKey('stats', self::init($miniapp, $cm, 'student'));
+        $this->assertNull(self::init($miniapp, $cm, 'student')['stats']);
+        $this->assertArrayNotHasKey('stats', self::call($miniapp, $cm, 'student', 'start'));
+        $this->assertArrayNotHasKey('stats', self::call($miniapp, $cm, 'student', 'save', ['answers' => ['fruit' => 'a']]));
+        $state = self::call($miniapp, $cm, 'student', 'save', ['finish' => true]);
+        $this->assertArrayHasKey('stats', $state);
+        $this->assertNull($state['stats']);
+        $this->assertNull(self::call($miniapp, $cm, 'student', 'stats'));
+
+        // After submission: from the reply that finishes the first attempt on, also with a new attempt in progress.
+        [$cm, $miniapp] = $this->create_questionnaire($course, ['stats' => 'aftersubmission', 'maxattempts' => 0]);
+        $this->assertNull(self::init($miniapp, $cm, 'student')['stats']);
+        $this->assertNull(self::call($miniapp, $cm, 'student', 'stats'));
+        $state = self::vote($miniapp, $cm, ['fruit' => 'a']);
+        $this->assertSame(2, $state['stats']['participants']);
+        $this->assertSame(1, $state['stats']['respondents']);
+        self::call($miniapp, $cm, 'student', 'start');
+        $this->assertSame(1, self::init($miniapp, $cm, 'student')['stats']['respondents']);
+        $this->assertSame(1, self::call($miniapp, $cm, 'student', 'stats')['respondents']);
+
+        // Always: before any attempt.
+        [$cm, $miniapp] = $this->create_questionnaire($course, ['stats' => 'always']);
+        $this->assertSame([
+            'participants' => 2,
+            'respondents' => 0,
+            'questions' => [
+                'fruit' => ['answered' => 0, 'answers' => [['value' => 'a', 'count' => 0], ['value' => 'c', 'count' => 0]]],
+                'why' => ['answered' => 0, 'answers' => []],
+            ],
+        ], self::init($miniapp, $cm, 'student')['stats']);
+
+        // An invalid configuration fails the call with its error.
+        $miniapp->backendconfig = '{"stats": 1}';
+        $this->assert_error('configsetting_stats', fn() => self::call($miniapp, $cm, 'student', 'stats'));
+    }
+
+    /**
+     * Teachers always get the statistics
+     */
+    public function test_stats_teacher(): void {
+        $this->resetAfterTest();
+        $course = $this->getDataGenerator()->create_course();
+        $teacher = $this->getDataGenerator()->create_and_enrol($course, 'editingteacher');
+        $this->setUser($this->getDataGenerator()->create_and_enrol($course, 'student'));
+        [$cm, $miniapp] = $this->create_questionnaire($course, ['stats' => 'never']);
+        self::vote($miniapp, $cm, ['fruit' => 'a']);
+
+        $this->setUser($teacher);
+        $this->assertSame(1, self::init($miniapp, $cm, 'teacher')['stats']['respondents']);
+        $this->assertSame(1, self::call($miniapp, $cm, 'teacher', 'results')['stats']['respondents']);
+        $this->assertSame(1, self::call($miniapp, $cm, 'teacher', 'stats')['respondents']);
+    }
+
+    /**
+     * Each participant counts once with the answers that are still valid
+     */
+    public function test_stats_counts(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $course = $this->getDataGenerator()->create_course();
+        $teacher = $this->getDataGenerator()->create_and_enrol($course, 'editingteacher');
+        [$cm, $miniapp] = $this->create_questionnaire($course, ['stats' => 'always']);
+        foreach (['a' => 'Tasty', 'c' => ' tasty'] as $fruit => $why) {
+            $this->setUser($this->getDataGenerator()->create_and_enrol($course, 'student'));
+            self::vote($miniapp, $cm, ['fruit' => $fruit, 'why' => $why]);
+        }
+
+        $this->setUser($teacher);
+        $stats = self::call($miniapp, $cm, 'teacher', 'stats');
+        $fruit = ['answered' => 2, 'answers' => [['value' => 'a', 'count' => 1], ['value' => 'c', 'count' => 1]]];
+        $this->assertSame($fruit, $stats['questions']['fruit']);
+        $this->assertSame(['answered' => 2, 'answers' => [['value' => 'Tasty', 'count' => 2]]], $stats['questions']['why']);
+
+        // The option "c" is removed: its answer no longer counts.
+        $config = json_decode($miniapp->backendconfig, true);
+        $config['questions'][0]['options'] = [['id' => 'a']];
+        $DB->set_field('miniapp', 'backendconfig', json_encode($config), ['id' => $miniapp->id]);
+        $miniapp = $DB->get_record('miniapp', ['id' => $miniapp->id]);
+        $stats = self::call($miniapp, $cm, 'teacher', 'stats');
+        $this->assertSame(['answered' => 1, 'answers' => [['value' => 'a', 'count' => 1]]], $stats['questions']['fruit']);
+        $this->assertSame(2, $stats['respondents']);
+    }
+
+    /**
+     * A teacher who tries the student view gets the statistics after the preview, which does not count
+     */
+    public function test_stats_preview(): void {
+        $this->resetAfterTest();
+        $course = $this->getDataGenerator()->create_course();
+        $teacher = $this->getDataGenerator()->create_and_enrol($course, 'editingteacher');
+        $this->setUser($this->getDataGenerator()->create_and_enrol($course, 'student'));
+        [$cm, $miniapp] = $this->create_questionnaire($course, ['stats' => 'aftersubmission']);
+        self::vote($miniapp, $cm, ['fruit' => 'a']);
+
+        $this->setUser($teacher);
+        $this->assertNull(self::init($miniapp, $cm, 'student')['stats']);
+        $state = self::vote($miniapp, $cm, ['fruit' => 'c']);
+        $this->assertTrue($state['preview']);
+        $this->assertSame(1, $state['stats']['respondents']);
+        $answers = [['value' => 'a', 'count' => 1], ['value' => 'c', 'count' => 0]];
+        $this->assertSame($answers, $state['stats']['questions']['fruit']['answers']);
+    }
+
+    /**
+     * Students get the statistics of their group
+     */
+    public function test_stats_groups(): void {
+        $this->resetAfterTest();
+        $generator = $this->getDataGenerator();
+        $course = $generator->create_course(['groupmode' => SEPARATEGROUPS, 'groupmodeforce' => 1]);
+        [$cm, $miniapp] = $this->create_questionnaire($course, ['stats' => 'always']);
+        $students = [];
+        $groups = [$generator->create_group(['courseid' => $course->id]), $generator->create_group(['courseid' => $course->id])];
+        foreach ($groups as $group) {
+            $students[] = $student = $generator->create_and_enrol($course, 'student');
+            $generator->create_group_member(['groupid' => $group->id, 'userid' => $student->id]);
+            $this->setUser($student);
+            self::vote($miniapp, $cm, ['fruit' => 'a']);
+        }
+
+        $this->setUser($students[0]);
+        $stats = self::init($miniapp, $cm, 'student')['stats'];
+        $this->assertSame(1, $stats['participants']);
+        $this->assertSame(1, $stats['respondents']);
+
+        // A student without a group sees nobody.
+        $this->setUser($generator->create_and_enrol($course, 'student'));
+        $stats = self::init($miniapp, $cm, 'student')['stats'];
+        $this->assertSame(0, $stats['participants']);
+        $this->assertSame(0, $stats['respondents']);
+        $answers = [['value' => 'a', 'count' => 0], ['value' => 'c', 'count' => 0]];
+        $this->assertSame($answers, $stats['questions']['fruit']['answers']);
+    }
+
+    /**
+     * The group selector is for teachers, and for students who get the answer statistics
+     */
+    public function test_show_group_selector(): void {
+        $this->resetAfterTest();
+        $course = $this->getDataGenerator()->create_course();
+        $teacher = $this->getDataGenerator()->create_and_enrol($course, 'editingteacher');
+        $student = $this->getDataGenerator()->create_and_enrol($course, 'student');
+        $expected = ['never' => false, 'aftersubmission' => true, 'always' => true];
+        foreach ($expected as $stats => $show) {
+            [$cm, $miniapp] = $this->create_questionnaire($course, ['stats' => $stats]);
+            $this->setUser($teacher);
+            $this->assertTrue(backend::create($miniapp)->show_group_selector($cm));
+            $this->setUser($student);
+            $this->assertSame($show, backend::create($miniapp)->show_group_selector($cm), $stats);
+        }
+
+        // A student who cannot submit gets no selector: such a user gets the statistics only after a preview.
+        [$cm, $miniapp] = $this->create_questionnaire($course, ['stats' => 'aftersubmission']);
+        $roleid = $this->getDataGenerator()->create_role();
+        $this->getDataGenerator()->role_assign($roleid, $student->id, $cm->context->id);
+        assign_capability('mod/miniapp:submit', CAP_PROHIBIT, $roleid, $cm->context->id);
+        $this->assertFalse(backend::create($miniapp)->show_group_selector($cm));
+
+        // An invalid configuration counts as "never".
+        $miniapp->backendconfig = '{"stats": 1}';
+        $this->setUser($student);
+        $this->assertFalse(backend::create($miniapp)->show_group_selector($cm));
+        $this->setUser($teacher);
+        $this->assertTrue(backend::create($miniapp)->show_group_selector($cm));
     }
 
     /**

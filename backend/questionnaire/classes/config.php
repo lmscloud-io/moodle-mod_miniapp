@@ -50,6 +50,15 @@ class config {
     /** @var string Review after an attempt: the marks, the correct answers and the feedback */
     public const REVIEW_ANSWERS = 'answers';
 
+    /** @var string Answer statistics for students: never */
+    public const STATS_NEVER = 'never';
+
+    /** @var string Answer statistics for students: after they finish an attempt */
+    public const STATS_AFTERSUBMISSION = 'aftersubmission';
+
+    /** @var string Answer statistics for students: always */
+    public const STATS_ALWAYS = 'always';
+
     /** @var string[] Keys of a question that are never sent to the app or kept back from students */
     public const HIDDEN_KEYS = ['grading', 'feedback', 'teacheronly'];
 
@@ -57,7 +66,7 @@ class config {
     public const OBJECT_KEYS = ['display', 'grading', 'feedback', 'teacheronly'];
 
     /** @var string[] Allowed keys in every question; each type allows a few more, see TYPE_KEYS */
-    public const QUESTION_KEYS = ['id', 'type', 'optional', 'display', 'grading', 'feedback', 'teacheronly'];
+    public const QUESTION_KEYS = ['id', 'type', 'optional', 'stats', 'display', 'grading', 'feedback', 'teacheronly'];
 
     /** @var array[] Allowed keys of each type in addition to QUESTION_KEYS */
     public const TYPE_KEYS = [
@@ -90,6 +99,9 @@ class config {
     /** @var string what students get after an attempt, one of the REVIEW_* constants */
     public string $review = self::REVIEW_MARKS;
 
+    /** @var string when students get the answer statistics, one of the STATS_* constants */
+    public string $stats = self::STATS_NEVER;
+
     /**
      * Parses and validates the configuration
      *
@@ -110,7 +122,7 @@ class config {
             throw new \moodle_exception('confignotobject', 'miniappbackend_questionnaire');
         }
 
-        $allowed = ['questions', 'maxattempts', 'buildonlast', 'teacherattempts', 'grademethod', 'review'];
+        $allowed = ['questions', 'maxattempts', 'buildonlast', 'teacherattempts', 'grademethod', 'review', 'stats'];
         foreach (array_keys((array)$data) as $key) {
             if (!in_array($key, $allowed, true)) {
                 throw new \moodle_exception(
@@ -153,6 +165,13 @@ class config {
                 throw new \moodle_exception('configsetting_review', 'miniappbackend_questionnaire');
             }
             $config->review = $data->review;
+        }
+        if (property_exists($data, 'stats')) {
+            $values = [self::STATS_NEVER, self::STATS_AFTERSUBMISSION, self::STATS_ALWAYS];
+            if (!in_array($data->stats, $values, true)) {
+                throw new \moodle_exception('configsetting_stats', 'miniappbackend_questionnaire');
+            }
+            $config->stats = $data->stats;
         }
 
         $questions = $data->questions ?? [];
@@ -207,6 +226,9 @@ class config {
         }
         if (isset($question->optional) && !is_bool($question->optional)) {
             return get_string('mustbeboolean', 'miniappbackend_questionnaire', 'optional');
+        }
+        if (isset($question->stats) && !is_bool($question->stats)) {
+            return get_string('mustbeboolean', 'miniappbackend_questionnaire', 'stats');
         }
         foreach (self::OBJECT_KEYS as $key) {
             if (isset($question->$key) && !$question->$key instanceof \stdClass) {

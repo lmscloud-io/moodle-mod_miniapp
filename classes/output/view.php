@@ -78,17 +78,17 @@ class view implements \core\output\named_templatable, \renderable {
             }
         }
 
-        // The group selector goes above the teacher view, where the backend shows the attempts of the selected group.
+        // The backend decides who gets the group selector; it then uses the selected group in its data.
+        $backend = backend::create($this->miniapp);
         $groupselector = '';
-        if ($this->view === constants::VIEW_TEACHER) {
-            $url = new \moodle_url($this->cm->url, ['view' => constants::VIEW_TEACHER]);
+        if (groups_get_activity_groupmode($this->cm) && $backend->show_group_selector($this->cm)) {
+            $url = new \moodle_url($this->cm->url, $this->canswitch ? ['view' => $this->view] : []);
             $groupselector = groups_print_activity_menu($this->cm, $url, true);
         }
 
         $content = (string)($this->view === constants::VIEW_TEACHER ? $this->miniapp->teachercontent : $this->miniapp->content);
         $hascontent = trim($content) !== '';
         $nonce = random_string(32);
-        $backend = backend::create($this->miniapp);
         $initdata = $hascontent ? $backend->get_init_data($this->cm, $this->view) : null;
         $config = [
             'cmid' => $this->cm->id,
