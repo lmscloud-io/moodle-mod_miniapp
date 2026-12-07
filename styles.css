@@ -24,3 +24,11 @@
     column-gap: 1rem;
     row-gap: 0.5rem;
 }
+
+.mod_miniapp-frame {
+    color-scheme: light;
+}
+
+[data-bs-theme="dark"] .mod_miniapp-frame {
+    color-scheme: dark;
+}

@@ -191,17 +191,17 @@ Feature: Teachers and students open the Mini app pages without errors
       | user     | preference             | value |
       | student1 | theme_boost_colourmode | light |
     And the following "activities" exist:
-      | activity | name      | course | section | content                                                                                                                                                                                                                                                                                                                                           |
-      | miniapp  | Mode game | C1     | 1       | <p id="out">Waiting</p><script>const root = document.documentElement; const first = root.getAttribute('data-colourmode'); const show = () => { document.getElementById('out').textContent = 'First ' + first + ', now ' + root.getAttribute('data-colourmode'); }; new MutationObserver(show).observe(root, {attributes: true}); show();</script> |
+      | activity | name      | course | section | content                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+      | miniapp  | Mode game | C1     | 1       | <p id="out">Waiting</p><script>const root = document.documentElement; const first = root.getAttribute('data-colourmode'); const query = matchMedia('(prefers-color-scheme: dark)'); const show = () => { document.getElementById('out').textContent = 'First ' + first + ', now ' + root.getAttribute('data-colourmode') + ', scheme ' + (query.matches ? 'dark' : 'light'); }; new MutationObserver(show).observe(root, {attributes: true}); query.addEventListener('change', show); show();</script> |
     When I am on the "Mode game" "miniapp activity" page logged in as "student1"
     And I switch to "mod_miniapp-frame" class iframe
-    Then I should see "First light, now light"
+    Then I should see "First light, now light, scheme light"
     And I switch to the main frame
     And I click on "Colour mode: Light" "button"
     And I click on "Dark" "button" in the "#colourmode-action-menu" "css_element"
     And I switch to "mod_miniapp-frame" class iframe
-    And I should see "First light, now dark"
+    And I should see "First light, now dark, scheme dark"
     And I switch to the main frame
     And I reload the page
     And I switch to "mod_miniapp-frame" class iframe
-    And I should see "First dark, now dark"
+    And I should see "First dark, now dark, scheme dark"
