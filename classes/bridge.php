@@ -39,13 +39,28 @@ class bridge {
         global $CFG;
         $url = parse_url($CFG->wwwroot);
         $origin = $url['scheme'] . '://' . $url['host'] . (isset($url['port']) ? ':' . $url['port'] : '');
-        $script = '<script data-origin="' . s($origin) . '" data-nonce="' . s($nonce) . '">' .
-            file_get_contents($CFG->dirroot . '/mod/miniapp/js/miniapp.js') . '</script>';
+        $script = '<script data-origin="' . s($origin) . '" data-nonce="' . s($nonce) . '" data-colourmode="' .
+            s(self::get_colour_mode()) . '">' . file_get_contents($CFG->dirroot . '/mod/miniapp/js/miniapp.js') . '</script>';
 
         // A script before the doctype would switch the document to quirks mode.
         if (preg_match('/^\s*<!doctype[^>]*>/i', $content, $matches)) {
             return $matches[0] . $script . substr($content, strlen($matches[0]));
         }
         return $script . $content;
+    }
+
+    /**
+     * The colour mode that the page starts with: "light", "dark", or "auto" for the mode of the device
+     *
+     * Moodle has colour modes from 5.3, in themes based on Boost; the page is light everywhere else.
+     *
+     * @return string
+     */
+    public static function get_colour_mode(): string {
+        $colourmode = '\theme_boost\colour_mode';
+        if (class_exists($colourmode) && $colourmode::is_boost_theme() && $colourmode::is_enabled()) {
+            return $colourmode::get_current_mode();
+        }
+        return 'light';
     }
 }

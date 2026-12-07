@@ -34,7 +34,7 @@ final class bridge_test extends \advanced_testcase {
         global $CFG;
         $this->resetAfterTest();
         $CFG->wwwroot = 'https://example.com:8080/moodle';
-        $script = '<script data-origin="https://example.com:8080" data-nonce="abc">';
+        $script = '<script data-origin="https://example.com:8080" data-nonce="abc" data-colourmode="light">';
 
         $content = bridge::inject("<!DOCTYPE html>\n<html><body>App</body></html>", 'abc');
         $this->assertStringStartsWith('<!DOCTYPE html>' . $script, $content);
@@ -44,5 +44,23 @@ final class bridge_test extends \advanced_testcase {
         $content = bridge::inject('<p>App</p>', 'abc');
         $this->assertStringStartsWith($script, $content);
         $this->assertStringEndsWith('</script><p>App</p>', $content);
+    }
+
+    /**
+     * The app starts in the colour mode of the page: light without colour modes, otherwise the mode of the user
+     */
+    public function test_colour_mode(): void {
+        $this->resetAfterTest();
+        $this->setUser($this->getDataGenerator()->create_user());
+        $this->assertStringContainsString(' data-colourmode="light">', bridge::inject('<p>App</p>', 'abc'));
+        if (!class_exists('\theme_boost\colour_mode')) {
+            return;
+        }
+
+        set_config('enablecolourmodes', 1, 'theme_boost');
+        set_user_preference('theme_boost_colourmode', 'dark');
+        $this->assertStringContainsString(' data-colourmode="dark">', bridge::inject('<p>App</p>', 'abc'));
+        set_user_preference('theme_boost_colourmode', 'auto');
+        $this->assertStringContainsString(' data-colourmode="auto">', bridge::inject('<p>App</p>', 'abc'));
     }
 }

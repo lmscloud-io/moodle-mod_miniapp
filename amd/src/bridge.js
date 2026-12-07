@@ -19,7 +19,8 @@
  * The app connects with a MessageChannel (js/miniapp.js in the frame). This module gives the app the initial
  * data, hands each call of the app to the backend's page module and posts the results back. The page module
  * decides how the calls reach the server; the default is mod_miniapp/transport. A frame with the height auto
- * gets the height of the document that the app reports.
+ * gets the height of the document that the app reports. The app gets the colour mode of the page when it
+ * connects and whenever it changes.
  *
  * @module     mod_miniapp/bridge
  * @copyright  Marina Glancy
@@ -39,6 +40,9 @@ export const init = (frameid, pagemodule) => {
     }
     const config = JSON.parse(frame.dataset.config);
     let port = null;
+
+    // The colour mode that Bootstrap shows the page in; a page without colour modes is light.
+    const colourMode = () => (document.documentElement.getAttribute('data-bs-theme') === 'dark' ? 'dark' : 'light');
 
     const post = (message) => {
         try {
@@ -86,6 +90,9 @@ export const init = (frameid, pagemodule) => {
         }
         port = event.ports[0];
         port.onmessage = receive;
-        port.postMessage({type: 'connected', initdata: config.initdata, autoheight: config.autoheight});
+        port.postMessage({type: 'connected', initdata: config.initdata, autoheight: config.autoheight,
+            colourmode: colourMode()});
+        new MutationObserver(() => port.postMessage({type: 'colourmode', mode: colourMode()}))
+            .observe(document.documentElement, {attributes: true, attributeFilter: ['data-bs-theme']});
     });
 };

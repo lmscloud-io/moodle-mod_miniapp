@@ -180,3 +180,28 @@ Feature: Teachers and students open the Mini app pages without errors
     Then I should not see "Done" in the ".mod_miniapp-completion" "css_element"
     And I toggle the manual completion state of "Manual game"
     And I should see "Done" in the ".mod_miniapp-completion" "css_element"
+
+  @javascript
+  Scenario: The app gets the colour mode of the page and follows its changes
+    Given the site is running Moodle version 5.3 or higher
+    And the following config values are set as admin:
+      | enablecolourmodes | 1 | theme_boost |
+    # Pinned with a preference, so that the scenario starts from light in a run with a colour mode too.
+    And the following "user preferences" exist:
+      | user     | preference             | value |
+      | student1 | theme_boost_colourmode | light |
+    And the following "activities" exist:
+      | activity | name      | course | section | content                                                                                                                                                                                                                                                                                                                                           |
+      | miniapp  | Mode game | C1     | 1       | <p id="out">Waiting</p><script>const root = document.documentElement; const first = root.getAttribute('data-colourmode'); const show = () => { document.getElementById('out').textContent = 'First ' + first + ', now ' + root.getAttribute('data-colourmode'); }; new MutationObserver(show).observe(root, {attributes: true}); show();</script> |
+    When I am on the "Mode game" "miniapp activity" page logged in as "student1"
+    And I switch to "mod_miniapp-frame" class iframe
+    Then I should see "First light, now light"
+    And I switch to the main frame
+    And I click on "Colour mode: Light" "button"
+    And I click on "Dark" "button" in the "#colourmode-action-menu" "css_element"
+    And I switch to "mod_miniapp-frame" class iframe
+    And I should see "First light, now dark"
+    And I switch to the main frame
+    And I reload the page
+    And I switch to "mod_miniapp-frame" class iframe
+    And I should see "First dark, now dark"

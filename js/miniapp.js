@@ -21,6 +21,9 @@
  * calls to the backend's module (amd/src/bridge.js) and posts the results and messages back. When the
  * frame has the height auto, it also tells the page the height of the document.
  *
+ * It keeps the colour mode of the page, "light" or "dark", in the data-colourmode attribute of the app's html
+ * element: the script tag has the mode the page starts with, and the page posts every change.
+ *
  * The frame has no Moodle libraries, so this file is plain JavaScript with native promises.
  *
  * @copyright  Marina Glancy
@@ -39,6 +42,12 @@
     let failed = null;
     let nextid = 1;
     let attempts = 0;
+
+    const setColourMode = (mode) => {
+        document.documentElement.setAttribute('data-colourmode', mode === 'dark' ? 'dark' : 'light');
+    };
+    const startmode = script.getAttribute('data-colourmode');
+    setColourMode(startmode === 'auto' && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : startmode);
 
     let resolveReady = null;
     let rejectReady = null;
@@ -61,6 +70,8 @@
             } else {
                 call.resolve(message.result);
             }
+        } else if (message.type === 'colourmode') {
+            setColourMode(message.mode);
         } else if (message.type === 'message' && typeof message.name === 'string') {
             (handlers.get(message.name) || []).forEach((handler) => {
                 try {
@@ -116,6 +127,7 @@
                 receive(event.data);
             } else if (!port && event.data && event.data.type === 'connected') {
                 port = channel.port1;
+                setColourMode(event.data.colourmode);
                 resolveReady(event.data.initdata);
                 waiting.splice(0).forEach((message) => port.postMessage(message));
                 if (event.data.autoheight) {

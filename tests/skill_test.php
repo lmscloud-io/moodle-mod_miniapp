@@ -36,6 +36,12 @@ final class skill_test extends \advanced_testcase {
         $markdown = skill::get_markdown();
         $this->assertStringNotContainsString('{{', $markdown);
         $this->assertStringContainsString('(a number with px, % or vw, 100% by default)', $markdown);
+        // The colour mode reaches the app only where Moodle has colour modes, from 5.3.
+        if (class_exists('\theme_boost\colour_mode')) {
+            $this->assertStringContainsString('data-colourmode', $markdown);
+        } else {
+            $this->assertStringNotContainsString('data-colourmode', $markdown);
+        }
         $this->assertStringContainsString(
             "### Questionnaire\n\n" . \miniappbackend_questionnaire\backend::get_instructions(),
             $markdown

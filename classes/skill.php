@@ -38,6 +38,13 @@ class skill {
     public static function get_markdown(): string {
         global $CFG;
         $template = file_get_contents($CFG->dirroot . '/mod/miniapp/skills/mod_miniapp_building.md');
+        // The app gets the colour mode only where Moodle has colour modes, from 5.3.
+        $hascolourmodes = class_exists('\\theme_boost\\colour_mode');
+        $template = preg_replace_callback(
+            '/\{\{#colourmode\}\}(.*?)\{\{\/colourmode\}\}/s',
+            fn($matches) => $hascolourmodes ? $matches[1] : '',
+            $template
+        );
         return strtr($template, [
             '{{backends}}' => self::get_backends_markdown(),
             '{{defaultwidth}}' => constants::DEFAULT_WIDTH,
