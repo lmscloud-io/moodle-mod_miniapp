@@ -56,9 +56,6 @@ if (empty($instances)) {
     );
 }
 
-$table = new html_table();
-$table->attributes['class'] = 'generaltable mod_index';
-
 $usesections = course_format_uses_sections($course->format);
 
 $table = new html_table();

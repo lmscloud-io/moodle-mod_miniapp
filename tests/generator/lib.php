@@ -23,22 +23,4 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class mod_miniapp_generator extends testing_module_generator {
-    /**
-     * Creates an instance of the module for testing purposes.
-     *
-     * Module type will be taken from the class name.
-     *
-     * @param array|stdClass $record data for module being generated. Requires 'course' key
-     *     (an id or the full object). Also can have any fields from add module form.
-     * @param null|array $options general options for course module, can be merged into $record
-     * @return stdClass record from module-defined table with additional field
-     *     cmid (corresponding id in course_modules table)
-     */
-    public function create_instance($record = null, ?array $options = null) {
-        $record = (object)(array)$record;
-        // TODO add default values for plugin-specific fields here.
-        $instance  = parent::create_instance($record, (array)$options);
-
-        return $instance;
-    }
 }
