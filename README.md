@@ -8,8 +8,9 @@ Supports:
 - 🏆 grading
 - 👥 group mode
 
-🔒 Flexible and safe. No XSS or HTML injection possible, works even with "Content cleaning everywhere"
-(`$CFG->forceclean`).
+🔒 Flexible and safe. The app runs in a sandboxed frame, so it cannot reach the Moodle page: no XSS or HTML injection on
+the site, and it works even with "Content cleaning everywhere" (`$CFG->forceclean`). The answers of other users reach
+the app as data, and the app must show them as text.
 
 ## 🎯 What can you do with it?
 
