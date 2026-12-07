@@ -70,6 +70,49 @@ final class modules_test extends \advanced_testcase {
     }
 
     /**
+     * The icon comes from a draft area with one SVG file, which replaces the icon; an empty draft area removes it
+     */
+    public function test_icon(): void {
+        $this->resetAfterTest();
+        $course = $this->getDataGenerator()->create_course();
+        $this->setUser($this->getDataGenerator()->create_and_enrol($course, 'editingteacher'));
+        $svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/></svg>';
+
+        $result = self::call('mod_miniapp_create_modules', [
+            'courseid' => $course->id,
+            'modules' => [
+                ['name' => 'Game', 'icondraftitemid' => self::create_draft_area(['star.svg' => $svg])],
+                ['name' => 'Bad icon', 'icondraftitemid' => self::create_draft_area(['star.png' => 'png'])],
+            ],
+        ]);
+        $this->assertCount(1, $result['modules']);
+        $this->assertSame(1, $result['warnings'][0]['itemid']);
+        $this->assertSame('invalidicon', $result['warnings'][0]['warningcode']);
+        $cmid = $result['modules'][0]['cmid'];
+        $expected = ['filename' => 'star.svg', 'size' => strlen($svg), 'mimetype' => 'image/svg+xml'];
+        $this->assertSame($expected, self::call('mod_miniapp_pre_update', ['cmid' => $cmid])['icon']);
+
+        // A new icon replaces the old one; a wrong one is refused and changes nothing.
+        $moon = self::create_draft_area(['moon.svg' => $svg]);
+        self::call('mod_miniapp_update_module', ['cmid' => $cmid, 'icondraftitemid' => $moon]);
+        $this->assertSame('moon.svg', self::call('mod_miniapp_pre_update', ['cmid' => $cmid])['icon']['filename']);
+        $twoicons = self::create_draft_area(['a.svg' => $svg, 'b.svg' => $svg]);
+        foreach ([self::create_draft_area(['moon.png' => 'png']), $twoicons] as $draftitemid) {
+            try {
+                self::call('mod_miniapp_update_module', ['cmid' => $cmid, 'icondraftitemid' => $draftitemid]);
+                $this->fail('A wrong icon must be refused');
+            } catch (\moodle_exception $e) {
+                $this->assertSame('invalidicon', json_decode($e->debuginfo)->errorcode);
+            }
+        }
+        $this->assertSame('moon.svg', self::call('mod_miniapp_pre_update', ['cmid' => $cmid])['icon']['filename']);
+
+        // An empty draft area removes the icon.
+        self::call('mod_miniapp_update_module', ['cmid' => $cmid, 'icondraftitemid' => self::create_draft_area([])]);
+        $this->assertArrayNotHasKey('icon', self::call('mod_miniapp_pre_update', ['cmid' => $cmid]));
+    }
+
+    /**
      * Several activities are created in one call; the ones that fail are reported without stopping the others
      */
     public function test_create_modules(): void {
@@ -128,7 +171,8 @@ final class modules_test extends \advanced_testcase {
         $result = self::call('mod_miniapp_create_modules', [
             'courseid' => $course->id,
             'modules' => [['name' => 'Game', 'content' => '<p>Play</p>', 'width' => '90vw', 'height' => '500px',
-                'backend' => 'questionnaire', 'backendconfig' => '{"questions": []}', 'grade' => 20, 'gradepass' => 10]],
+                'backend' => 'questionnaire', 'backendconfig' => '{"questions": []}', 'grade' => 20, 'gradepass' => 10,
+                'studentviewlabel' => 'Try it']],
         ]);
         $cmid = $result['modules'][0]['cmid'];
         $miniappid = $result['modules'][0]['miniappid'];
@@ -137,13 +181,17 @@ final class modules_test extends \advanced_testcase {
         $this->assertArrayNotHasKey('content', $settings);
         $this->assertSame('90vw', $settings['width']);
         $this->assertSame('500px', $settings['height']);
+        $this->assertSame('Try it', $settings['studentviewlabel']);
+        $this->assertSame('', $settings['teacherviewlabel']);
+        $this->assertArrayNotHasKey('icon', $settings);
         $this->assertSame('questionnaire', $settings['backend']);
         $this->assertEquals(10, $settings['gradepass']);
 
         self::call('mod_miniapp_update_module', ['cmid' => $cmid, 'content' => '<p>Play again</p>']);
         $miniapp = $DB->get_record('miniapp', ['id' => $miniappid]);
         $this->assertSame('<p>Play again</p>', $miniapp->content);
-        $this->assertSame(['width' => '90vw', 'height' => '500px'], json_decode($miniapp->displayconfig, true));
+        $expected = ['width' => '90vw', 'height' => '500px', 'studentviewlabel' => 'Try it'];
+        $this->assertSame($expected, json_decode($miniapp->displayconfig, true));
         $this->assertSame('questionnaire', $miniapp->backend);
         $this->assertEquals(10, self::get_grade_item($miniappid, $course->id)->gradepass);
 
@@ -155,9 +203,11 @@ final class modules_test extends \advanced_testcase {
         unset($miniapp->timemodified, $after->timemodified);
         $this->assertEquals($miniapp, $after);
 
-        self::call('mod_miniapp_update_module', ['cmid' => $cmid, 'height' => '70vh', 'gradepass' => 15]);
+        self::call('mod_miniapp_update_module', ['cmid' => $cmid, 'height' => '70vh', 'gradepass' => 15,
+            'studentviewlabel' => '', 'teacherviewlabel' => 'Results']);
         $miniapp = $DB->get_record('miniapp', ['id' => $miniappid]);
-        $this->assertSame(['width' => '90vw', 'height' => '70vh'], json_decode($miniapp->displayconfig, true));
+        $expected = ['width' => '90vw', 'height' => '70vh', 'teacherviewlabel' => 'Results'];
+        $this->assertSame($expected, json_decode($miniapp->displayconfig, true));
         $this->assertEquals(15, self::get_grade_item($miniappid, $course->id)->gradepass);
     }
 

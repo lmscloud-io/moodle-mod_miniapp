@@ -65,6 +65,7 @@ class backup_miniapp_activity_structure_step extends backup_activity_structure_s
         // Define file annotations.
         $miniapp->annotate_files('mod_miniapp', 'intro', null);
         $miniapp->annotate_files('mod_miniapp', \mod_miniapp\constants::FILEAREA, null);
+        $miniapp->annotate_files('mod_miniapp', \mod_miniapp\constants::ICON_FILEAREA, null);
 
         // Return the root element (miniapp), wrapped into standard activity structure.
         return $this->prepare_activity_structure($miniapp);

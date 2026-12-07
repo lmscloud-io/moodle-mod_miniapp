@@ -100,6 +100,22 @@ class mod_miniapp_mod_form extends moodleform_mod {
         $mform->addRule('height', null, 'required', null, 'client');
         $mform->addHelpButton('height', 'height', 'miniapp');
 
+        foreach (['studentviewlabel', 'teacherviewlabel'] as $field) {
+            $mform->addElement('text', $field, get_string($field, 'miniapp'), ['size' => 30]);
+            $mform->setType($field, PARAM_TEXT);
+            $mform->addRule($field, get_string('maximumchars', '', 255), 'maxlength', 255, 'client');
+            $mform->addHelpButton($field, $field, 'miniapp');
+        }
+
+        $mform->addElement(
+            'filemanager',
+            'icon',
+            get_string('icon', 'miniapp'),
+            null,
+            ['maxbytes' => $this->get_course()->maxbytes] + \mod_miniapp\files::ICON_OPTIONS
+        );
+        $mform->addHelpButton('icon', 'icon', 'miniapp');
+
         // Other standard elements that are displayed in their own fieldsets.
         $this->standard_grading_coursemodule_elements();
         $mform->setDefault('grade', 0);
@@ -127,10 +143,21 @@ class mod_miniapp_mod_form extends moodleform_mod {
                 \mod_miniapp\files::OPTIONS
             );
             $defaultvalues['files'] = $draftitemid;
+
+            $draftitemid = file_get_submitted_draft_itemid('icon');
+            file_prepare_draft_area(
+                $draftitemid,
+                $this->context->id,
+                'mod_miniapp',
+                \mod_miniapp\constants::ICON_FILEAREA,
+                0,
+                \mod_miniapp\files::ICON_OPTIONS
+            );
+            $defaultvalues['icon'] = $draftitemid;
         }
 
         $displayconfig = json_decode($defaultvalues['displayconfig'] ?? '', true) ?: [];
-        foreach (['width', 'height'] as $key) {
+        foreach (['width', 'height', 'studentviewlabel', 'teacherviewlabel'] as $key) {
             if (isset($displayconfig[$key])) {
                 $defaultvalues[$key] = $displayconfig[$key];
             }

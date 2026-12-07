@@ -91,11 +91,20 @@ class pre_update extends external_api {
             'backendconfig' => (string)$miniapp->backendconfig,
             'width' => (string)($displayconfig['width'] ?? constants::DEFAULT_WIDTH),
             'height' => (string)($displayconfig['height'] ?? constants::DEFAULT_HEIGHT),
+            'studentviewlabel' => (string)($displayconfig['studentviewlabel'] ?? ''),
+            'teacherviewlabel' => (string)($displayconfig['teacherviewlabel'] ?? ''),
             'grade' => (int)$miniapp->grade,
             'gradepass' => $gradeitem ? (float)$gradeitem->gradepass : 0.0,
             'groupmode' => (int)$cm->groupmode,
             'files' => files::get_list($context),
         ];
+        if ($icon = files::get_icon($context)) {
+            $result['icon'] = [
+                'filename' => $icon->get_filename(),
+                'size' => (int)$icon->get_filesize(),
+                'mimetype' => (string)$icon->get_mimetype(),
+            ];
+        }
         if ($includehtml) {
             $result['content'] = (string)$miniapp->content;
             $result['teachercontent'] = (string)$miniapp->teachercontent;
@@ -129,6 +138,8 @@ class pre_update extends external_api {
             'backendconfig' => new external_value(PARAM_RAW, 'Configuration of the backend, JSON'),
             'width' => new external_value(PARAM_RAW, 'Width of the frame'),
             'height' => new external_value(PARAM_RAW, 'Height of the frame'),
+            'studentviewlabel' => new external_value(PARAM_TEXT, 'Text of the student view button, empty for the default'),
+            'teacherviewlabel' => new external_value(PARAM_TEXT, 'Text of the teacher view button, empty for the default'),
             'grade' => new external_value(PARAM_INT, 'Maximum grade, 0 when not graded, negative for a scale'),
             'gradepass' => new external_value(PARAM_FLOAT, 'Grade needed to pass, 0 when none'),
             'groupmode' => new external_value(PARAM_INT, '0 = no groups, 1 = separate groups, 2 = visible groups'),
@@ -141,6 +152,12 @@ class pre_update extends external_api {
                 'Files that the HTML can use. Change them with filesdraftitemid and deletefiles of ' .
                 'mod_miniapp_update_module, not by sending this list back.'
             ),
+            'icon' => new external_single_structure([
+                'filename' => new external_value(PARAM_FILE, 'File name'),
+                'size' => new external_value(PARAM_INT, 'Size in bytes'),
+                'mimetype' => new external_value(PARAM_RAW, 'MIME type'),
+            ], 'Icon of the activity, missing for the standard icon. Change it with icondraftitemid of ' .
+                'mod_miniapp_update_module.', VALUE_OPTIONAL),
         ]);
     }
 }

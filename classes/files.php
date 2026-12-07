@@ -30,6 +30,9 @@ class files {
     /** @var array Options of the file area, for the file manager and file_save_draft_area_files() */
     public const OPTIONS = ['subdirs' => 1, 'maxfiles' => -1, 'maxbytes' => 0];
 
+    /** @var array Options of the icon file area, for the file manager and file_save_draft_area_files() */
+    public const ICON_OPTIONS = ['subdirs' => 0, 'maxfiles' => 1, 'maxbytes' => 0, 'accepted_types' => ['.svg']];
+
     /**
      * Replaces the placeholder in the content with the URL of the files for the current user
      *
@@ -130,6 +133,59 @@ class files {
         $filepath = $parts ? '/' . implode('/', $parts) . '/' : '/';
         $file = get_file_storage()->get_file($context->id, 'mod_miniapp', constants::FILEAREA, 0, $filepath, $filename);
         return ($file && !$file->is_directory()) ? $file : null;
+    }
+
+    /**
+     * The icon of an activity
+     *
+     * @param \context_module $context
+     * @return \stored_file|null
+     */
+    public static function get_icon(\context_module $context): ?\stored_file {
+        $files = get_file_storage()->get_area_files($context->id, 'mod_miniapp', constants::ICON_FILEAREA, 0, 'id', false);
+        return $files ? reset($files) : null;
+    }
+
+    /**
+     * URL of the icon of an activity, which changes when the icon changes
+     *
+     * @param \context_module $context
+     * @return \moodle_url|null
+     */
+    public static function get_icon_url(\context_module $context): ?\moodle_url {
+        if (!$file = self::get_icon($context)) {
+            return null;
+        }
+        return \moodle_url::make_pluginfile_url(
+            $context->id,
+            'mod_miniapp',
+            constants::ICON_FILEAREA,
+            $file->get_timemodified(),
+            '/',
+            $file->get_filename()
+        );
+    }
+
+    /**
+     * Checks that a draft area of the current user has at most one file, an SVG image, to become the icon
+     *
+     * @param int $draftitemid
+     * @throws \moodle_exception invalidicon
+     */
+    public static function check_icon_draft(int $draftitemid): void {
+        global $USER;
+        $files = get_file_storage()->get_area_files(
+            \context_user::instance($USER->id)->id,
+            'user',
+            'draft',
+            $draftitemid,
+            'id',
+            false
+        );
+        $file = reset($files);
+        if (count($files) > 1 || ($file && !file_is_svg_image_from_mimetype($file->get_mimetype()))) {
+            throw new \moodle_exception('invalidicon', 'mod_miniapp');
+        }
     }
 
     /**

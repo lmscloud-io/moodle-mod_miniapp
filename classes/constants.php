@@ -75,6 +75,9 @@ class constants {
     /** @var string File area of the files that the content can use */
     public const FILEAREA = 'files';
 
+    /** @var string File area of the icon of the activity, one SVG file */
+    public const ICON_FILEAREA = 'icon';
+
     /** @var string Script of the user keys that give the content access to the files */
     public const USER_KEY_SCRIPT = 'mod_miniapp';
 

@@ -47,7 +47,7 @@ function miniapp_supports($feature) {
         case FEATURE_GROUPINGS:
             return true;
         case FEATURE_MOD_PURPOSE:
-            return MOD_PURPOSE_CONTENT;
+            return MOD_PURPOSE_INTERACTIVECONTENT;
         default:
             return null;
     }
@@ -135,25 +135,46 @@ function miniapp_encode_displayconfig(stdClass $moduleinstance): string {
     $displayconfig = json_decode($moduleinstance->displayconfig ?? '', true) ?: [];
     $displayconfig['width'] = $moduleinstance->width ?? $displayconfig['width'] ?? \mod_miniapp\constants::DEFAULT_WIDTH;
     $displayconfig['height'] = $moduleinstance->height ?? $displayconfig['height'] ?? \mod_miniapp\constants::DEFAULT_HEIGHT;
+    // The texts of the buttons that switch between the views, left out when they are the default ones.
+    foreach (['studentviewlabel', 'teacherviewlabel'] as $key) {
+        $label = trim((string)($moduleinstance->$key ?? $displayconfig[$key] ?? ''));
+        if ($label === '') {
+            unset($displayconfig[$key]);
+        } else {
+            $displayconfig[$key] = $label;
+        }
+    }
     return json_encode($displayconfig);
 }
 
 /**
- * Saves the files from the file manager in the form
+ * Saves the files from the file managers in the form
  *
- * @param stdClass $moduleinstance form data, the files property is the draft item id of the file manager
+ * @param stdClass $moduleinstance form data, the files and icon properties are the draft item ids of the file managers;
+ *     a draft area replaces all files of its file area
  */
 function miniapp_save_files(stdClass $moduleinstance): void {
     global $CFG;
+    require_once($CFG->libdir . '/filelib.php');
+    $context = context_module::instance($moduleinstance->coursemodule);
     if (isset($moduleinstance->files)) {
-        require_once($CFG->libdir . '/filelib.php');
         file_save_draft_area_files(
             $moduleinstance->files,
-            context_module::instance($moduleinstance->coursemodule)->id,
+            $context->id,
             'mod_miniapp',
             \mod_miniapp\constants::FILEAREA,
             0,
             \mod_miniapp\files::OPTIONS
+        );
+    }
+    if (isset($moduleinstance->icon)) {
+        file_save_draft_area_files(
+            $moduleinstance->icon,
+            $context->id,
+            'mod_miniapp',
+            \mod_miniapp\constants::ICON_FILEAREA,
+            0,
+            \mod_miniapp\files::ICON_OPTIONS
         );
     }
 }
@@ -207,6 +228,12 @@ function miniapp_get_coursemodule_info($coursemodule) {
 
     $result = new cached_cm_info();
     $result->name = $miniapp->name;
+
+    // The icon of the activity, painted in the colour of the activity type like the standard icons.
+    if ($iconurl = \mod_miniapp\files::get_icon_url(context_module::instance($coursemodule->id))) {
+        $result->iconurl = $iconurl;
+        $result->customdata['filtericon'] = true;
+    }
 
     if ($coursemodule->showdescription) {
         // Convert intro to html. Do not filter cached version, filters run at display time.
@@ -310,6 +337,34 @@ function miniapp_scale_used($miniappid, $scaleid) {
 function miniapp_scale_used_anywhere($scaleid) {
     global $DB;
     return $scaleid && $DB->record_exists('miniapp', ['grade' => -$scaleid]);
+}
+
+/**
+ * Serves the icon of the activity
+ *
+ * The icon is displayed on the course page, so the user needs access to the course, not to the activity.
+ * The URL has the time the icon was saved in place of the item id, so browsers can cache it for long.
+ *
+ * @param stdClass $course
+ * @param stdClass $cm
+ * @param context $context
+ * @param string $filearea
+ * @param array $args
+ * @param bool $forcedownload
+ * @param array $options
+ * @return bool false if the file is not found, otherwise the file is sent and the script ends
+ */
+function miniapp_pluginfile($course, $cm, $context, $filearea, $args, $forcedownload, array $options = []) {
+    if ($context->contextlevel != CONTEXT_MODULE || $filearea !== \mod_miniapp\constants::ICON_FILEAREA) {
+        return false;
+    }
+    require_course_login($course, true);
+    $filename = array_pop($args);
+    $file = get_file_storage()->get_file($context->id, 'mod_miniapp', $filearea, 0, '/', $filename);
+    if (!$file || $file->is_directory()) {
+        return false;
+    }
+    send_stored_file($file, YEARSECS, 0, $forcedownload, ['immutable' => true] + $options);
 }
 
 /**

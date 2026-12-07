@@ -198,6 +198,20 @@ class helper {
                 $optional,
                 $default(constants::DEFAULT_HEIGHT)
             ),
+            'studentviewlabel' => new external_value(
+                PARAM_TEXT,
+                'Text of the button that switches to the student view, which only teachers see. Empty for ' .
+                '"Student view".',
+                $optional,
+                $default('')
+            ),
+            'teacherviewlabel' => new external_value(
+                PARAM_TEXT,
+                'Text of the button that switches to the teacher view, which only teachers see. Empty for ' .
+                '"Teacher view".',
+                $optional,
+                $default('')
+            ),
             'grade' => new external_value(
                 PARAM_INT,
                 'Maximum grade in points. 0 = not graded. A negative number grades with a scale: -5 uses the scale ' .
@@ -239,6 +253,19 @@ class helper {
                 VALUE_DEFAULT,
                 $forupdate ? null : 0
             ),
+            'icondraftitemid' => new external_value(
+                PARAM_INT,
+                'Draft file area id with one SVG file, the icon of the activity. The icon is displayed to the ' .
+                'students next to activity name on the course page. One simple shape in an SVG document with ' .
+                'viewBox="0 0 24 24", between 2 and 22 on both axes and recognizable at 24 pixels, with everything ' .
+                'inside the document. Outlines in #212529 with stroke-width="1" and round caps and joins, like ' .
+                'Moodle\'s own activity icons. Fill only small details, or use fill-opacity from 0.2 to 0.4 for a ' .
+                'lighter area: Moodle repaints every colour in the colour of the activity type and keeps only the ' .
+                'opacity.' .
+                ($forupdate ? ' It replaces the icon the activity has now; an empty draft area removes it.' : ''),
+                VALUE_DEFAULT,
+                $forupdate ? null : 0
+            ),
         ];
         if ($forupdate) {
             $params['deletefiles'] = new external_multiple_structure(
@@ -264,8 +291,9 @@ class helper {
         return [
             'intro' => new external_value(
                 PARAM_RAW,
-                'Description of the activity (HTML), shown above the app. Files from introdraftitemid can be ' .
-                'embedded as @@PLUGINFILE@@/filename.ext.',
+                'Description of the activity (HTML), shown above the app, which it pushes down the page: leave it ' .
+                'empty unless the teacher asks for a description. Files from introdraftitemid can be embedded as ' .
+                '@@PLUGINFILE@@/filename.ext.',
                 $optional,
                 $default('')
             ),

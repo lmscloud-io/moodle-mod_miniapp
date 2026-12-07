@@ -22,6 +22,7 @@ use core_external\external_multiple_structure;
 use core_external\external_single_structure;
 use core_external\external_value;
 use core_external\external_warnings;
+use mod_miniapp\files;
 
 /**
  * Implementation of web service mod_miniapp_create_modules
@@ -95,6 +96,10 @@ class create_modules extends external_api {
                 helper::apply_settings($moduleinfo, $module, $course->id);
                 if ($module['filesdraftitemid']) {
                     $moduleinfo->files = $module['filesdraftitemid'];
+                }
+                if ($module['icondraftitemid']) {
+                    files::check_icon_draft($module['icondraftitemid']);
+                    $moduleinfo->icon = $module['icondraftitemid'];
                 }
                 $moduleinfo = \add_moduleinfo($moduleinfo, $course);
                 $created[] = [

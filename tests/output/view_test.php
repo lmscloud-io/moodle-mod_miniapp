@@ -59,6 +59,24 @@ final class view_test extends \advanced_testcase {
     }
 
     /**
+     * The buttons that switch between the views have the texts of the activity, or the default ones
+     */
+    public function test_view_buttons(): void {
+        global $DB, $PAGE;
+        $this->resetAfterTest();
+        $course = $this->getDataGenerator()->create_course();
+        $this->setUser($this->getDataGenerator()->create_and_enrol($course, 'editingteacher'));
+        $instance = $this->getDataGenerator()->create_module('miniapp', ['course' => $course->id, 'content' => '<p>App</p>',
+            'teachercontent' => '<p>Teacher</p>', 'studentviewlabel' => 'Play the game', 'teacherviewlabel' => '']);
+        $cm = get_fast_modinfo($course)->get_cm($instance->cmid);
+        $PAGE->set_url($cm->url);
+        $record = $DB->get_record('miniapp', ['id' => $instance->id]);
+
+        $data = (new view($record, $cm, constants::VIEW_TEACHER, true))->export_for_template($PAGE->get_renderer('core'));
+        $this->assertSame(['Play the game', 'Teacher view'], array_column($data['views'], 'name'));
+    }
+
+    /**
      * The backend decides who gets the group selector, in either view
      */
     public function test_group_selector(): void {

@@ -18,6 +18,8 @@ namespace mod_miniapp;
 
 #[\PHPUnit\Framework\Attributes\CoversFunction('miniapp_add_instance')]
 #[\PHPUnit\Framework\Attributes\CoversFunction('miniapp_delete_instance')]
+#[\PHPUnit\Framework\Attributes\CoversFunction('miniapp_supports')]
+#[\PHPUnit\Framework\Attributes\CoversFunction('miniapp_get_coursemodule_info')]
 #[\PHPUnit\Framework\Attributes\CoversClass(\backup_miniapp_activity_structure_step::class)]
 #[\PHPUnit\Framework\Attributes\CoversClass(\restore_miniapp_activity_structure_step::class)]
 /**
@@ -25,6 +27,8 @@ namespace mod_miniapp;
  *
  * @covers     ::miniapp_add_instance
  * @covers     ::miniapp_delete_instance
+ * @covers     ::miniapp_supports
+ * @covers     ::miniapp_get_coursemodule_info
  * @covers     \backup_miniapp_activity_structure_step
  * @covers     \restore_miniapp_activity_structure_step
  * @package    mod_miniapp
@@ -83,6 +87,7 @@ final class lib_test extends \advanced_testcase {
             ['course' => $course->id, 'name' => 'My test module']
         );
         $cm = get_coursemodule_from_instance('miniapp', $mod->id);
+        self::add_icon($mod->cmid, 'star.svg');
 
         // Duplicate the module - it will backup and restore this module.
         if ($CFG->branch < 502) {
@@ -98,6 +103,51 @@ final class lib_test extends \advanced_testcase {
 
         $name = $DB->get_field('miniapp', 'name', ['id' => $cmnew->instance]);
         $this->assertEquals('My test module (copy)', $name);
-        // TODO: check other fields and related tables.
+        $files = get_file_storage()->get_area_files(\context_module::instance($cmnew->id)->id, 'mod_miniapp', 'icon', 0, '', false);
+        $this->assertSame(['star.svg'], array_values(array_map(fn($file) => $file->get_filename(), $files)));
+    }
+
+    /**
+     * Mini apps are interactive content
+     */
+    public function test_purpose(): void {
+        $this->assertSame(MOD_PURPOSE_INTERACTIVECONTENT, plugin_supports('mod', 'miniapp', FEATURE_MOD_PURPOSE));
+    }
+
+    /**
+     * An activity with its own icon shows it on the course page, painted in the colour of the activity type
+     */
+    public function test_icon(): void {
+        $this->resetAfterTest();
+        $course = $this->getDataGenerator()->create_course();
+        $mod = $this->getDataGenerator()->create_module('miniapp', ['course' => $course->id]);
+        $url = get_fast_modinfo($course)->get_cm($mod->cmid)->get_icon_url();
+        $this->assertStringNotContainsString('/mod_miniapp/icon/', $url->out(false));
+
+        $file = self::add_icon($mod->cmid, 'star.svg');
+        rebuild_course_cache($course->id, true);
+        $url = get_fast_modinfo($course)->get_cm($mod->cmid)->get_icon_url();
+        $context = $file->get_contextid();
+        $expected = \moodle_url::make_pluginfile_url($context, 'mod_miniapp', 'icon', $file->get_timemodified(), '/', 'star.svg');
+        $this->assertSame($expected->out_omit_querystring(), $url->out_omit_querystring());
+        $this->assertEquals(1, $url->get_param('filtericon'));
+    }
+
+    /**
+     * Stores an icon for an activity
+     *
+     * @param int $cmid
+     * @param string $filename
+     * @return \stored_file
+     */
+    private static function add_icon(int $cmid, string $filename): \stored_file {
+        return get_file_storage()->create_file_from_string([
+            'contextid' => \context_module::instance($cmid)->id,
+            'component' => 'mod_miniapp',
+            'filearea' => 'icon',
+            'itemid' => 0,
+            'filepath' => '/',
+            'filename' => $filename,
+        ], '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/></svg>');
     }
 }

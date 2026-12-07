@@ -70,9 +70,12 @@ class view implements \core\output\named_templatable, \renderable {
         if ($this->canswitch) {
             $strings = [constants::VIEW_STUDENT => 'studentview', constants::VIEW_TEACHER => 'teacherview'];
             foreach ($strings as $view => $string) {
+                $label = (string)($displayconfig[$string . 'label'] ?? '');
                 $views[] = [
                     'url' => (new \moodle_url($this->cm->url, ['view' => $view]))->out(false),
-                    'name' => get_string($string, 'mod_miniapp'),
+                    'name' => $label !== ''
+                        ? format_string($label, true, ['context' => $this->cm->context])
+                        : get_string($string, 'mod_miniapp'),
                     'active' => $view === $this->view,
                 ];
             }

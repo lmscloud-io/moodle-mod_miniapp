@@ -37,6 +37,7 @@ Feature: Teachers and students open the Mini app pages without errors
       | Backend configuration | {"questions": []}                                                                                                                                                           |
       | Width                 | 800px                                                                                                                                                                       |
       | Height                | 400px                                                                                                                                                                       |
+      | Student view button   | Try the game                                                                                                                                                                |
       | grade[modgrade_type]  | Point                                                                                                                                                                       |
       | grade[modgrade_point] | 10                                                                                                                                                                          |
       | Grade to pass         | 5                                                                                                                                                                           |
@@ -44,6 +45,7 @@ Feature: Teachers and students open the Mini app pages without errors
       | Add requirements      | 1                                                                                                                                                                           |
       | Make a submission     | 1                                                                                                                                                                           |
     And I upload "mod/miniapp/tests/fixtures/fruit.txt" file to "Files" filemanager
+    And I upload "mod/miniapp/tests/fixtures/icon.svg" file to "Icon" filemanager
     And I press "Save and display"
     # Teachers see the teacher view first, with the group selector, and the student view loads a file of the activity.
     And I switch to "mod_miniapp-frame" class iframe
@@ -54,7 +56,8 @@ Feature: Teachers and students open the Mini app pages without errors
     And I switch to "mod_miniapp-frame" class iframe
     And I should see "Hello teachers"
     And I switch to the main frame
-    And I click on "Student view" "link"
+    And I should see "Teacher view"
+    And I click on "Try the game" "link"
     And I switch to "mod_miniapp-frame" class iframe
     And I should see "Loaded Apples and pears"
     And I switch to the main frame
@@ -66,15 +69,19 @@ Feature: Teachers and students open the Mini app pages without errors
       | Backend configuration | {"questions": []}     |
       | Width                 | 800px                 |
       | Height                | 400px                 |
+      | Student view button   | Try the game          |
       | Grade to pass         | 5.00                  |
       | Group mode            | Separate groups       |
       | Make a submission     | 1                     |
     And I should see "fruit.txt" in the "Files" "form_row"
+    And I should see "icon.svg" in the "Icon" "form_row"
     And I press "Save and display"
     And I am on the "Course 1" "grades > Grader report > View" page
     And I should see "Fruit game"
-    # Students see only the student view.
-    And I am on the "Fruit game" "miniapp activity" page logged in as "student1"
+    # Students see the icon of the activity on the course page, and only the student view.
+    And I am on the "Course 1" course page logged in as "student1"
+    And "//li[contains(@class, 'modtype_miniapp')]//img[contains(@src, '/mod_miniapp/icon/')]" "xpath_element" should exist
+    And I am on the "Fruit game" "miniapp activity" page
     And I should not see "Teacher view"
     And the "Make a submission" completion condition of "Fruit game" is displayed as "todo"
     And I switch to "mod_miniapp-frame" class iframe

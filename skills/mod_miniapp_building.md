@@ -28,6 +28,11 @@ When you change an app, give the complete new text of each field that changes, a
 
 If the app uses files of the activity, list them after the fields with the exact names to give them: the teacher uploads them in the "Files" field of the "Content" section.
 
+You can also draw an icon for the activity, which is displayed to the students next to the activity name on the course page. Give it after the fields as an SVG document in a code block, and tell the teacher to save it as a file such as icon.svg and upload it in the "Icon" field of the "Appearance" section.
+
+- One simple shape in an SVG document with `viewBox="0 0 24 24"`, between 2 and 22 on both axes and recognizable at 24 pixels, with everything inside the document.
+- Outlines in `#212529` with `stroke-width="1"` and round caps and joins, like Moodle's own activity icons. Fill only small details, or use `fill-opacity` from 0.2 to 0.4 for a lighter area: Moodle repaints every colour in the colour of the activity type and keeps only the opacity.
+
 After the fields, you can recommend values for other settings in a short list:
 
 - **Appearance**: the **Width** of the frame (a number with px, % or vw, {{defaultwidth}} by default) and its **Height** (a number with px or vh, {{defaultheight}} by default). Recommend a height that fits the app.

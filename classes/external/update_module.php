@@ -63,10 +63,13 @@ class update_module extends external_api {
      * @param string|null $backendconfig
      * @param string|null $width
      * @param string|null $height
+     * @param string|null $studentviewlabel
+     * @param string|null $teacherviewlabel
      * @param int|null $grade
      * @param float|null $gradepass
      * @param int|null $groupmode
      * @param int|null $filesdraftitemid
+     * @param int|null $icondraftitemid
      * @param array|null $deletefiles
      * @return array
      */
@@ -86,10 +89,13 @@ class update_module extends external_api {
         ?string $backendconfig = null,
         ?string $width = null,
         ?string $height = null,
+        ?string $studentviewlabel = null,
+        ?string $teacherviewlabel = null,
         ?int $grade = null,
         ?float $gradepass = null,
         ?int $groupmode = null,
         ?int $filesdraftitemid = null,
+        ?int $icondraftitemid = null,
         ?array $deletefiles = null
     ): array {
         global $CFG;
@@ -112,10 +118,13 @@ class update_module extends external_api {
             'backendconfig' => $backendconfig,
             'width' => $width,
             'height' => $height,
+            'studentviewlabel' => $studentviewlabel,
+            'teacherviewlabel' => $teacherviewlabel,
             'grade' => $grade,
             'gradepass' => $gradepass,
             'groupmode' => $groupmode,
             'filesdraftitemid' => $filesdraftitemid,
+            'icondraftitemid' => $icondraftitemid,
             'deletefiles' => $deletefiles,
         ]), fn($value) => $value !== null);
         [$cm, $context] = helper::validate_cm($params['cmid']);
@@ -150,6 +159,10 @@ class update_module extends external_api {
             $data->introeditor['itemid'] = $params['introdraftitemid'];
         }
         helper::apply_settings($data, $params, $course->id);
+        if (isset($params['icondraftitemid'])) {
+            files::check_icon_draft($params['icondraftitemid']);
+            $data->icon = $params['icondraftitemid'];
+        }
         if (isset($params['filesdraftitemid']) || isset($params['deletefiles'])) {
             files::update($context, (int)($params['filesdraftitemid'] ?? 0), $params['deletefiles'] ?? []);
         }
