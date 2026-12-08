@@ -96,16 +96,19 @@
     };
 
     // Report the height of the document whenever it changes, for the page to make the frame as high. A document
-    // that is as high as the frame, for example with 100vh, grows when the frame grows: the height that changes
-    // right after the frame was resized is not reported, or the frame would grow forever.
+    // that is as high as the frame, for example with 100vh, grows when the frame grows: a height that changed by
+    // exactly as much as the frame since the last change is not reported, or the frame would grow forever.
     const followHeight = () => {
         let reported = null;
+        let lastheight = null;
         let frameheight = window.innerHeight;
         new ResizeObserver(() => {
             const height = Math.ceil(document.documentElement.getBoundingClientRect().height);
-            const resized = window.innerHeight !== frameheight;
+            const framechange = window.innerHeight - frameheight;
+            const followsframe = lastheight !== null && framechange !== 0 && height - lastheight === framechange;
+            lastheight = height;
             frameheight = window.innerHeight;
-            if (height === reported || (resized && height > frameheight)) {
+            if (height === reported || followsframe) {
                 return;
             }
             reported = height;
