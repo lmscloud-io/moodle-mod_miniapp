@@ -116,6 +116,116 @@ final class lib_test extends \advanced_testcase {
     }
 
     /**
+     * A course backup with users keeps the attempts, the grades and the completion, and one without users keeps only the files
+     */
+    public function test_backup_restore_userdata(): void {
+        global $CFG, $DB;
+        require_once($CFG->dirroot . '/backup/util/includes/backup_includes.php');
+        require_once($CFG->dirroot . '/backup/util/includes/restore_includes.php');
+        require_once($CFG->libdir . '/completionlib.php');
+        require_once($CFG->libdir . '/gradelib.php');
+        $this->resetAfterTest();
+        $this->setAdminUser();
+
+        $generator = $this->getDataGenerator();
+        $course = $generator->create_course(['enablecompletion' => 1]);
+        $student1 = $generator->create_and_enrol($course, 'student');
+        $student2 = $generator->create_and_enrol($course, 'student');
+        $mod = $generator->create_module('miniapp', [
+            'course' => $course->id,
+            'grade' => 10,
+            'completion' => COMPLETION_TRACKING_AUTOMATIC,
+            'completionsubmit' => 1,
+        ]);
+        self::add_icon($mod->cmid, 'star.svg');
+        get_file_storage()->create_file_from_string([
+            'contextid' => \context_module::instance($mod->cmid)->id,
+            'component' => 'mod_miniapp',
+            'filearea' => constants::FILEAREA,
+            'itemid' => 0,
+            'filepath' => '/',
+            'filename' => 'words.txt',
+        ], 'hello');
+        $cm = get_fast_modinfo($course)->get_cm($mod->cmid);
+        attempts::finish($cm, attempts::start($cm, $student1->id), ['q1' => 'cat'], 0.5);
+        attempts::start($cm, $student1->id, ['q1' => 'dog']);
+        attempts::finish($cm, attempts::start($cm, $student2->id), ['q1' => 'fox'], 1.0);
+
+        // Back up the course with the users, and restore it twice: with and without the users.
+        $adminid = get_admin()->id;
+        $bc = new \backup_controller(
+            \backup::TYPE_1COURSE,
+            $course->id,
+            \backup::FORMAT_MOODLE,
+            \backup::INTERACTIVE_NO,
+            \backup::MODE_GENERAL,
+            $adminid
+        );
+        $bc->get_plan()->get_setting('users')->set_value(true);
+        $bc->execute_plan();
+        $backupfile = $bc->get_results()['backup_destination'];
+        $bc->destroy();
+        $restore = function (bool $withusers) use ($backupfile, $course, $adminid): \cm_info {
+            $backupid = 'miniapp_' . ($withusers ? 'users' : 'nousers');
+            $packer = get_file_packer('application/vnd.moodle.backup');
+            $backupfile->extract_to_pathname($packer, make_backup_temp_directory($backupid));
+            $courseid = \restore_dbops::create_new_course('Restored', 'R' . $backupid, $course->category);
+            $rc = new \restore_controller(
+                $backupid,
+                $courseid,
+                \backup::INTERACTIVE_NO,
+                \backup::MODE_GENERAL,
+                $adminid,
+                \backup::TARGET_NEW_COURSE
+            );
+            $rc->get_plan()->get_setting('users')->set_value($withusers);
+            $this->assertTrue($rc->execute_precheck());
+            $rc->execute_plan();
+            $rc->destroy();
+            $cms = get_fast_modinfo($courseid)->get_instances_of('miniapp');
+            $this->assertCount(1, $cms);
+            return reset($cms);
+        };
+        $files = function (\cm_info $cm): array {
+            $areas = [constants::FILEAREA, constants::ICON_FILEAREA];
+            $files = get_file_storage()->get_area_files($cm->context->id, 'mod_miniapp', $areas, false, 'itemid', false);
+            $names = array_map(fn($file) => $file->get_filearea() . '/' . $file->get_filename(), $files);
+            sort($names);
+            return $names;
+        };
+        $attempts = function (\cm_info $cm) use ($DB): array {
+            $records = $DB->get_records('miniapp_attempt', ['miniappid' => $cm->instance], 'userid, attempt');
+            return array_values(array_map(fn($a) => [
+                $a->userid, $a->attempt, $a->status, attempts::decode($a->data), $a->rawgrade === null ? null : (float)$a->rawgrade,
+                (bool)$a->timefinished,
+            ], $records));
+        };
+        $grades = function (\cm_info $cm) use ($student1, $student2): array {
+            $grades = grade_get_grades($cm->course, 'mod', 'miniapp', $cm->instance, [$student1->id, $student2->id]);
+            return array_map(fn($grade) => $grade->grade === null ? null : (float)$grade->grade, $grades->items[0]->grades);
+        };
+        $completion = function (\cm_info $cm) use ($student1, $student2): array {
+            $info = new \completion_info($cm->get_course());
+            return array_map(fn($user) => (int)$info->get_data($cm, false, $user->id)->completionstate, [$student1, $student2]);
+        };
+
+        $cmusers = $restore(true);
+        $this->assertSame(['files/words.txt', 'icon/star.svg'], $files($cmusers));
+        $this->assertEquals([
+            [$student1->id, 1, constants::ATTEMPT_STATUS_FINISHED, ['q1' => 'cat'], 0.5, true],
+            [$student1->id, 2, constants::ATTEMPT_STATUS_INPROGRESS, ['q1' => 'dog'], null, false],
+            [$student2->id, 1, constants::ATTEMPT_STATUS_FINISHED, ['q1' => 'fox'], 1.0, true],
+        ], $attempts($cmusers));
+        $this->assertSame([$student1->id => 5.0, $student2->id => 10.0], $grades($cmusers));
+        $this->assertSame([COMPLETION_COMPLETE, COMPLETION_COMPLETE], $completion($cmusers));
+
+        $cmnousers = $restore(false);
+        $this->assertSame(['files/words.txt', 'icon/star.svg'], $files($cmnousers));
+        $this->assertSame([], $attempts($cmnousers));
+        $this->assertSame([$student1->id => null, $student2->id => null], $grades($cmnousers));
+    }
+
+    /**
      * The HTML is stored with line feeds, whereas a browser sends carriage returns and line feeds
      */
     public function test_line_endings(): void {
