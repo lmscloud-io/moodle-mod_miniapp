@@ -86,12 +86,13 @@ class app_files {
      * @throws \moodle_exception filenotfound if the current user has no such draft file
      */
     public static function add_from_draft(\cm_info $cm, int $attemptid, int $draftid, string $filename): \stored_file {
+        global $USER;
         $draft = self::get_draft_file($draftid, $filename);
         if (!$draft) {
             throw new \moodle_exception('filenotfound', 'mod_miniapp', '', $filename);
         }
         $fs = get_file_storage();
-        $record = self::get_file_record($cm, $attemptid);
+        $record = self::get_file_record($cm, $attemptid) + ['userid' => $USER->id];
         $record['filename'] = $fs->get_unused_filename(
             $record['contextid'],
             $record['component'],
@@ -241,14 +242,16 @@ class app_files {
      * Stores an uploaded file in a new draft area of the current user
      *
      * The caller checks the capabilities and the session key; this checks that the backend accepts files in the view
-     * and the size. The backend checks the type when the app sends the file in a call.
+     * and the size, and lets the antivirus scan the file. The backend checks the type when the app sends the file in a
+     * call.
      *
      * @param \cm_info $cm
      * @param string $view constants::VIEW_STUDENT or constants::VIEW_TEACHER
      * @param string $path path of the uploaded file on the server
      * @param string $filename name of the file as the user's browser sent it
      * @return array the file, as export() returns it
-     * @throws \moodle_exception uploadguest, uploadnotaccepted, uploadtoolarge or uploadlimitreached
+     * @throws \moodle_exception uploadguest, uploadnotaccepted, uploadtoolarge or uploadlimitreached, or the error of the
+     *     antivirus, which deletes a file with a virus
      */
     public static function upload(\cm_info $cm, string $view, string $path, string $filename): array {
         global $USER;
@@ -256,6 +259,7 @@ class app_files {
         if (filesize($path) > $limit) {
             throw new \moodle_exception('uploadtoolarge', 'mod_miniapp', '', display_size($limit));
         }
+        \core\antivirus\manager::scan_file($path, $filename, true);
         if (file_is_draft_areas_limit_reached($USER->id)) {
             throw new \moodle_exception('uploadlimitreached', 'mod_miniapp');
         }
@@ -270,6 +274,7 @@ class app_files {
             'itemid' => file_get_unused_draft_itemid(),
             'filepath' => '/',
             'filename' => $filename,
+            'userid' => $USER->id,
         ], $path);
         return self::export($cm, $file);
     }

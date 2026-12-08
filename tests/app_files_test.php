@@ -78,6 +78,7 @@ final class app_files_test extends \advanced_testcase {
         $this->assertSame(constants::SUBMISSION_FILEAREA, $file->get_filearea());
         $this->assertEquals($attempt->id, $file->get_itemid());
         $this->assertEquals($cm->context->id, $file->get_contextid());
+        $this->assertEquals($student->id, $file->get_userid());
         $this->assertNull(app_files::get_draft_file($draftid, 'photo.jpg'));
 
         $file = app_files::add_from_draft($cm, $attempt->id, $this->create_draft('photo.jpg', 'two'), 'photo.jpg');
@@ -247,6 +248,7 @@ final class app_files_test extends \advanced_testcase {
         $this->assertSame(['draftid', 'filename', 'filesize', 'mimetype', 'url'], array_keys($file));
         $this->assertSame(['fruit.txt', 5, 'text/plain'], [$file['filename'], $file['filesize'], $file['mimetype']]);
         $this->assertSame('apple', app_files::get_draft_file($file['draftid'], 'fruit.txt')->get_content());
+        $this->assertEquals($student->id, app_files::get_draft_file($file['draftid'], 'fruit.txt')->get_userid());
 
         $this->assertSame('babb.png', app_files::upload($cm, constants::VIEW_STUDENT, $path, '<b>a</b>"b.png')['filename']);
         $this->assertSame('file', app_files::upload($cm, constants::VIEW_STUDENT, $path, '')['filename']);
@@ -262,6 +264,36 @@ final class app_files_test extends \advanced_testcase {
         }
         $this->expectExceptionMessage(get_string('uploadnotaccepted', 'mod_miniapp'));
         app_files::upload($cm, constants::VIEW_TEACHER, $CFG->dirroot . '/mod/miniapp/tests/fixtures/fruit.txt', 'a.txt');
+    }
+
+    /**
+     * The antivirus scans an upload: a file with a virus is refused and deleted, and no draft is created
+     */
+    public function test_upload_virus(): void {
+        global $CFG, $USER;
+        require_once($CFG->libdir . '/tests/fixtures/testable_antivirus.php');
+        $this->resetAfterTest();
+        // The testable scanner finds a virus in a file named FOUND.
+        $CFG->antiviruses = 'testable';
+        $this->redirectEmails();
+        $config = json_encode(['questions' => [['id' => 'q', 'type' => 'file', 'accept' => ['*']]]]);
+        [$cm, $student] = $this->create_activity(['backend' => 'questionnaire', 'backendconfig' => $config]);
+        $this->setUser($student);
+        $path = make_request_directory() . '/upload';
+        file_put_contents($path, 'apple');
+        $usercontextid = \context_user::instance($USER->id)->id;
+        $drafts = fn() => count(get_file_storage()->get_area_files($usercontextid, 'user', 'draft', false, 'id', false));
+
+        try {
+            app_files::upload($cm, constants::VIEW_STUDENT, $path, 'FOUND');
+            $this->fail('A file with a virus must be refused');
+        } catch (\core\antivirus\scanner_exception $e) {
+            $this->assertFileDoesNotExist($path);
+        }
+        $this->assertSame(0, $drafts());
+        file_put_contents($path, 'apple');
+        $this->assertSame('OK', app_files::upload($cm, constants::VIEW_STUDENT, $path, 'OK')['filename']);
+        $this->assertSame(1, $drafts());
     }
 
     /**

@@ -21,7 +21,7 @@
  * - /mod/miniapp/file.php/CMID/KEY/files/path/to/file.ext for a file of the activity, with the key from
  *   files::rewrite_urls();
  * - /mod/miniapp/file.php/CMID/KEY/AREA/ITEMID/FILENAME for a file of the app, in one of constants::APP_FILEAREAS,
- *   for example attempt/ATTEMPTID/FILENAME, and /mod/miniapp/file.php/CMID/KEY/draft/DRAFTID/FILENAME for a file that
+ *   for example submission/SUBMISSIONID/FILENAME, and /mod/miniapp/file.php/CMID/KEY/draft/DRAFTID/FILENAME for a file that
  *   the user uploaded and that is not saved yet, with the key from app_files::get_key(), which expires. Of these,
  *   images, audio and video are sent inline, other files as attachments.
  *
