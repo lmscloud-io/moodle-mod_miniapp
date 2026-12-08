@@ -28,6 +28,9 @@ namespace mod_miniapp;
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class attempts {
+    /** @var int seconds to wait for the lock of an attempt */
+    protected const LOCK_TIMEOUT = 5;
+
     /**
      * Whether the current user can make attempts that are stored; without it the app shows a preview
      *
@@ -105,6 +108,10 @@ class attempts {
             'timecreated' => $now,
             'timemodified' => $now,
             'timefinished' => 0,
+            'needsgrading' => 0,
+            'feedback' => null,
+            'graderid' => 0,
+            'timegraded' => 0,
         ];
         $attempt->id = $DB->insert_record('miniapp_attempt', $attempt);
         event\attempt_started::create_from_attempt($attempt, $cm)->trigger();
@@ -119,14 +126,16 @@ class attempts {
      * @return \stdClass the updated record
      */
     public static function save(\stdClass $attempt, mixed $data): \stdClass {
-        global $DB;
-        if ($attempt->status !== constants::ATTEMPT_STATUS_INPROGRESS) {
-            throw new \moodle_exception('attemptfinished', 'mod_miniapp');
-        }
-        $attempt->data = self::encode($data);
-        $attempt->timemodified = time();
-        $DB->update_record('miniapp_attempt', $attempt);
-        return $attempt;
+        return self::with_lock((int)$attempt->id, function (\stdClass $attempt) use ($data): \stdClass {
+            global $DB;
+            if ($attempt->status !== constants::ATTEMPT_STATUS_INPROGRESS) {
+                throw new \moodle_exception('attemptfinished', 'mod_miniapp');
+            }
+            $attempt->data = self::encode($data);
+            $attempt->timemodified = time();
+            $DB->update_record('miniapp_attempt', $attempt);
+            return $attempt;
+        });
     }
 
     /**
@@ -136,39 +145,205 @@ class attempts {
      * @param \stdClass $attempt record from the miniapp_attempt table
      * @param mixed $data data of the backend that JSON can encode
      * @param float|null $rawgrade score from 0 to 1, null if the attempt has no score
+     * @param bool $needsgrading whether the attempt waits for a teacher to grade it; it then has no score
      * @return \stdClass the updated record
      */
-    public static function finish(\cm_info $cm, \stdClass $attempt, mixed $data, ?float $rawgrade): \stdClass {
+    public static function finish(
+        \cm_info $cm,
+        \stdClass $attempt,
+        mixed $data,
+        ?float $rawgrade,
+        bool $needsgrading = false
+    ): \stdClass {
+        $attempt = self::with_lock(
+            (int)$attempt->id,
+            function (\stdClass $attempt) use ($data, $rawgrade, $needsgrading): \stdClass {
+                global $DB;
+                if ($attempt->status !== constants::ATTEMPT_STATUS_INPROGRESS) {
+                    throw new \moodle_exception('attemptfinished', 'mod_miniapp');
+                }
+                $now = time();
+                $attempt->data = self::encode($data);
+                $attempt->status = constants::ATTEMPT_STATUS_FINISHED;
+                $attempt->rawgrade = $needsgrading || $rawgrade === null ? null : max(0.0, min(1.0, $rawgrade));
+                $attempt->needsgrading = (int)$needsgrading;
+                $attempt->timemodified = $now;
+                $attempt->timefinished = $now;
+                $DB->update_record('miniapp_attempt', $attempt);
+                return $attempt;
+            }
+        );
+        event\attempt_submitted::create_from_attempt($attempt, $cm)->trigger();
+        self::update_user_state($cm, (int)$attempt->userid, COMPLETION_COMPLETE);
+        return $attempt;
+    }
+
+    /**
+     * Reopens an attempt that needs grading, so that the student can change it, until a teacher starts grading it
+     *
+     * The attempt keeps its number and its data, and the student finishes it again. An attempt in progress is returned
+     * as it is.
+     *
+     * @param \cm_info $cm
+     * @param \stdClass $attempt record from the miniapp_attempt table
+     * @return \stdClass the updated record
+     * @throws \moodle_exception gradingstarted if a teacher has graded the attempt, attemptfinished if it does not
+     *     need grading or waits locked (constants::NEEDSGRADING_LOCKED)
+     */
+    public static function reopen(\cm_info $cm, \stdClass $attempt): \stdClass {
+        $reopened = false;
+        $attempt = self::with_lock((int)$attempt->id, function (\stdClass $attempt) use (&$reopened): \stdClass {
+            global $DB;
+            if ($attempt->status === constants::ATTEMPT_STATUS_INPROGRESS) {
+                return $attempt;
+            }
+            if ((int)$attempt->graderid) {
+                throw new \moodle_exception('gradingstarted', 'mod_miniapp');
+            }
+            if (!(int)$attempt->needsgrading || (int)$attempt->needsgrading === constants::NEEDSGRADING_LOCKED) {
+                throw new \moodle_exception('attemptfinished', 'mod_miniapp');
+            }
+            $attempt->status = constants::ATTEMPT_STATUS_INPROGRESS;
+            $attempt->needsgrading = 0;
+            $attempt->timefinished = 0;
+            $attempt->timemodified = time();
+            $DB->update_record('miniapp_attempt', $attempt);
+            $reopened = true;
+            return $attempt;
+        });
+        if ($reopened) {
+            event\attempt_reopened::create_from_attempt($attempt, $cm)->trigger();
+            self::update_user_state($cm, (int)$attempt->userid, COMPLETION_INCOMPLETE);
+        }
+        return $attempt;
+    }
+
+    /**
+     * Grades a finished attempt as the current user, and updates the gradebook
+     *
+     * The backend's change is made with the lock of the attempt held, on the attempt as it is stored, so that two
+     * teachers grading at the same time do not undo each other's work. When the attempt stops needing grading, the
+     * student gets a message.
+     *
+     * @param \cm_info $cm
+     * @param \stdClass $attempt record from the miniapp_attempt table
+     * @param int $timemodified the timemodified of the attempt as the teacher saw it
+     * @param callable $update receives the stored record and returns an array with data (of the backend, that JSON
+     *     can encode), rawgrade (score from 0 to 1, or null), needsgrading (bool) and feedback (the comment of the
+     *     teacher, or null)
+     * @return \stdClass the updated record
+     * @throws \moodle_exception attemptchanged if the student changed the attempt since, attemptnotfinished if it is
+     *     in progress
+     */
+    public static function grade(\cm_info $cm, \stdClass $attempt, int $timemodified, callable $update): \stdClass {
+        $wasneedsgrading = false;
+        $attempt = self::with_lock(
+            (int)$attempt->id,
+            function (\stdClass $attempt) use ($timemodified, $update, &$wasneedsgrading): \stdClass {
+                global $DB, $USER;
+                if ((int)$attempt->timemodified !== $timemodified) {
+                    throw new \moodle_exception('attemptchanged', 'mod_miniapp');
+                }
+                if ($attempt->status !== constants::ATTEMPT_STATUS_FINISHED) {
+                    throw new \moodle_exception('attemptnotfinished', 'mod_miniapp');
+                }
+                $wasneedsgrading = (bool)(int)$attempt->needsgrading;
+                $change = $update(clone $attempt);
+                $attempt->data = self::encode($change['data']);
+                $rawgrade = $change['rawgrade'];
+                $attempt->rawgrade = $change['needsgrading'] || $rawgrade === null ? null : max(0.0, min(1.0, $rawgrade));
+                $attempt->needsgrading = (int)$change['needsgrading'];
+                $attempt->feedback = $change['feedback'];
+                $attempt->graderid = $USER->id;
+                $attempt->timegraded = time();
+                $DB->update_record('miniapp_attempt', $attempt);
+                return $attempt;
+            }
+        );
+        event\attempt_graded::create_from_attempt($attempt, $cm)->trigger();
+        self::update_user_state($cm, (int)$attempt->userid, null);
+        if ($wasneedsgrading && !(int)$attempt->needsgrading) {
+            self::send_graded_message($cm, (int)$attempt->userid);
+        }
+        return $attempt;
+    }
+
+    /**
+     * Tells a student that an attempt was graded
+     *
+     * @param \cm_info $cm
+     * @param int $userid
+     */
+    protected static function send_graded_message(\cm_info $cm, int $userid): void {
+        $url = new \moodle_url('/mod/miniapp/view.php', ['id' => $cm->id]);
+        $a = (object)['name' => $cm->get_formatted_name(), 'url' => $url->out(false)];
+        $message = new \core\message\message();
+        $message->component = 'mod_miniapp';
+        $message->name = 'attemptgraded';
+        $message->userfrom = \core_user::get_noreply_user();
+        $message->userto = $userid;
+        $message->subject = get_string('messageattemptgradedsubject', 'mod_miniapp', $a->name);
+        $message->fullmessage = get_string('messageattemptgradedbody', 'mod_miniapp', $a);
+        $message->fullmessageformat = FORMAT_PLAIN;
+        $message->fullmessagehtml = \html_writer::tag('p', get_string('messageattemptgradedhtml', 'mod_miniapp', $a));
+        $message->smallmessage = $message->subject;
+        $message->notification = 1;
+        $message->contexturl = $a->url;
+        $message->contexturlname = $a->name;
+        $message->courseid = $cm->course;
+        message_send($message);
+    }
+
+    /**
+     * Runs a change of an attempt with its lock held, on the attempt as it is stored
+     *
+     * @param int $attemptid
+     * @param callable $callback receives the record from the miniapp_attempt table and returns it updated
+     * @return \stdClass what the callback returns
+     * @throws \moodle_exception attemptlocked if the lock is not released in time
+     */
+    protected static function with_lock(int $attemptid, callable $callback): \stdClass {
+        global $DB;
+        $lock = \core\lock\lock_config::get_lock_factory('mod_miniapp')->get_lock('attempt' . $attemptid, self::LOCK_TIMEOUT);
+        if (!$lock) {
+            throw new \moodle_exception('attemptlocked', 'mod_miniapp');
+        }
+        try {
+            return $callback($DB->get_record('miniapp_attempt', ['id' => $attemptid], '*', MUST_EXIST));
+        } finally {
+            $lock->release();
+        }
+    }
+
+    /**
+     * Updates the gradebook and the completion of a user after a change of an attempt
+     *
+     * @param \cm_info $cm
+     * @param int $userid
+     * @param int|null $completionresult the possible completion state, null to leave the completion
+     */
+    protected static function update_user_state(\cm_info $cm, int $userid, ?int $completionresult): void {
         global $CFG, $DB;
         require_once($CFG->dirroot . '/mod/miniapp/lib.php');
         require_once($CFG->libdir . '/completionlib.php');
-        if ($attempt->status !== constants::ATTEMPT_STATUS_INPROGRESS) {
-            throw new \moodle_exception('attemptfinished', 'mod_miniapp');
-        }
-        $now = time();
-        $attempt->data = self::encode($data);
-        $attempt->status = constants::ATTEMPT_STATUS_FINISHED;
-        $attempt->rawgrade = $rawgrade === null ? null : max(0.0, min(1.0, $rawgrade));
-        $attempt->timemodified = $now;
-        $attempt->timefinished = $now;
-        $DB->update_record('miniapp_attempt', $attempt);
-        event\attempt_submitted::create_from_attempt($attempt, $cm)->trigger();
-
         $miniapp = $DB->get_record('miniapp', ['id' => $cm->instance], '*', MUST_EXIST);
         $miniapp->cmidnumber = $cm->idnumber;
-        miniapp_update_grades($miniapp, (int)$attempt->userid);
-        $completion = new \completion_info($cm->get_course());
-        if ($completion->is_enabled($cm) == COMPLETION_TRACKING_AUTOMATIC && !empty($miniapp->completionsubmit)) {
-            $completion->update_state($cm, COMPLETION_COMPLETE, $attempt->userid);
+        miniapp_update_grades($miniapp, $userid);
+        if ($completionresult === null || empty($miniapp->completionsubmit)) {
+            return;
         }
-        return $attempt;
+        $completion = new \completion_info($cm->get_course());
+        if ($completion->is_enabled($cm) == COMPLETION_TRACKING_AUTOMATIC) {
+            $completion->update_state($cm, $completionresult, $userid);
+        }
     }
 
     /**
      * The attempt as the app receives it
      *
      * @param \stdClass $attempt record from the miniapp_attempt table
-     * @return array with id, attempt, status, data (decoded), rawgrade, timecreated, timemodified and timefinished
+     * @return array with id, attempt, status, data (decoded), rawgrade, timecreated, timemodified, timefinished,
+     *     needsgrading (bool) and timegraded
      */
     public static function export(\stdClass $attempt): array {
         return [
@@ -180,6 +355,8 @@ class attempts {
             'timecreated' => (int)$attempt->timecreated,
             'timemodified' => (int)$attempt->timemodified,
             'timefinished' => (int)$attempt->timefinished,
+            'needsgrading' => !empty($attempt->needsgrading),
+            'timegraded' => (int)$attempt->timegraded,
         ];
     }
 
@@ -241,13 +418,73 @@ class attempts {
     }
 
     /**
+     * Number of the attempts that need grading, of the active participants that the current user can see
+     *
+     * @param \cm_info $cm
+     * @return int
+     */
+    public static function count_needs_grading(\cm_info $cm): int {
+        global $DB;
+        if (!$users = self::get_participants_sql($cm)) {
+            return 0;
+        }
+        [$sql, $params] = $users;
+        return $DB->count_records_sql(
+            "SELECT COUNT(1) FROM {miniapp_attempt} a JOIN ($sql) eu ON eu.id = a.userid
+              WHERE a.miniappid = :miniappid AND a.needsgrading > 0",
+            $params + ['miniappid' => $cm->instance]
+        );
+    }
+
+    /**
+     * Whether a user is an active participant that the current user can see in some group, for grading
+     *
+     * Unlike the teacher view, this does not follow the group selected above the frame: with separate groups, the
+     * user must be in one of the groups of the current user, unless the current user can access all groups.
+     *
+     * @param \cm_info $cm
+     * @param int $userid
+     * @return bool
+     */
+    public static function can_see_participant(\cm_info $cm, int $userid): bool {
+        global $DB;
+        [$sql, $params] = get_enrolled_sql($cm->context, 'mod/miniapp:submit', 0, true);
+        $params['participantid'] = $userid;
+        if (!$DB->record_exists_sql("SELECT 1 FROM ($sql) eu WHERE eu.id = :participantid", $params)) {
+            return false;
+        }
+        if (groups_get_activity_groupmode($cm) != SEPARATEGROUPS || has_capability('moodle/site:accessallgroups', $cm->context)) {
+            return true;
+        }
+        $allowed = array_keys(groups_get_activity_allowed_groups($cm));
+        $member = array_keys(groups_get_all_groups($cm->course, $userid, $cm->groupingid));
+        return (bool)array_intersect($allowed, $member);
+    }
+
+    /**
+     * An attempt of a user by its number
+     *
+     * @param \cm_info $cm
+     * @param int $userid
+     * @param int $attempt the attempt number
+     * @return \stdClass|null record from the miniapp_attempt table
+     */
+    public static function get_attempt(\cm_info $cm, int $userid, int $attempt): ?\stdClass {
+        global $DB;
+        $params = ['miniappid' => $cm->instance, 'userid' => $userid, 'attempt' => $attempt];
+        return $DB->get_record('miniapp_attempt', $params) ?: null;
+    }
+
+    /**
      * Attempts of the active participants that the current user can see, following the group mode
+     *
+     * Every attempt that needs grading is included, whatever $which selects.
      *
      * @param \cm_info $cm
      * @param string $which constants::ATTEMPTS_LAST (the last finished attempt of each user and the attempt in
      *     progress), constants::ATTEMPTS_BEST (the finished attempt with the highest score, the later one of equal
-     *     scores) or constants::ATTEMPTS_ALL
-     * @return array[] each as export() returns it, with userid and fullname, by user and attempt number
+     *     scores, of those that do not need grading) or constants::ATTEMPTS_ALL
+     * @return array[] each as export_for_teacher() returns it, by user and attempt number
      */
     public static function get_for_teacher(\cm_info $cm, string $which): array {
         global $DB;
@@ -268,31 +505,54 @@ class attempts {
         $selected = [];
         foreach ($byuser as $attempts) {
             $finished = array_values(array_filter($attempts, fn($a) => $a->status === constants::ATTEMPT_STATUS_FINISHED));
+            $ids = [];
             if ($which === constants::ATTEMPTS_ALL) {
-                array_push($selected, ...$attempts);
+                $ids = array_column($attempts, 'id');
             } else if ($which === constants::ATTEMPTS_BEST) {
                 $best = null;
                 foreach ($finished as $attempt) {
-                    if (!$best || (float)$attempt->rawgrade >= (float)$best->rawgrade) {
+                    if (!(int)$attempt->needsgrading && (!$best || (float)$attempt->rawgrade >= (float)$best->rawgrade)) {
                         $best = $attempt;
                     }
                 }
-                array_push($selected, ...($best ? [$best] : []));
+                $ids = $best ? [$best->id] : [];
             } else {
                 $last = end($attempts);
-                array_push($selected, ...($finished ? [end($finished)] : []));
-                array_push($selected, ...($last->status === constants::ATTEMPT_STATUS_INPROGRESS ? [$last] : []));
+                $ids = $finished ? [end($finished)->id] : [];
+                $ids = array_merge($ids, $last->status === constants::ATTEMPT_STATUS_INPROGRESS ? [$last->id] : []);
+            }
+            foreach ($attempts as $attempt) {
+                if (in_array($attempt->id, $ids) || (int)$attempt->needsgrading) {
+                    $selected[] = $attempt;
+                }
             }
         }
+        return self::export_for_teacher($cm, $selected);
+    }
 
-        $userids = array_unique(array_column($selected, 'userid'));
+    /**
+     * Attempts as the teacher view receives them
+     *
+     * @param \cm_info $cm
+     * @param \stdClass[] $records records from the miniapp_attempt table
+     * @return array[] each as export() returns it, with userid, fullname, feedback (the comment of the teacher, or
+     *     null) and grader (the full name of the last user who graded it, or null)
+     */
+    public static function export_for_teacher(\cm_info $cm, array $records): array {
+        global $DB;
+        $userids = array_unique(array_merge(
+            array_column($records, 'userid'),
+            array_filter(array_column($records, 'graderid'))
+        ));
         $fields = 'id, ' . implode(', ', \core_user\fields::get_name_fields());
-        $names = $DB->get_records_list('user', 'id', $userids, '', $fields);
+        $names = $userids ? $DB->get_records_list('user', 'id', $userids, '', $fields) : [];
         $viewfullnames = has_capability('moodle/site:viewfullnames', $cm->context);
-        return array_map(fn($attempt) => [
+        return array_values(array_map(fn($attempt) => [
             'userid' => (int)$attempt->userid,
             'fullname' => fullname($names[$attempt->userid], $viewfullnames),
-        ] + self::export($attempt), $selected);
+            'feedback' => $attempt->feedback,
+            'grader' => isset($names[$attempt->graderid]) ? fullname($names[$attempt->graderid], $viewfullnames) : null,
+        ] + self::export($attempt), $records));
     }
 
     /**
@@ -333,7 +593,8 @@ class attempts {
      * @param \stdClass $miniapp record from the miniapp table
      * @param int $userid only this user, 0 for all users
      * @return \stdClass[] userid => grade with userid, rawgrade (null if no finished attempt has a score) and
-     *     datesubmitted, for the users with finished attempts; empty unless graded in points
+     *     datesubmitted, and usermodified and dategraded from the scored attempt that a teacher graded last, for the
+     *     users with finished attempts; empty unless graded in points
      */
     public static function get_user_grades(\stdClass $miniapp, int $userid = 0): array {
         global $DB;
@@ -346,7 +607,7 @@ class attempts {
             $where .= ' AND userid = :userid';
             $params['userid'] = $userid;
         }
-        $fields = 'id, userid, attempt, rawgrade, timefinished';
+        $fields = 'id, userid, attempt, rawgrade, timefinished, graderid, timegraded';
         $records = $DB->get_records_select('miniapp_attempt', $where, $params, 'userid, attempt', $fields);
         $byuser = [];
         foreach ($records as $record) {
@@ -363,6 +624,12 @@ class attempts {
                 'rawgrade' => $score === null ? null : $score * $miniapp->grade,
                 'datesubmitted' => (int)end($attempts)->timefinished,
             ];
+            $graded = array_filter($scored, fn($a) => (int)$a->timegraded > 0);
+            if ($graded) {
+                usort($graded, fn($a, $b) => (int)$a->timegraded <=> (int)$b->timegraded);
+                $grades[$id]->usermodified = (int)end($graded)->graderid;
+                $grades[$id]->dategraded = (int)end($graded)->timegraded;
+            }
         }
         return $grades;
     }

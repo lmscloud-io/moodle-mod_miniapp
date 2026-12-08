@@ -30,6 +30,10 @@ class constants {
     /** @var string Status of a finished attempt */
     public const ATTEMPT_STATUS_FINISHED = 'finished';
 
+    /** @var int needsgrading of an attempt that waits for grading because the configuration changed: unlike 1, the
+     * student cannot reopen it */
+    public const NEEDSGRADING_LOCKED = 2;
+
     /** @var string Grade method: the highest score of the finished attempts counts */
     public const GRADE_HIGHEST = 'highest';
 

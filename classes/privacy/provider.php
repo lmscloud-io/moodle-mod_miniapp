@@ -54,13 +54,17 @@ class provider implements
             'timecreated' => 'privacy:metadata:miniapp_attempt:timecreated',
             'timemodified' => 'privacy:metadata:miniapp_attempt:timemodified',
             'timefinished' => 'privacy:metadata:miniapp_attempt:timefinished',
+            'needsgrading' => 'privacy:metadata:miniapp_attempt:needsgrading',
+            'feedback' => 'privacy:metadata:miniapp_attempt:feedback',
+            'graderid' => 'privacy:metadata:miniapp_attempt:graderid',
+            'timegraded' => 'privacy:metadata:miniapp_attempt:timegraded',
         ], 'privacy:metadata:miniapp_attempt');
         $collection->add_subsystem_link('core_userkey', [], 'privacy:metadata:core_userkey');
         return $collection;
     }
 
     /**
-     * The contexts of the activities where the user has attempts or a key
+     * The contexts of the activities where the user has attempts or a key, or graded attempts
      *
      * @param int $userid
      * @return contextlist
@@ -76,6 +80,12 @@ class provider implements
                                       JOIN {context} ctx ON ctx.instanceid = cm.id AND ctx.contextlevel = :contextlevel
                                      WHERE a.userid = :userid", $params);
         $contextlist->add_from_sql("SELECT ctx.id
+                                      FROM {miniapp_attempt} a
+                                      JOIN {course_modules} cm ON cm.instance = a.miniappid
+                                      JOIN {modules} m ON m.id = cm.module AND m.name = :modname
+                                      JOIN {context} ctx ON ctx.instanceid = cm.id AND ctx.contextlevel = :contextlevel
+                                     WHERE a.graderid = :userid", $params);
+        $contextlist->add_from_sql("SELECT ctx.id
                                       FROM {user_private_key} k
                                       JOIN {course_modules} cm ON cm.id = k.instance
                                       JOIN {modules} m ON m.id = cm.module AND m.name = :modname
@@ -85,7 +95,7 @@ class provider implements
     }
 
     /**
-     * The users with attempts or a key in the activity
+     * The users with attempts or a key in the activity, and the graders of the attempts
      *
      * @param userlist $userlist
      */
@@ -99,6 +109,11 @@ class provider implements
             ['miniappid' => $cm->instance]
         );
         $userlist->add_from_sql(
+            'graderid',
+            "SELECT graderid FROM {miniapp_attempt} WHERE miniappid = :miniappid AND graderid > 0",
+            ['miniappid' => $cm->instance]
+        );
+        $userlist->add_from_sql(
             'userid',
             "SELECT userid FROM {user_private_key} WHERE script = :script AND instance = :cmid",
             ['script' => constants::USER_KEY_SCRIPT, 'cmid' => $cm->id]
@@ -106,7 +121,9 @@ class provider implements
     }
 
     /**
-     * Exports the attempts of the user, one per subcontext, and their key
+     * Exports the attempts of the user, one per subcontext, their key, and the attempts they graded
+     *
+     * The attempts the user graded are exported with the comment of the user, without the answers of the student.
      *
      * @param approved_contextlist $contextlist
      */
@@ -123,7 +140,14 @@ class provider implements
                 ['script' => constants::USER_KEY_SCRIPT, 'userid' => $user->id, 'instance' => $cm->id],
                 'id'
             );
-            if (!$records && !$keys) {
+            $graded = $DB->get_records_select(
+                'miniapp_attempt',
+                'miniappid = :miniappid AND graderid = :graderid',
+                ['miniappid' => $cm->instance, 'graderid' => $user->id],
+                'id',
+                'id, attempt, feedback, timegraded'
+            );
+            if (!$records && !$keys && !$graded) {
                 continue;
             }
             $writer = writer::with_context($context);
@@ -138,6 +162,16 @@ class provider implements
                     'timecreated' => transform::datetime($record->timecreated),
                     'timemodified' => transform::datetime($record->timemodified),
                     'timefinished' => $record->timefinished ? transform::datetime($record->timefinished) : null,
+                    'needsgrading' => transform::yesno($record->needsgrading),
+                    'feedback' => $record->feedback,
+                    'timegraded' => $record->timegraded ? transform::datetime($record->timegraded) : null,
+                ]);
+            }
+            foreach ($graded as $record) {
+                $writer->export_data([get_string('privacy:gradedattempts', 'mod_miniapp'), $record->id], (object)[
+                    'attempt' => (int)$record->attempt,
+                    'feedback' => $record->feedback,
+                    'timegraded' => transform::datetime($record->timegraded),
                 ]);
             }
             if ($keys) {

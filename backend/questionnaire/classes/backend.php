@@ -55,7 +55,10 @@ it likes; the backend checks the answers, keeps them and calculates the score.
     option ids: with one answer any of them is correct, with `multiple` the selection must be exactly this set. For
     `text`, it is a list of accepted answers, compared after trimming and collapsing spaces, ignoring the case
     unless `casesensitive` is true. For `number`, it is a list of numbers or of objects such as
-    `{"value": 3.14, "tolerance": 0.01}`. An answer gets all the marks of its question or none.
+    `{"value": 3.14, "tolerance": 0.01}`. An answer gets all the marks of its question or none. With
+    `"manual": true` instead of `correct`, the teacher grades the question by hand, with a mark from 0 to `maxgrade`
+    (1 by default, above 0). Any type can be manual, such as an explanation in a text answer, or a drawing that the app
+    saves as text.
   - `feedback`, an object with any feedback for the app to show after the attempt, for example
     `{"correct": "...", "incorrect": "...", "options": {"c": "..."}}`. Students get it after finishing, only with
     the review "answers"; the teacher view always gets it.
@@ -69,9 +72,10 @@ it likes; the backend checks the answers, keeps them and calculates the score.
   attempt in progress), "best" or "all". Default "last".
 - `grademethod`: which attempt counts in the gradebook: "highest", "last", "first" or "average". Default "highest".
   The gradebook gets the score divided by the maximum score, times the maximum grade of the activity.
-- `review`: what students get after finishing an attempt: "none", "grade" (the score), "marks" (also the marks per
-  question) or "answers" (also the correct answers and the feedback). Default "marks". With "answers" and more
-  than one attempt, students see the correct answers before they try again: tell the teacher.
+- `review`: what students get after finishing an attempt: "none", "grade" (the score and the teacher's comment),
+  "marks" (also the marks per question and their comments) or "answers" (also the correct answers and the
+  feedback). Default "marks". With "answers" and more than one attempt, students see the correct answers before
+  they try again: tell the teacher.
 - `stats`: when students get the answer statistics: "never", "aftersubmission" (once they have finished an
   attempt) or "always". Default "never". The teacher view always gets them.
 
@@ -84,10 +88,28 @@ Example:
  "maxattempts": 0, "review": "answers"}
 ```
 
+**Teacher grading.** An attempt in which a manual question has no mark "needs grading": it has no score and no grade
+in the gradebook until the teacher marks every manual question, and the student gets a notification then. Teachers
+can also change the mark of any graded question, and leave a comment on the attempt and on each graded question.
+
+- A pseudo-question is an optional manual question that the app does not show, with `"stats": false`, for a mark on
+  the whole work, such as effort. A rubric is one pseudo-question per criterion: the teacher view shows the levels of
+  each criterion and sends the mark of the chosen level.
+- Adding a manual question to an activity with finished attempts makes them all need grading and takes their grades
+  out of the gradebook until the teacher marks them. Students cannot change these attempts, and start another one
+  if one is left. Tell the teacher before.
+- With manual questions, the teacher view must list the attempts that need grading and send `grade`: the page has
+  no other way to grade them, and they would wait forever.
+- Graders need the capability "Grade attempts in Mini app", which teachers have.
+
 **An attempt** in the data is an object with `attempt` (its number), `status` ("inprogress" or "finished"),
 `answers` (question id => answer), `timecreated`, `timemodified` and `timefinished` (Unix times). A finished attempt
-also has, as far as the review allows: `score`, `maxscore`, `marks` (question id => `{"mark", "maxmark",
-"correct"}`), `correctanswers` (question id => `grading.correct`) and `feedback` (question id => `feedback`).
+also has `needsgrading` and, as far as the review allows: `comment` (the teacher's comment, or null), `score` (null
+while the attempt needs grading), `maxscore`, `marks` (question id => `{"mark", "maxmark", "correct", "manual",
+"teacher", "comment"}`), `correctanswers` (question id => `grading.correct`, automatic questions only) and `feedback`
+(question id => `feedback`). In `marks`, `mark` and `correct` are null while a manual question has no mark, `correct`
+is true for full marks (pick `feedback.correct` or `feedback.incorrect` by it), `teacher` is true when the teacher
+set the mark, and `comment` is the teacher's comment on the question, or null.
 
 **Answer statistics** count how many participants gave each answer: `{"participants", "respondents", "questions"}`.
 `participants` is the number of students in the selected group, and `respondents` those of them with a finished
@@ -120,25 +142,44 @@ a finished attempt without them.
 - `miniapp.call("start")` starts an attempt, or returns the attempt in progress. Call it with a button or right
   away. It fails when no attempt is left, which `canstart` tells beforehand. `save` starts one too when none is in
   progress, so an app can skip it.
+- While the last attempt needs grading, it has no score, marks or comments: show "Waiting for grading". Until a
+  teacher starts grading it, it is `editable`, unless it waits because the teacher added a manual question: offer
+  "Edit your answers", which calls `start`. That reopens the same attempt, with its answers, without using an
+  attempt; finished again, it waits for grading again. `save` reopens it too. Once a teacher has started,
+  `editable` and `canstart` are false.
 - `miniapp.call("save", {"answers": {...}, "finish": false})` saves answers into the attempt in progress. The answer
   to a `choice` question is an option id, or a list of option ids with `multiple`; to `text`, a string; to
   `number`, a number. null removes an answer, and questions left out keep their answers. Save the answers as the
   student goes, and send `"finish": true` at the end; the required questions must then be answered. `"finish":
-  true` closes the attempt; the next `save` starts a new one if an attempt is left, from the last answers with
-  `buildonlast`.
+  true` closes the attempt; the next `save` reopens it while it is `editable`, or else starts a new one if an
+  attempt is left, from the last answers with `buildonlast`.
 - Both return the state as `miniapp.ready()` gives it, without the questions and the statistics; the `save` that
   finishes the attempt adds `stats`, so the app can show the results right away. A wrong answer or an unknown
   question id fails the call with a message.
 - `miniapp.call("stats")` returns the answer statistics, or null.
 
-**Teacher view.** `miniapp.ready()` gives `{"questions", "participants", "attempts", "stats"}`: the questions
-without `grading`, the number of students in the group selected above the frame, the attempts that
-`teacherattempts` selects, each with `userid`, `fullname`, the score and the marks, and the answer statistics,
-whatever the setting. `miniapp.call("results")` returns `{"participants", "attempts", "stats"}` again, for example
-for a refresh button, and `miniapp.call("stats")` the statistics only.
+**Teacher view.** `miniapp.ready()` gives `{"questions", "participants", "attempts", "stats", "cangrade"}`: the
+questions without `grading`, the number of students in the group selected above the frame, the attempts that
+`teacherattempts` selects and every attempt that needs grading, the answer statistics, whatever the setting, and
+whether the user can grade. Each attempt has `userid`, `fullname` and the full review (score, marks, correct answers
+and feedback), and a finished one `needsgrading`, `comment`, `grader` (the full name of the last teacher who graded
+it, or null) and `timegraded`. An attempt that needs grading and has a `grader` is being graded: the student can no
+longer change it. `miniapp.call("results")` returns `{"participants", "attempts", "stats", "cangrade"}` again, for
+example for a refresh button, and `miniapp.call("stats")` the statistics only.
+
+- `miniapp.call("grade", {"userid": 7, "attempt": 2, "timemodified": 1765432100, "marks": {"q3": {"mark": 4,
+  "comment": "Clear"}, "q5": {"mark": null}}, "comment": "Well done"})` grades a finished attempt, with `userid`,
+  `attempt` and `timemodified` as the attempt came. Questions left out keep their marks and comments, and so does
+  the attempt without `comment`; a key left out of a question keeps its value, and null removes it (an automatic
+  question then gets its automatic mark again, a manual one needs grading again). A mark is a number from 0 to
+  `maxmark`; a comment is plain text of at most 5000 characters. It returns the attempt as `attempts` has it:
+  replace it in the list. When the student changed the attempt since, the call fails with a message: reload the
+  results. Offer grading only with `cangrade`.
+- Show the comments, like the answers, with `textContent`.
 
 **Settings to recommend**: for a quiz, the grade type "Point" and the completion "Receive a grade" or "Make a
-submission"; for a poll or a feedback form, no grade and "Make a submission"; for a vote whose results the students
+submission"; for work graded by hand, manual questions and the review "marks", so that students see the
+comments; for a poll or a feedback form, no grade and "Make a submission"; for a vote whose results the students
 see, `"stats": "aftersubmission"`, and `"maxattempts": 0` with `"buildonlast": true` if they may change their vote,
 with the app saving the vote with `"finish": true` on each submit; a group mode if the teacher wants results per
 group.
@@ -216,6 +257,8 @@ MD;
             return $this->save($cm, $this->get_config(), $data);
         } else if (!$student && $action === 'results') {
             return $this->get_results($cm, $this->get_config());
+        } else if (!$student && $action === 'grade') {
+            return $this->grade($cm, $this->get_config(), $data);
         } else if ($action === 'stats') {
             return $this->get_released_stats($cm, $this->get_config(), $view);
         }
@@ -231,13 +274,32 @@ MD;
             return;
         }
         $params = ['miniappid' => $this->miniapp->id, 'status' => constants::ATTEMPT_STATUS_FINISHED];
-        $records = $DB->get_recordset('miniapp_attempt', $params, '', 'id, data, rawgrade');
+        $records = $DB->get_recordset('miniapp_attempt', $params, '', 'id, data, rawgrade, needsgrading');
         foreach ($records as $record) {
-            $answers = $this->get_answers($config, ['data' => attempts::decode($record->data)]);
-            $rawgrade = grader::get_rawgrade(grader::get_marks($config, $answers));
+            $data = attempts::decode($record->data);
+            $answers = $this->get_answers($config, ['data' => $data]);
+            $grading = grader::get_grading($data);
+            $cleaned = grader::clean_grading($config, $grading);
+            $marks = grader::get_marks($config, $answers, $cleaned);
+            $rawgrade = grader::get_rawgrade($marks);
+            $needsgrading = grader::needs_grading($marks)
+                ? ((int)$record->needsgrading ?: constants::NEEDSGRADING_LOCKED) : 0;
+
+            $update = [];
+            if ($cleaned !== $grading) {
+                $data['grading'] = (object)grader::export_grading($cleaned);
+                $data['answers'] = (object)($data['answers'] ?? []);
+                $update['data'] = json_encode($data);
+            }
             $old = $record->rawgrade === null ? null : round((float)$record->rawgrade, 5);
             if ($old !== ($rawgrade === null ? null : round($rawgrade, 5))) {
-                $DB->set_field('miniapp_attempt', 'rawgrade', $rawgrade, ['id' => $record->id]);
+                $update['rawgrade'] = $rawgrade;
+            }
+            if ((int)$record->needsgrading !== $needsgrading) {
+                $update['needsgrading'] = $needsgrading;
+            }
+            if ($update) {
+                $DB->update_record('miniapp_attempt', (object)(['id' => $record->id] + $update));
             }
         }
         $records->close();
@@ -248,19 +310,24 @@ MD;
      *
      * @param \cm_info $cm
      * @param config $config
-     * @return array with attempt (the last one), attemptsused, maxattempts, canstart and preview
+     * @return array with attempt (the last one), attemptsused, maxattempts, canstart (true while the last attempt is in
+     *     progress or can be reopened, or another attempt is left, false while a teacher grades the last attempt) and
+     *     preview
      */
     protected function get_student_state(\cm_info $cm, config $config): array {
         $preview = !attempts::can_submit($cm);
         $last = $this->get_last_attempt($cm, $preview);
         $used = $last ? $last['attempt'] : 0;
         $inprogress = $last && $last['status'] === constants::ATTEMPT_STATUS_INPROGRESS;
+        $waiting = $last && self::is_waiting($last) && !self::is_locked($last);
         $review = $this->get_student_review($cm, $config, $preview);
+        $canstart = $inprogress || ($waiting ? self::is_editable($last)
+            : ($preview || !$config->maxattempts || $used < $config->maxattempts));
         return [
             'attempt' => $last ? $this->export_attempt($config, $last, $review) : null,
             'attemptsused' => $used,
             'maxattempts' => $config->maxattempts,
-            'canstart' => $inprogress || $preview || !$config->maxattempts || $used < $config->maxattempts,
+            'canstart' => $canstart,
             'preview' => $preview,
         ];
     }
@@ -270,18 +337,17 @@ MD;
      *
      * @param \cm_info $cm
      * @param config $config
-     * @return array with participants (their number in the selected group), attempts and stats
+     * @return array with participants (their number in the selected group), attempts, stats and cangrade (whether
+     *     the current user can grade the attempts)
      */
     protected function get_results(\cm_info $cm, config $config): array {
         $attempts = attempts::get_for_teacher($cm, $config->teacherattempts);
         $stats = $this->get_stats($cm, $config);
         return [
             'participants' => $stats['participants'],
-            'attempts' => array_map(fn($attempt) => [
-                'userid' => $attempt['userid'],
-                'fullname' => $attempt['fullname'],
-            ] + $this->export_attempt($config, $attempt, config::REVIEW_MARKS), $attempts),
+            'attempts' => array_map(fn($attempt) => $this->export_teacher_attempt($config, $attempt), $attempts),
             'stats' => $stats,
+            'cangrade' => has_capability('mod/miniapp:grade', $cm->context),
         ];
     }
 
@@ -346,7 +412,8 @@ MD;
     }
 
     /**
-     * The attempt in progress of the current user, started now if there is none
+     * The attempt in progress of the current user: the last attempt reopened if it waits for grading and is not locked,
+     * or started now
      *
      * @param \cm_info $cm
      * @param config $config
@@ -358,6 +425,18 @@ MD;
         $last = $this->get_last_attempt($cm, $preview);
         if ($last && $last['status'] === constants::ATTEMPT_STATUS_INPROGRESS) {
             return $last;
+        }
+        if ($last && self::is_waiting($last) && !self::is_locked($last)) {
+            if (!self::is_editable($last)) {
+                throw new \moodle_exception('gradingstarted', 'mod_miniapp');
+            }
+            if ($preview) {
+                $this->set_preview($cm, ['status' => constants::ATTEMPT_STATUS_INPROGRESS, 'needsgrading' => false,
+                    'timefinished' => 0, 'timemodified' => time()] + $last);
+            } else {
+                attempts::reopen($cm, $last['record']);
+            }
+            return $this->get_last_attempt($cm, $preview);
         }
         $used = $last ? $last['attempt'] : 0;
         if (!$preview && $config->maxattempts && $used >= $config->maxattempts) {
@@ -406,7 +485,9 @@ MD;
             }
         }
 
+        $grading = grader::get_grading($attempt['data'] ?? null);
         $rawgrade = null;
+        $needsgrading = false;
         if ($finish) {
             $missing = [];
             foreach ($config->questions as $question) {
@@ -417,7 +498,9 @@ MD;
             if ($missing) {
                 throw new \moodle_exception('answersmissing', 'miniappbackend_questionnaire', '', implode(', ', $missing));
             }
-            $rawgrade = grader::get_rawgrade(grader::get_marks($config, $answers));
+            $marks = grader::get_marks($config, $answers, $grading);
+            $needsgrading = grader::needs_grading($marks);
+            $rawgrade = grader::get_rawgrade($marks);
         }
 
         if ($preview) {
@@ -427,14 +510,139 @@ MD;
             if ($finish) {
                 $attempt['status'] = constants::ATTEMPT_STATUS_FINISHED;
                 $attempt['rawgrade'] = $rawgrade;
+                $attempt['needsgrading'] = $needsgrading;
                 $attempt['timefinished'] = $now;
             }
             $this->set_preview($cm, $attempt);
-        } else if ($finish) {
-            attempts::finish($cm, $attempt['record'], ['answers' => (object)$answers], $rawgrade);
-        } else {
-            attempts::save($attempt['record'], ['answers' => (object)$answers]);
+            return $this->get_state_after_save($cm, $config, $finish);
         }
+        $data = ['answers' => (object)$answers] + ($grading ? ['grading' => (object)grader::export_grading($grading)] : []);
+        if ($finish) {
+            attempts::finish($cm, $attempt['record'], $data, $rawgrade, $needsgrading);
+        } else {
+            attempts::save($attempt['record'], $data);
+        }
+        return $this->get_state_after_save($cm, $config, $finish);
+    }
+
+    /**
+     * Action "grade" of the teacher view: changes the teacher's marks and comments of a finished attempt
+     *
+     * Questions left out keep their marks and comments, and so does the attempt without "comment"; null removes a mark
+     * or a comment. The change is made on the attempt as it is stored, so two teachers grading different questions at
+     * the same time keep each other's marks.
+     *
+     * @param \cm_info $cm
+     * @param config $config
+     * @param mixed $data with userid, attempt (its number), timemodified (as the teacher view got it), and marks
+     *     (question id => mark and comment) or comment, or both
+     * @return array the attempt as the teacher view gets it
+     */
+    protected function grade(\cm_info $cm, config $config, mixed $data): array {
+        require_capability('mod/miniapp:grade', $cm->context);
+        $changes = self::parse_grade_data($config, $data);
+        $record = attempts::can_see_participant($cm, $data['userid'])
+            ? attempts::get_attempt($cm, $data['userid'], $data['attempt']) : null;
+        if (!$record) {
+            throw new \moodle_exception('gradeunknownattempt', 'miniappbackend_questionnaire');
+        }
+        if ($record->status !== constants::ATTEMPT_STATUS_FINISHED) {
+            throw new \moodle_exception('attemptnotfinished', 'mod_miniapp');
+        }
+        $record = attempts::grade($cm, $record, $data['timemodified'], function (\stdClass $fresh) use ($config, $changes): array {
+            $stored = attempts::decode($fresh->data);
+            $stored = is_array($stored) ? $stored : [];
+            $grading = grader::get_grading($stored);
+            foreach ($changes['marks'] as $id => $change) {
+                $grading[$id] = $change + ($grading[$id] ?? ['mark' => null, 'comment' => null]);
+            }
+            $grading = array_filter($grading, fn($entry) => $entry['mark'] !== null || $entry['comment'] !== null);
+            $grading = grader::clean_grading($config, $grading);
+            $marks = grader::get_marks($config, $this->get_answers($config, ['data' => $stored]), $grading);
+            $stored['answers'] = (object)($stored['answers'] ?? []);
+            $stored['grading'] = (object)grader::export_grading($grading);
+            return [
+                'data' => $stored,
+                'rawgrade' => grader::get_rawgrade($marks),
+                'needsgrading' => grader::needs_grading($marks),
+                'feedback' => array_key_exists('comment', $changes) ? $changes['comment'] : $fresh->feedback,
+            ];
+        });
+        return $this->export_teacher_attempt($config, attempts::export_for_teacher($cm, [$record])[0]);
+    }
+
+    /**
+     * Validates the data of the action "grade"
+     *
+     * @param config $config
+     * @param mixed $data
+     * @return array with marks (question id => the keys mark and comment that the call changes) and comment if the call
+     *     changes the attempt comment; comments are trimmed, and null when empty
+     * @throws \moodle_exception if the data is not valid
+     */
+    protected static function parse_grade_data(config $config, mixed $data): array {
+        $valid = is_array($data) && $data && !array_is_list($data);
+        foreach (['userid', 'attempt', 'timemodified'] as $key) {
+            $valid = $valid && is_int($data[$key] ?? null);
+        }
+        $marks = $valid ? ($data['marks'] ?? []) : null;
+        $valid = $valid && is_array($marks) && ($marks || array_key_exists('comment', $data));
+        foreach ($valid ? $marks : [] as $change) {
+            $valid = $valid && is_array($change) && !array_diff(array_keys($change), ['mark', 'comment']);
+        }
+        if (!$valid) {
+            throw new \moodle_exception('invalidgradedata', 'miniappbackend_questionnaire');
+        }
+
+        $changes = ['marks' => []];
+        foreach ($marks as $id => $change) {
+            $question = $config->get_question((string)$id);
+            $maxmark = $question ? config::get_maxmark($question) : 0.0;
+            if ($maxmark <= 0) {
+                throw new \moodle_exception('gradeunknownquestion', 'miniappbackend_questionnaire', '', (string)$id);
+            }
+            if (array_key_exists('mark', $change)) {
+                $mark = $change['mark'];
+                if ($mark !== null && (!config::is_number($mark) || $mark < 0 || $mark > $maxmark + grader::TOLERANCE)) {
+                    $a = ['id' => (string)$id, 'max' => (string)$maxmark];
+                    throw new \moodle_exception('grademark', 'miniappbackend_questionnaire', '', $a);
+                }
+                $changes['marks'][$id]['mark'] = $mark === null ? null : (float)$mark;
+            }
+            if (array_key_exists('comment', $change)) {
+                $changes['marks'][$id]['comment'] = self::clean_comment($change['comment']);
+            }
+        }
+        if (array_key_exists('comment', $data)) {
+            $changes['comment'] = self::clean_comment($data['comment']);
+        }
+        return $changes;
+    }
+
+    /**
+     * Validates a comment of the teacher
+     *
+     * @param mixed $comment
+     * @return string|null the comment trimmed, null if it is empty
+     * @throws \moodle_exception if the comment is not a string of at most config::COMMENT_LIMIT characters, or null
+     */
+    protected static function clean_comment(mixed $comment): ?string {
+        if ($comment !== null && (!is_string($comment) || \core_text::strlen($comment) > config::COMMENT_LIMIT)) {
+            throw new \moodle_exception('gradecomment', 'miniappbackend_questionnaire', '', config::COMMENT_LIMIT);
+        }
+        $comment = $comment === null ? '' : trim($comment);
+        return $comment === '' ? null : $comment;
+    }
+
+    /**
+     * The student state after the action "save"
+     *
+     * @param \cm_info $cm
+     * @param config $config
+     * @param bool $finish whether the attempt was finished
+     * @return array the state, as get_student_state() returns it, and stats when the attempt is finished
+     */
+    protected function get_state_after_save(\cm_info $cm, config $config, bool $finish): array {
         $state = $this->get_student_state($cm, $config);
         if ($finish) {
             $state['stats'] = $this->get_released_stats($cm, $config, constants::VIEW_STUDENT, $state);
@@ -612,34 +820,120 @@ MD;
     }
 
     /**
-     * An attempt as the app receives it
+     * Whether an attempt is finished and waits for a teacher to grade it
      *
-     * Finished attempts have the score and the marks as the review level allows, and with review "answers" the correct
-     * answers and the feedback.
+     * @param array $attempt as attempts::export() returns it, or a preview
+     * @return bool
+     */
+    protected static function is_waiting(array $attempt): bool {
+        return $attempt['status'] === constants::ATTEMPT_STATUS_FINISHED && !empty($attempt['needsgrading']);
+    }
+
+    /**
+     * Whether an attempt waits for grading because the configuration changed: the student cannot reopen it
+     *
+     * @param array $attempt as get_last_attempt() returns it
+     * @return bool
+     */
+    protected static function is_locked(array $attempt): bool {
+        return (int)($attempt['record']->needsgrading ?? 0) === constants::NEEDSGRADING_LOCKED;
+    }
+
+    /**
+     * Whether the student can reopen an attempt that waits for grading: it is not locked, and no teacher has started
+     * grading it
+     *
+     * @param array $attempt as get_last_attempt() returns it
+     * @return bool
+     */
+    protected static function is_editable(array $attempt): bool {
+        return self::is_waiting($attempt) && !self::is_locked($attempt) && empty($attempt['record']->graderid);
+    }
+
+    /**
+     * An attempt as the app receives it in the student view
+     *
+     * A finished attempt has needsgrading and editable. While it needs grading it has nothing else; once graded, it has
+     * the comment of the teacher, the score and the marks as the review level allows, and with review "answers" the
+     * correct answers of the automatic questions and the feedback.
+     *
+     * @param config $config
+     * @param array $attempt as get_last_attempt() returns it
+     * @param string $review one of the config::REVIEW_* constants
+     * @return array with attempt, status, answers, timecreated, timemodified and timefinished, and for a finished
+     *     attempt needsgrading, editable, comment, score, maxscore, marks, correctanswers and feedback as allowed
+     */
+    protected function export_attempt(config $config, array $attempt, string $review): array {
+        $result = $this->export_answers($config, $attempt);
+        if ($attempt['status'] !== constants::ATTEMPT_STATUS_FINISHED) {
+            return $result;
+        }
+        $result['needsgrading'] = self::is_waiting($attempt);
+        $result['editable'] = self::is_editable($attempt);
+        if ($result['needsgrading'] || $review === config::REVIEW_NONE) {
+            return $result;
+        }
+        $result['comment'] = $attempt['record']->feedback ?? null;
+        return $result + $this->export_review($config, $attempt, $review);
+    }
+
+    /**
+     * An attempt as the app receives it in the teacher view
+     *
+     * Teachers get the full review, and a finished attempt has needsgrading, the comment, the grader and the time
+     * of grading.
+     *
+     * @param config $config
+     * @param array $attempt as attempts::export_for_teacher() returns it
+     * @return array with userid and fullname, and as export_attempt() with the review "answers", plus needsgrading,
+     *     comment, grader and timegraded for a finished attempt
+     */
+    protected function export_teacher_attempt(config $config, array $attempt): array {
+        $result = ['userid' => $attempt['userid'], 'fullname' => $attempt['fullname']] + $this->export_answers($config, $attempt);
+        if ($attempt['status'] !== constants::ATTEMPT_STATUS_FINISHED) {
+            return $result;
+        }
+        return $result + $this->export_review($config, $attempt, config::REVIEW_ANSWERS) + [
+            'needsgrading' => self::is_waiting($attempt),
+            'comment' => $attempt['feedback'],
+            'grader' => $attempt['grader'],
+            'timegraded' => $attempt['timegraded'],
+        ];
+    }
+
+    /**
+     * The answers and the times of an attempt
      *
      * @param config $config
      * @param array $attempt as attempts::export() returns it
-     * @param string $review one of the config::REVIEW_* constants: config::REVIEW_MARKS for the teacher view
-     * @return array with attempt, status, answers, timecreated, timemodified and timefinished, and for a finished
-     *     attempt score, maxscore, marks, correctanswers and feedback as the review level allows
+     * @return array with attempt, status, answers, timecreated, timemodified and timefinished
      */
-    protected function export_attempt(config $config, array $attempt, string $review): array {
-        $answers = $this->get_answers($config, $attempt);
-        $result = [
+    protected function export_answers(config $config, array $attempt): array {
+        return [
             'attempt' => $attempt['attempt'],
             'status' => $attempt['status'],
-            'answers' => (object)$answers,
+            'answers' => (object)$this->get_answers($config, $attempt),
             'timecreated' => $attempt['timecreated'],
             'timemodified' => $attempt['timemodified'],
             'timefinished' => $attempt['timefinished'],
         ];
-        if ($attempt['status'] !== constants::ATTEMPT_STATUS_FINISHED) {
-            return $result;
-        }
+    }
 
-        if ($config->is_graded() && $review !== config::REVIEW_NONE) {
-            $marks = grader::get_marks($config, $answers);
-            $result['score'] = array_sum(array_column($marks, 'mark'));
+    /**
+     * The review of a finished attempt
+     *
+     * @param config $config
+     * @param array $attempt as attempts::export() returns it
+     * @param string $review config::REVIEW_GRADE, config::REVIEW_MARKS or config::REVIEW_ANSWERS
+     * @return array with score (null while a question has no mark) and maxscore if questions are graded, marks from
+     *     the review "marks", and correctanswers and feedback with the review "answers"
+     */
+    protected function export_review(config $config, array $attempt, string $review): array {
+        $result = [];
+        if ($config->is_graded()) {
+            $answers = $this->get_answers($config, $attempt);
+            $marks = grader::get_marks($config, $answers, grader::get_grading($attempt['data'] ?? null));
+            $result['score'] = grader::needs_grading($marks) ? null : array_sum(array_column($marks, 'mark'));
             $result['maxscore'] = array_sum(array_column($marks, 'maxmark'));
             if ($review !== config::REVIEW_GRADE) {
                 $result['marks'] = (object)$marks;
@@ -648,7 +942,7 @@ MD;
         if ($review === config::REVIEW_ANSWERS) {
             $correct = $feedback = [];
             foreach ($config->questions as $question) {
-                if (config::get_maxmark($question) > 0) {
+                if (config::get_maxmark($question) > 0 && !config::is_manual($question)) {
                     $correct[$question->id] = $question->grading->correct;
                 }
                 if (isset($question->feedback)) {

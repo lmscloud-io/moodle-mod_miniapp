@@ -76,3 +76,27 @@ Feature: Students answer a questionnaire and teachers see the attempts
     And I set the field "Visible groups" to "All participants"
     And I switch to "mod_miniapp-frame" class iframe
     And I should see "Votes a=2 c=0"
+
+  @javascript
+  Scenario: A teacher grades a manual question and the student sees the mark and the comments
+    Given the following "activities" exist:
+      | activity | name  | course | section | backend       | grade | backendconfig | content | teachercontent |
+      | miniapp  | Essay | C1     | 1       | questionnaire | 10    | {"questions": [{"id": "why", "type": "text", "grading": {"manual": true, "maxgrade": 2}}]} | <p id="out">Loading</p><script>const out = document.getElementById('out'); const show = (a) => { out.textContent = a.needsgrading ? 'Waiting for grading' : 'Mark ' + a.marks.why.mark + ' of ' + a.marks.why.maxmark + ': ' + a.marks.why.comment + '. Comment: ' + a.comment; }; miniapp.ready().then((d) => d.attempt && d.attempt.status === 'finished' ? show(d.attempt) : miniapp.call('save', {answers: {why: 'Because'}, finish: true}).then((s) => show(s.attempt)));</script> | <p id="out">Loading</p><button id="grade">Grade</button><script>const out = document.getElementById('out'); let waiting = []; miniapp.ready().then((d) => { waiting = d.attempts.filter((a) => a.needsgrading); out.textContent = waiting.length + ' waiting'; }); document.getElementById('grade').addEventListener('click', () => miniapp.call('grade', {userid: waiting[0].userid, attempt: waiting[0].attempt, timemodified: waiting[0].timemodified, marks: {why: {mark: 2, comment: 'Clear'}}, comment: 'Well done'}).then((r) => { out.textContent = r.needsgrading ? 'Still waiting' : 'Graded'; }));</script> |
+    When I am on the "Essay" "miniapp activity" page logged in as "student1"
+    And I switch to "mod_miniapp-frame" class iframe
+    Then I should see "Waiting for grading"
+    And I switch to the main frame
+    And I am on the "Essay" "miniapp activity" page logged in as "teacher1"
+    And I switch to "mod_miniapp-frame" class iframe
+    And I should see "1 waiting"
+    And I press "Grade"
+    And I should see "Graded"
+    And I switch to the main frame
+    And I am on the "Essay" "miniapp activity" page logged in as "student1"
+    And I switch to "mod_miniapp-frame" class iframe
+    And I should see "Mark 2 of 2: Clear. Comment: Well done"
+    And I switch to the main frame
+    And I am on the "Course 1" "grades > User report > View" page
+    And the following should exist in the "user-grade" table:
+      | Grade item | Grade |
+      | Essay      | 10.00 |

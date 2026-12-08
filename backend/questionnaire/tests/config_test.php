@@ -45,6 +45,7 @@ final class config_test extends \advanced_testcase {
                 ['id' => 'rate', 'type' => 'number', 'min' => 1, 'max' => 5, 'step' => 1,
                     'display' => ['text' => 'How much?', 'style' => new \stdClass()],
                     'teacheronly' => ['note' => 'Compare with last term.']],
+                ['id' => 'essay', 'type' => 'text', 'optional' => true, 'grading' => ['manual' => true, 'maxgrade' => 5]],
             ],
             'maxattempts' => 0,
             'buildonlast' => true,
@@ -60,7 +61,7 @@ final class config_test extends \advanced_testcase {
      */
     public function test_parse(): void {
         $config = config::parse(self::get_example());
-        $this->assertCount(3, $config->questions);
+        $this->assertCount(4, $config->questions);
         $this->assertSame(0, $config->maxattempts);
         $this->assertTrue($config->buildonlast);
         $this->assertSame('all', $config->teacherattempts);
@@ -71,6 +72,13 @@ final class config_test extends \advanced_testcase {
         $this->assertSame(2.0, config::get_maxmark($config->get_question('fruit')));
         $this->assertSame(1.0, config::get_maxmark($config->get_question('word')));
         $this->assertSame(0.0, config::get_maxmark($config->get_question('rate')));
+        $this->assertSame(5.0, config::get_maxmark($config->get_question('essay')));
+        $this->assertTrue(config::is_manual($config->get_question('essay')));
+        $this->assertFalse(config::is_manual($config->get_question('fruit')));
+        $this->assertFalse(config::is_manual($config->get_question('rate')));
+        $manual = config::parse('{"questions": [{"id": "q", "type": "number", "grading": {"manual": true}}]}');
+        $this->assertSame(1.0, config::get_maxmark($manual->get_question('q')));
+        $this->assertTrue($manual->is_graded());
         $this->assertNull($config->get_question('other'));
 
         // Students get no grading, feedback or teacher-only data; teachers get no grading data.
@@ -153,6 +161,13 @@ final class config_test extends \advanced_testcase {
             ],
             'correct option' => [$config(['grading' => ['correct' => ['c']]] + $choice), 'a list of ids of the options'],
             'correct text' => [$config(['grading' => ['correct' => 'apple']] + $q), 'a list of accepted answers'],
+            'manual not boolean' => [$config(['grading' => ['manual' => 'yes']] + $q), '"grading.manual" must be true or false.'],
+            'manual with correct' => [
+                $config(['grading' => ['manual' => true, 'correct' => ['x']]] + $q),
+                'cannot have "correct"',
+            ],
+            'manual case' => [$config(['grading' => ['manual' => true, 'casesensitive' => true]] + $q), 'cannot have "correct"'],
+            'manual maxgrade' => [$config(['grading' => ['manual' => true, 'maxgrade' => 0]] + $q), 'must be greater than 0'],
             'correct number' => [
                 $config(['id' => 'q1', 'type' => 'number', 'grading' => ['correct' => [['value' => 1, 'tolerance' => -1]]]]),
                 'a list of numbers',

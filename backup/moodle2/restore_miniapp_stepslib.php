@@ -73,6 +73,7 @@ class restore_miniapp_activity_structure_step extends restore_activity_structure
         $oldid = $data->id;
         $data->miniappid = $this->get_new_parentid('miniapp');
         $data->userid = $this->get_mappingid('user', $data->userid);
+        $data->graderid = $this->get_mappingid('user', $data->graderid ?? 0, 0);
 
         $newitemid = $DB->insert_record('miniapp_attempt', $data);
         $this->set_mapping('miniapp_attempt', $oldid, $newitemid);

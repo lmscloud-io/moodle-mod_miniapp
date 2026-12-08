@@ -45,7 +45,7 @@ class backup_miniapp_activity_structure_step extends backup_activity_structure_s
             ['id'],
             [
                 'userid', 'attempt', 'status', 'data', 'rawgrade',
-                'timecreated', 'timemodified', 'timefinished',
+                'timecreated', 'timemodified', 'timefinished', 'needsgrading', 'feedback', 'graderid', 'timegraded',
             ]
         );
 
@@ -61,6 +61,7 @@ class backup_miniapp_activity_structure_step extends backup_activity_structure_s
 
         // Define id annotations.
         $attempt->annotate_ids('user', 'userid');
+        $attempt->annotate_ids('user', 'graderid');
 
         // Define file annotations.
         $miniapp->annotate_files('mod_miniapp', 'intro', null);

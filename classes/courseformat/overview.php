@@ -16,6 +16,13 @@
 
 namespace mod_miniapp\courseformat;
 
+use core\output\action_link;
+use core\url;
+use core_courseformat\local\overview\overviewitem;
+use mod_miniapp\attempts;
+use mod_miniapp\backend;
+use mod_miniapp\constants;
+
 /**
  * Mini app overview integration (for Moodle 5.1+)
  *
@@ -36,5 +43,33 @@ class overview extends \core_courseformat\activityoverviewbase {
         protected readonly \core\output\renderer_helper $rendererhelper,
     ) {
         parent::__construct($cm);
+    }
+
+    #[\Override]
+    public function get_extra_overview_items(): array {
+        return ['needsgrading' => $this->get_extra_needs_grading_overview()];
+    }
+
+    /**
+     * The number of attempts that need grading, for the users who grade them
+     *
+     * @return overviewitem|null
+     */
+    private function get_extra_needs_grading_overview(): ?overviewitem {
+        global $DB;
+        if (!has_capability('mod/miniapp:grade', $this->cm->context)) {
+            return null;
+        }
+        $miniapp = $DB->get_record('miniapp', ['id' => $this->cm->instance], '*', MUST_EXIST);
+        if (!backend::create($miniapp)->allows_submissions()) {
+            return null;
+        }
+        $count = attempts::count_needs_grading($this->cm);
+        $url = new url('/mod/miniapp/view.php', ['id' => $this->cm->id, 'view' => constants::VIEW_TEACHER]);
+        return new overviewitem(
+            name: get_string('needsgrading', 'mod_miniapp'),
+            value: $count,
+            content: $count ? new action_link($url, (string)$count) : '0',
+        );
     }
 }

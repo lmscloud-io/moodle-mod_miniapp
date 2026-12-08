@@ -139,7 +139,10 @@ final class backend_test extends \advanced_testcase {
         $this->assertSame(['fruit' => 'a'], $state['attempt']['answers']);
         $this->assertEquals(2, $state['attempt']['score']);
         $this->assertEquals(2, $state['attempt']['maxscore']);
-        $this->assertEquals(['fruit' => ['mark' => 2, 'maxmark' => 2, 'correct' => true]], $state['attempt']['marks']);
+        $this->assertEquals(
+            ['fruit' => ['mark' => 2, 'maxmark' => 2, 'correct' => true, 'manual' => false, 'teacher' => false, 'comment' => null]],
+            $state['attempt']['marks']
+        );
         $this->assertArrayNotHasKey('correctanswers', $state['attempt']);
         $this->assertArrayNotHasKey('feedback', $state['attempt']);
         $this->assertFalse($state['canstart']);
@@ -505,10 +508,31 @@ final class backend_test extends \advanced_testcase {
         $this->assertSame([1, 2], array_column($init['attempts'], 'attempt'));
         $this->assertSame('Sam Student', $init['attempts'][0]['fullname']);
         $this->assertSame(['fruit' => 'c', 'why' => 'Orange'], $init['attempts'][0]['answers']);
-        $this->assertEquals(['fruit' => ['mark' => 0, 'maxmark' => 2, 'correct' => false]], $init['attempts'][0]['marks']);
-        $this->assertArrayNotHasKey('correctanswers', $init['attempts'][0]);
+        $this->assertEquals(
+            ['fruit' => ['mark' => 0, 'maxmark' => 2, 'correct' => false, 'manual' => false, 'teacher' => false,
+                'comment' => null]],
+            $init['attempts'][0]['marks']
+        );
+        // Teachers get the full review, and the state of grading.
+        $this->assertSame(['fruit' => ['a']], $init['attempts'][0]['correctanswers']);
+        $this->assertSame(['fruit' => ['correct' => 'Yes!', 'incorrect' => 'Not quite.']], $init['attempts'][0]['feedback']);
+        $this->assertEquals(0, $init['attempts'][0]['score']);
+        $this->assertFalse($init['attempts'][0]['needsgrading']);
+        $this->assertNull($init['attempts'][0]['comment']);
+        $this->assertNull($init['attempts'][0]['grader']);
+        $this->assertSame(0, $init['attempts'][0]['timegraded']);
+        $this->assertArrayNotHasKey('needsgrading', $init['attempts'][1]);
+        $this->assertTrue($init['cangrade']);
         $this->assertSame(array_diff_key($init, ['questions' => 1]), self::call($miniapp, $cm, 'teacher', 'results'));
         $this->assert_error('backendactionnotsupported', fn() => self::call($miniapp, $cm, 'teacher', 'start'));
+
+        // A role that can view the submissions but not grade them.
+        $roleid = $this->getDataGenerator()->create_role();
+        assign_capability('mod/miniapp:viewsubmissions', CAP_ALLOW, $roleid, $cm->context->id);
+        $viewer = $this->getDataGenerator()->create_and_enrol($course, 'student');
+        role_assign($roleid, $viewer->id, $cm->context->id);
+        $this->setUser($viewer);
+        $this->assertFalse(self::call($miniapp, $cm, 'teacher', 'results')['cangrade']);
     }
 
     /**
@@ -547,5 +571,619 @@ final class backend_test extends \advanced_testcase {
         $grades = grade_get_grades($course->id, 'mod', 'miniapp', $miniapp->id, $student->id);
         $this->assertNull($grades->items[0]->grades[$student->id]->grade);
         $this->assertSame(1, $DB->count_records('miniapp_attempt'));
+    }
+
+    /**
+     * Grades an attempt as a teacher with the marks of the test
+     *
+     * @param \cm_info $cm
+     * @param \stdClass $attempt record from the miniapp_attempt table
+     * @param array $grading question id => mark and comment, as stored
+     * @param float|null $rawgrade
+     * @param bool $needsgrading
+     */
+    private static function grade_attempt(
+        \cm_info $cm,
+        \stdClass $attempt,
+        array $grading,
+        ?float $rawgrade,
+        bool $needsgrading
+    ): void {
+        attempts::grade($cm, $attempt, (int)$attempt->timemodified, fn(\stdClass $fresh): array => [
+            'data' => ['answers' => (object)attempts::decode($fresh->data)['answers'], 'grading' => (object)$grading],
+            'rawgrade' => $rawgrade,
+            'needsgrading' => $needsgrading,
+            'feedback' => null,
+        ]);
+    }
+
+    /**
+     * A new manual question makes the finished attempts need grading; a lower maximum drops the marks above it
+     */
+    public function test_regrade_manual(): void {
+        global $CFG;
+        require_once($CFG->libdir . '/gradelib.php');
+        $this->resetAfterTest();
+        $course = $this->getDataGenerator()->create_course();
+        $student = $this->getDataGenerator()->create_and_enrol($course, 'student');
+        $teacher = $this->getDataGenerator()->create_and_enrol($course, 'teacher');
+        [$cm, $miniapp] = $this->create_questionnaire($course);
+        $this->setUser($student);
+        self::call($miniapp, $cm, 'student', 'start');
+        self::call($miniapp, $cm, 'student', 'save', ['answers' => ['fruit' => 'c'], 'finish' => true]);
+        $this->setUser($teacher);
+        self::grade_attempt($cm, attempts::get_last($cm, $student->id), ['fruit' => ['mark' => 2]], 1.0, false);
+        $grade = function () use ($course, $miniapp, $student): ?float {
+            $grades = grade_get_grades($course->id, 'mod', 'miniapp', $miniapp->id, $student->id);
+            return $grades->items[0]->grades[$student->id]->grade === null ? null
+                : (float)$grades->items[0]->grades[$student->id]->grade;
+        };
+        $this->assertEquals(10.0, $grade());
+
+        $this->setAdminUser();
+        $config = json_decode($miniapp->backendconfig, true);
+        $config['questions'][] = ['id' => 'essay', 'type' => 'text', 'optional' => true,
+            'grading' => ['manual' => true, 'maxgrade' => 4]];
+        $data = clone $miniapp;
+        $data->instance = $miniapp->id;
+        $data->coursemodule = $cm->id;
+        $data->backendconfig = json_encode($config);
+        miniapp_update_instance($data);
+        $record = attempts::get_last($cm, $student->id);
+        $this->assertEquals(\mod_miniapp\constants::NEEDSGRADING_LOCKED, $record->needsgrading);
+        $this->assertNull($record->rawgrade);
+        $this->assertNull($grade());
+        $this->assertEquals(['fruit' => ['mark' => 2]], attempts::decode($record->data)['grading']);
+
+        $this->setUser($teacher);
+        self::grade_attempt($cm, $record, ['fruit' => ['mark' => 2], 'essay' => ['mark' => 3, 'comment' => 'Good']], 5 / 6, false);
+        $this->setAdminUser();
+        $config['questions'][2]['grading']['maxgrade'] = 2;
+        $data->backendconfig = json_encode($config);
+        miniapp_update_instance($data);
+        $record = attempts::get_last($cm, $student->id);
+        $this->assertEquals(\mod_miniapp\constants::NEEDSGRADING_LOCKED, $record->needsgrading);
+        $this->assertNull($record->rawgrade);
+        $this->assertEquals(
+            ['fruit' => ['mark' => 2], 'essay' => ['comment' => 'Good']],
+            attempts::decode($record->data)['grading']
+        );
+        $this->assertSame(['fruit' => 'c'], attempts::decode($record->data)['answers']);
+    }
+
+    /**
+     * Adds an optional manual question "essay" out of 4 to an activity, as the activity form does
+     *
+     * @param \cm_info $cm
+     * @param \stdClass $miniapp record from the miniapp table
+     * @return \stdClass the record with the new configuration
+     */
+    private static function add_essay(\cm_info $cm, \stdClass $miniapp): \stdClass {
+        $config = json_decode($miniapp->backendconfig, true);
+        $config['questions'][] = ['id' => 'essay', 'type' => 'text', 'optional' => true,
+            'grading' => ['manual' => true, 'maxgrade' => 4]];
+        return self::update_config($cm, $miniapp, $config);
+    }
+
+    /**
+     * Changes the configuration of an activity, as the activity form does
+     *
+     * @param \cm_info $cm
+     * @param \stdClass $miniapp record from the miniapp table
+     * @param array $config the new configuration
+     * @return \stdClass the record with the new configuration
+     */
+    private static function update_config(\cm_info $cm, \stdClass $miniapp, array $config): \stdClass {
+        global $DB;
+        $data = clone $miniapp;
+        $data->instance = $miniapp->id;
+        $data->coursemodule = $cm->id;
+        $data->backendconfig = json_encode($config);
+        miniapp_update_instance($data);
+        return $DB->get_record('miniapp', ['id' => $miniapp->id]);
+    }
+
+    /**
+     * Grades the essay of an attempt through the grade call of the teacher view
+     *
+     * @param \stdClass $miniapp
+     * @param \cm_info $cm
+     * @param int $userid
+     * @param int $attempt the attempt number
+     * @param float|null $mark
+     * @return array the attempt as the teacher view gets it
+     */
+    private static function grade_essay(\stdClass $miniapp, \cm_info $cm, int $userid, int $attempt, ?float $mark): array {
+        $record = attempts::get_attempt($cm, $userid, $attempt);
+        return self::call($miniapp, $cm, 'teacher', 'grade', ['userid' => $userid, 'attempt' => $attempt,
+            'timemodified' => (int)$record->timemodified, 'marks' => ['essay' => ['mark' => $mark]]]);
+    }
+
+    /**
+     * The gradebook grade of a user
+     *
+     * @param \stdClass $miniapp
+     * @param int $userid
+     * @return float|null
+     */
+    private static function get_grade(\stdClass $miniapp, int $userid): ?float {
+        $grades = grade_get_grades($miniapp->course, 'mod', 'miniapp', $miniapp->id, $userid);
+        $grade = $grades->items[0]->grades[$userid]->grade;
+        return $grade === null ? null : (float)$grade;
+    }
+
+    /**
+     * Grade methods, with the grade of a correct first attempt and a wrong second attempt
+     *
+     * @return array
+     */
+    public static function grade_methods_provider(): array {
+        return [
+            'highest' => ['highest', 10.0],
+            'last' => ['last', 0.0],
+            'first' => ['first', 10.0],
+            'average' => ['average', 5.0],
+        ];
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('grade_methods_provider')]
+    /**
+     * With every grade method, an attempt that waits for grading does not count, whether it is the first or the last
+     *
+     * @dataProvider grade_methods_provider
+     * @param string $method
+     * @param float $bothgraded the grade when both attempts count
+     */
+    public function test_grades_with_waiting_attempt(string $method, float $bothgraded): void {
+        global $CFG;
+        require_once($CFG->libdir . '/gradelib.php');
+        $this->resetAfterTest();
+        $course = $this->getDataGenerator()->create_course();
+        $student = $this->getDataGenerator()->create_and_enrol($course, 'student');
+        $teacher = $this->getDataGenerator()->create_and_enrol($course, 'teacher');
+        [$cm, $miniapp] = $this->create_questionnaire($course, ['maxattempts' => 0, 'grademethod' => $method]);
+        $this->setUser($student);
+        foreach (['a', 'c'] as $answer) {
+            self::call($miniapp, $cm, 'student', 'start');
+            self::call($miniapp, $cm, 'student', 'save', ['answers' => ['fruit' => $answer], 'finish' => true]);
+        }
+        $this->assertEquals($bothgraded, self::get_grade($miniapp, $student->id));
+
+        $this->setAdminUser();
+        $miniapp = self::add_essay($cm, $miniapp);
+        $this->assertNull(self::get_grade($miniapp, $student->id));
+
+        $this->setUser($teacher);
+        self::grade_essay($miniapp, $cm, $student->id, 1, 4);
+        $this->assertEquals(10.0, self::get_grade($miniapp, $student->id));
+        self::grade_essay($miniapp, $cm, $student->id, 2, 0);
+        $this->assertEquals($bothgraded, self::get_grade($miniapp, $student->id));
+        self::grade_essay($miniapp, $cm, $student->id, 1, null);
+        $this->assertEquals(0.0, self::get_grade($miniapp, $student->id));
+    }
+
+    /**
+     * When an earlier attempt waits for grading and the last one is graded, the student starts a new attempt
+     */
+    public function test_start_with_earlier_waiting_attempt(): void {
+        $this->resetAfterTest();
+        $course = $this->getDataGenerator()->create_course();
+        $student = $this->getDataGenerator()->create_and_enrol($course, 'student');
+        $teacher = $this->getDataGenerator()->create_and_enrol($course, 'teacher');
+        [$cm, $miniapp] = $this->create_questionnaire($course, ['maxattempts' => 0]);
+        $this->setUser($student);
+        foreach (['a', 'c'] as $answer) {
+            self::call($miniapp, $cm, 'student', 'start');
+            self::call($miniapp, $cm, 'student', 'save', ['answers' => ['fruit' => $answer], 'finish' => true]);
+        }
+        $this->setAdminUser();
+        $miniapp = self::add_essay($cm, $miniapp);
+        $this->setUser($teacher);
+        self::grade_essay($miniapp, $cm, $student->id, 2, 1);
+
+        $this->setUser($student);
+        $state = self::init($miniapp, $cm, 'student');
+        $this->assertSame(2, $state['attempt']['attempt']);
+        $this->assertFalse($state['attempt']['needsgrading']);
+        $this->assertTrue($state['canstart']);
+        $state = self::call($miniapp, $cm, 'student', 'start');
+        $this->assertSame(3, $state['attempt']['attempt']);
+        $this->assertSame('inprogress', $state['attempt']['status']);
+        $first = attempts::get_attempt($cm, $student->id, 1);
+        $this->assertSame('finished', $first->status);
+        $this->assertEquals(\mod_miniapp\constants::NEEDSGRADING_LOCKED, $first->needsgrading);
+    }
+
+    /**
+     * Attempts that wait for grading because a manual question was added are locked: the student cannot change them,
+     * and starts another attempt if one is left. An attempt that waited already stays as it is.
+     */
+    public function test_regrade_locks_finished_attempts(): void {
+        $this->resetAfterTest();
+        $course = $this->getDataGenerator()->create_course();
+        $student = $this->getDataGenerator()->create_and_enrol($course, 'student');
+        $teacher = $this->getDataGenerator()->create_and_enrol($course, 'teacher');
+        [$cm, $miniapp] = $this->create_questionnaire($course, ['maxattempts' => 2]);
+        $this->setUser($student);
+        self::call($miniapp, $cm, 'student', 'start');
+        self::call($miniapp, $cm, 'student', 'save', ['answers' => ['fruit' => 'a'], 'finish' => true]);
+        $this->setAdminUser();
+        $miniapp = self::add_essay($cm, $miniapp);
+
+        $this->setUser($student);
+        $state = self::init($miniapp, $cm, 'student');
+        $this->assertTrue($state['attempt']['needsgrading']);
+        $this->assertFalse($state['attempt']['editable']);
+        $this->assertTrue($state['canstart']);
+        $state = self::call($miniapp, $cm, 'student', 'start');
+        $this->assertSame(2, $state['attempt']['attempt']);
+        $this->assertSame('inprogress', $state['attempt']['status']);
+        $state = self::call(
+            $miniapp,
+            $cm,
+            'student',
+            'save',
+            ['answers' => ['fruit' => 'a', 'essay' => 'Because'], 'finish' => true]
+        );
+        $this->assertTrue($state['attempt']['editable']);
+
+        // Another change of the configuration keeps both attempts as they are.
+        $this->setAdminUser();
+        $config = json_decode($miniapp->backendconfig, true);
+        $config['questions'][2]['grading']['maxgrade'] = 3;
+        $miniapp = self::update_config($cm, $miniapp, $config);
+        $this->assertEquals(\mod_miniapp\constants::NEEDSGRADING_LOCKED, attempts::get_attempt($cm, $student->id, 1)->needsgrading);
+        $this->assertEquals(1, attempts::get_attempt($cm, $student->id, 2)->needsgrading);
+
+        // Teachers get both.
+        $this->setUser($teacher);
+        $attempts = self::init($miniapp, $cm, 'teacher')['attempts'];
+        $this->assertSame([[1, true], [2, true]], array_map(fn($a) => [$a['attempt'], $a['needsgrading']], $attempts));
+        $this->assertSame(2, attempts::count_needs_grading($cm));
+
+        // With no attempt left, the student can neither change the locked attempt nor start another.
+        [$cm, $miniapp] = $this->create_questionnaire($course);
+        $this->setUser($student);
+        self::call($miniapp, $cm, 'student', 'start');
+        self::call($miniapp, $cm, 'student', 'save', ['answers' => ['fruit' => 'a'], 'finish' => true]);
+        $this->setAdminUser();
+        $miniapp = self::add_essay($cm, $miniapp);
+        $this->setUser($student);
+        $this->assertFalse(self::init($miniapp, $cm, 'student')['canstart']);
+        $this->assert_error('noattemptsleft', fn() => self::call($miniapp, $cm, 'student', 'start'));
+        $this->assert_error('noattemptsleft', fn() => self::call($miniapp, $cm, 'student', 'save', ['answers' => []]));
+        $this->assertSame('finished', attempts::get_last($cm, $student->id)->status);
+    }
+
+    /**
+     * A mark that reaches the maximum only in floating point, such as 0.1 + 0.2 out of 0.3, is the full mark
+     */
+    public function test_grade_call_float_mark(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $course = $this->getDataGenerator()->create_course();
+        $student = $this->getDataGenerator()->create_and_enrol($course, 'student');
+        $teacher = $this->getDataGenerator()->create_and_enrol($course, 'teacher');
+        $config = json_encode(['questions' => [
+            ['id' => 'essay', 'type' => 'text', 'grading' => ['manual' => true, 'maxgrade' => 0.3]],
+        ]]);
+        $record = $this->getDataGenerator()->create_module('miniapp', ['course' => $course->id,
+            'backend' => 'questionnaire', 'backendconfig' => $config, 'grade' => 10]);
+        $cm = get_fast_modinfo($course)->get_cm($record->cmid);
+        $miniapp = $DB->get_record('miniapp', ['id' => $record->id]);
+        $this->setUser($student);
+        self::call($miniapp, $cm, 'student', 'start');
+        self::call($miniapp, $cm, 'student', 'save', ['answers' => ['essay' => 'Because'], 'finish' => true]);
+
+        $this->setUser($teacher);
+        $result = self::grade_essay($miniapp, $cm, $student->id, 1, 0.1 + 0.2);
+        $this->assertTrue($result['marks']['essay']['correct']);
+        $this->assertFalse($result['needsgrading']);
+        $this->assertEquals(1.0, (float)attempts::get_last($cm, $student->id)->rawgrade);
+    }
+
+    /**
+     * Creates a questionnaire with an automatic choice question and a manual text question
+     *
+     * @param \stdClass $course
+     * @param array $settings settings of the configuration
+     * @param array $options options of the activity
+     * @return array [\cm_info, record from the miniapp table]
+     */
+    private function create_essay(\stdClass $course, array $settings = [], array $options = []): array {
+        global $DB;
+        $config = json_encode(['questions' => [
+            ['id' => 'fruit', 'type' => 'choice', 'options' => [['id' => 'a'], ['id' => 'c']],
+                'grading' => ['maxgrade' => 2, 'correct' => ['a']], 'feedback' => ['correct' => 'Yes!']],
+            ['id' => 'essay', 'type' => 'text', 'grading' => ['manual' => true, 'maxgrade' => 2]],
+        ]] + $settings);
+        $miniapp = $this->getDataGenerator()->create_module('miniapp', ['course' => $course->id,
+            'backend' => 'questionnaire', 'backendconfig' => $config, 'grade' => 10] + $options);
+        return [get_fast_modinfo($course)->get_cm($miniapp->cmid), $DB->get_record('miniapp', ['id' => $miniapp->id])];
+    }
+
+    /**
+     * An attempt with a manual question waits for grading; the student reopens it until a teacher starts grading it
+     */
+    public function test_waiting_attempt(): void {
+        global $CFG;
+        require_once($CFG->libdir . '/gradelib.php');
+        require_once($CFG->libdir . '/completionlib.php');
+        $this->resetAfterTest();
+        $course = $this->getDataGenerator()->create_course(['enablecompletion' => 1]);
+        $student = $this->getDataGenerator()->create_and_enrol($course, 'student');
+        $teacher = $this->getDataGenerator()->create_and_enrol($course, 'teacher');
+        [$cm, $miniapp] = $this->create_essay(
+            $course,
+            [],
+            ['completion' => COMPLETION_TRACKING_AUTOMATIC, 'completionsubmit' => 1]
+        );
+        $this->setUser($student);
+
+        self::call($miniapp, $cm, 'student', 'start');
+        $state = self::call(
+            $miniapp,
+            $cm,
+            'student',
+            'save',
+            ['answers' => ['fruit' => 'a', 'essay' => 'Because'], 'finish' => true]
+        );
+        $this->assertSame('finished', $state['attempt']['status']);
+        $this->assertTrue($state['attempt']['needsgrading']);
+        $this->assertTrue($state['attempt']['editable']);
+        foreach (['score', 'maxscore', 'marks', 'comment', 'correctanswers', 'feedback'] as $key) {
+            $this->assertArrayNotHasKey($key, $state['attempt']);
+        }
+        $this->assertSame(1, $state['attemptsused']);
+        $this->assertTrue($state['canstart']);
+        $grades = grade_get_grades($course->id, 'mod', 'miniapp', $miniapp->id, $student->id);
+        $this->assertNull($grades->items[0]->grades[$student->id]->grade);
+        $completion = new \completion_info($course);
+        $this->assertEquals(COMPLETION_COMPLETE, $completion->get_data($cm, false, $student->id)->completionstate);
+
+        // Starting again reopens the same attempt, with its answers, without using an attempt.
+        $state = self::call($miniapp, $cm, 'student', 'start');
+        $this->assertSame(1, $state['attempt']['attempt']);
+        $this->assertSame('inprogress', $state['attempt']['status']);
+        $this->assertSame(['fruit' => 'a', 'essay' => 'Because'], $state['attempt']['answers']);
+        $this->assertSame(1, $state['attemptsused']);
+        $this->assertTrue($state['canstart']);
+        // Saving reopens it too.
+        self::call($miniapp, $cm, 'student', 'save', ['answers' => [], 'finish' => true]);
+        $state = self::call($miniapp, $cm, 'student', 'save', ['answers' => ['essay' => 'Because it is sweet']]);
+        $this->assertSame('inprogress', $state['attempt']['status']);
+        $this->assertSame(1, $state['attempt']['attempt']);
+        self::call($miniapp, $cm, 'student', 'save', ['answers' => [], 'finish' => true]);
+
+        // Once a teacher has started grading it, the student can neither change it nor start another attempt.
+        $this->setUser($teacher);
+        $record = attempts::get_last($cm, $student->id);
+        attempts::grade($cm, $record, (int)$record->timemodified, fn(\stdClass $fresh): array => [
+            'data' => attempts::decode($fresh->data),
+            'rawgrade' => null,
+            'needsgrading' => true,
+            'feedback' => 'Reading it',
+        ]);
+        $this->setUser($student);
+        $state = self::init($miniapp, $cm, 'student');
+        $this->assertTrue($state['attempt']['needsgrading']);
+        $this->assertFalse($state['attempt']['editable']);
+        $this->assertArrayNotHasKey('comment', $state['attempt']);
+        $this->assertFalse($state['canstart']);
+        $this->assert_error('gradingstarted', fn() => self::call($miniapp, $cm, 'student', 'start'));
+        $this->assert_error('gradingstarted', fn() => self::call($miniapp, $cm, 'student', 'save', ['answers' => []]));
+    }
+
+    /**
+     * Once graded, the review setting decides what the student gets of the marks and the comments
+     */
+    public function test_graded_review(): void {
+        $this->resetAfterTest();
+        $course = $this->getDataGenerator()->create_course();
+        $student = $this->getDataGenerator()->create_and_enrol($course, 'student');
+        $teacher = $this->getDataGenerator()->create_and_enrol($course, 'teacher');
+        [$cm, $miniapp] = $this->create_essay($course);
+        $this->setUser($student);
+        self::call($miniapp, $cm, 'student', 'save', ['answers' => ['fruit' => 'c', 'essay' => 'Because'], 'finish' => true]);
+        $this->setUser($teacher);
+        $record = attempts::get_last($cm, $student->id);
+        attempts::grade($cm, $record, (int)$record->timemodified, fn(\stdClass $fresh): array => [
+            'data' => attempts::decode($fresh->data) + ['grading' => [
+                'fruit' => ['comment' => 'Look again'],
+                'essay' => ['mark' => 1.5, 'comment' => 'Short'],
+            ]],
+            'rawgrade' => 0.375,
+            'needsgrading' => false,
+            'feedback' => 'Well done',
+        ]);
+        $this->setUser($student);
+        $config = json_decode($miniapp->backendconfig, true);
+        $review = function (string $review) use ($miniapp, $cm, $config): array {
+            $miniapp->backendconfig = json_encode(['review' => $review] + $config);
+            return self::init($miniapp, $cm, 'student')['attempt'];
+        };
+
+        $attempt = $review('grade');
+        $this->assertFalse($attempt['needsgrading']);
+        $this->assertFalse($attempt['editable']);
+        $this->assertEquals(1.5, $attempt['score']);
+        $this->assertEquals(4, $attempt['maxscore']);
+        $this->assertSame('Well done', $attempt['comment']);
+        $this->assertArrayNotHasKey('marks', $attempt);
+
+        $attempt = $review('marks');
+        $this->assertEquals(
+            ['mark' => 1.5, 'maxmark' => 2, 'correct' => false, 'manual' => true, 'teacher' => true, 'comment' => 'Short'],
+            $attempt['marks']['essay']
+        );
+        $this->assertSame('Look again', $attempt['marks']['fruit']['comment']);
+        $this->assertArrayNotHasKey('correctanswers', $attempt);
+
+        $attempt = $review('answers');
+        $this->assertSame(['fruit' => ['a']], $attempt['correctanswers']);
+        $this->assertSame(['fruit' => ['correct' => 'Yes!']], $attempt['feedback']);
+
+        $attempt = $review('none');
+        $this->assertArrayNotHasKey('comment', $attempt);
+        $this->assertArrayNotHasKey('score', $attempt);
+    }
+
+    /**
+     * A finished preview with a manual question waits for grading, and starting again reopens it
+     */
+    public function test_preview_waiting(): void {
+        $this->resetAfterTest();
+        $course = $this->getDataGenerator()->create_course();
+        $teacher = $this->getDataGenerator()->create_and_enrol($course, 'teacher');
+        [$cm, $miniapp] = $this->create_essay($course);
+        $this->setUser($teacher);
+
+        $state = self::call(
+            $miniapp,
+            $cm,
+            'student',
+            'save',
+            ['answers' => ['fruit' => 'a', 'essay' => 'Because'], 'finish' => true]
+        );
+        $this->assertTrue($state['preview']);
+        $this->assertTrue($state['attempt']['needsgrading']);
+        $this->assertTrue($state['attempt']['editable']);
+        $this->assertArrayNotHasKey('score', $state['attempt']);
+        $state = self::call($miniapp, $cm, 'student', 'start');
+        $this->assertSame('inprogress', $state['attempt']['status']);
+        $this->assertSame(1, $state['attempt']['attempt']);
+        $this->assertSame(['fruit' => 'a', 'essay' => 'Because'], $state['attempt']['answers']);
+    }
+
+    /**
+     * Teachers set the marks and comments of an attempt in parts, clear them, and override automatic marks
+     */
+    public function test_grade_call(): void {
+        global $CFG;
+        require_once($CFG->libdir . '/gradelib.php');
+        $this->resetAfterTest();
+        $course = $this->getDataGenerator()->create_course();
+        $student = $this->getDataGenerator()->create_and_enrol($course, 'student', ['firstname' => 'Sam', 'lastname' => 'Student']);
+        $teacher = $this->getDataGenerator()->create_and_enrol(
+            $course,
+            'teacher',
+            ['firstname' => 'Terry', 'lastname' => 'Teacher']
+        );
+        [$cm, $miniapp] = $this->create_essay($course);
+        $this->setUser($student);
+        self::call($miniapp, $cm, 'student', 'save', ['answers' => ['fruit' => 'a', 'essay' => 'Because'], 'finish' => true]);
+        $record = attempts::get_last($cm, $student->id);
+        $this->setUser($teacher);
+        $messages = $this->redirectMessages();
+        $grade = fn(array $data): array => self::call($miniapp, $cm, 'teacher', 'grade', [
+            'userid' => (int)$student->id,
+            'attempt' => 1,
+            'timemodified' => (int)$record->timemodified,
+        ] + $data);
+
+        $result = $grade(['marks' => ['essay' => ['mark' => 1, 'comment' => 'Short']]]);
+        $this->assertSame((int)$student->id, $result['userid']);
+        $this->assertSame('Sam Student', $result['fullname']);
+        $this->assertFalse($result['needsgrading']);
+        $this->assertEquals(3, $result['score']);
+        $this->assertSame('Terry Teacher', $result['grader']);
+        $this->assertEquals(
+            ['mark' => 1, 'maxmark' => 2, 'correct' => false, 'manual' => true, 'teacher' => true, 'comment' => 'Short'],
+            $result['marks']['essay']
+        );
+        $this->assertEquals(0.75, (float)attempts::get_last($cm, $student->id)->rawgrade);
+        $grades = grade_get_grades($course->id, 'mod', 'miniapp', $miniapp->id, $student->id);
+        $this->assertEquals(7.5, $grades->items[0]->grades[$student->id]->grade);
+        $this->assertCount(1, $messages->get_messages());
+
+        // The attempt comment alone keeps the marks.
+        $result = $grade(['comment' => ' Well done ']);
+        $this->assertSame('Well done', $result['comment']);
+        $this->assertEquals(1, $result['marks']['essay']['mark']);
+        $this->assertSame('Short', $result['marks']['essay']['comment']);
+
+        // Clearing a mark keeps its comment, and the attempt needs grading again.
+        $result = $grade(['marks' => ['essay' => ['mark' => null]]]);
+        $this->assertNull($result['marks']['essay']['mark']);
+        $this->assertSame('Short', $result['marks']['essay']['comment']);
+        $this->assertTrue($result['needsgrading']);
+        $this->assertNull($result['score']);
+        $this->assertNull(attempts::get_last($cm, $student->id)->rawgrade);
+
+        // A teacher mark overrides an automatic mark until it is cleared.
+        $result = $grade(['marks' => ['essay' => ['mark' => 2], 'fruit' => ['mark' => 1]]]);
+        $this->assertTrue($result['marks']['fruit']['teacher']);
+        $this->assertFalse($result['marks']['fruit']['correct']);
+        $this->assertEquals(3, $result['score']);
+        $result = $grade(['marks' => ['fruit' => ['mark' => null]]]);
+        $this->assertFalse($result['marks']['fruit']['teacher']);
+        $this->assertEquals(4, $result['score']);
+        $this->assertCount(2, $messages->get_messages());
+
+        // Blank comments are removed.
+        $result = $grade(['comment' => '  ', 'marks' => ['essay' => ['comment' => '']]]);
+        $this->assertNull($result['comment']);
+        $this->assertNull($result['marks']['essay']['comment']);
+        $this->assertEquals(['essay' => ['mark' => 2]], attempts::decode(attempts::get_last($cm, $student->id)->data)['grading']);
+    }
+
+    /**
+     * The call "grade" checks the capability, the data, the attempt and the marks
+     */
+    public function test_grade_call_checks(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $generator = $this->getDataGenerator();
+        $course = $generator->create_course(['groupmode' => SEPARATEGROUPS, 'groupmodeforce' => 1]);
+        $group1 = $generator->create_group(['courseid' => $course->id]);
+        $group2 = $generator->create_group(['courseid' => $course->id]);
+        $student = $generator->create_and_enrol($course, 'student');
+        $other = $generator->create_and_enrol($course, 'student');
+        $teacher = $generator->create_and_enrol($course, 'teacher');
+        $generator->create_group_member(['groupid' => $group1->id, 'userid' => $student->id]);
+        $generator->create_group_member(['groupid' => $group1->id, 'userid' => $teacher->id]);
+        $generator->create_group_member(['groupid' => $group2->id, 'userid' => $other->id]);
+        [$cm, $miniapp] = $this->create_essay($course);
+        foreach ([$student, $other] as $user) {
+            $this->setUser($user);
+            self::call($miniapp, $cm, 'student', 'save', ['answers' => ['fruit' => 'a', 'essay' => 'Because'], 'finish' => true]);
+        }
+        $record = attempts::get_last($cm, $student->id);
+        $base = ['userid' => (int)$student->id, 'attempt' => 1, 'timemodified' => (int)$record->timemodified];
+        $grade = fn(mixed $data): mixed => self::call($miniapp, $cm, 'teacher', 'grade', $data);
+        $this->setUser($teacher);
+
+        $this->assert_error('invalidgradedata', fn() => $grade('x'));
+        $this->assert_error('invalidgradedata', fn() => $grade($base));
+        $this->assert_error('invalidgradedata', fn() => $grade(['attempt' => 1, 'timemodified' => 1, 'comment' => 'x']));
+        $this->assert_error('invalidgradedata', fn() => $grade($base + ['marks' => ['essay' => 2]]));
+        $this->assert_error('invalidgradedata', fn() => $grade($base + ['marks' => ['essay' => ['points' => 2]]]));
+        $this->assert_error('gradeunknownattempt', fn() => $grade(['attempt' => 5] + $base + ['comment' => 'x']));
+        $this->assert_error('gradeunknownattempt', fn() => $grade(['userid' => (int)$other->id] + $base + ['comment' => 'x']));
+        $this->assert_error('attemptchanged', fn() => $grade(['timemodified' => 1] + $base + ['comment' => 'x']));
+        $this->assert_error('gradeunknownquestion', fn() => $grade($base + ['marks' => ['nope' => ['mark' => 1]]]));
+        $this->assert_error('grademark', fn() => $grade($base + ['marks' => ['essay' => ['mark' => 3]]]));
+        $this->assert_error('grademark', fn() => $grade($base + ['marks' => ['essay' => ['mark' => -1]]]));
+        $this->assert_error('grademark', fn() => $grade($base + ['marks' => ['essay' => ['mark' => '2']]]));
+        $this->assert_error('gradecomment', fn() => $grade($base + ['comment' => str_repeat('a', 5001)]));
+        $this->assert_error('gradecomment', fn() => $grade($base + ['marks' => ['essay' => ['comment' => 5]]]));
+        $this->assert_error('backendactionnotsupported', fn() => self::call($miniapp, $cm, 'student', 'grade', $base));
+        $this->assertSame([], grader::get_grading(attempts::decode(attempts::get_last($cm, $student->id)->data)));
+        // A comment of 5000 characters is accepted.
+        $this->assertSame(5000, \core_text::strlen($grade($base + ['comment' => str_repeat('é', 5000)])['comment']));
+
+        // An attempt in progress cannot be graded.
+        $this->setUser($other);
+        self::call($miniapp, $cm, 'student', 'start');
+        $this->setAdminUser();
+        $record = attempts::get_last($cm, $other->id);
+        $this->assert_error('attemptnotfinished', fn() => $grade(['userid' => (int)$other->id,
+            'timemodified' => (int)$record->timemodified] + $base + ['comment' => 'x']));
+
+        // Without the capability.
+        $this->setUser($teacher);
+        $roleid = $DB->get_field('role', 'id', ['shortname' => 'teacher']);
+        assign_capability('mod/miniapp:grade', CAP_PROHIBIT, $roleid, $cm->context->id);
+        $this->assert_error('nopermissions', fn() => $grade($base + ['comment' => 'x']));
     }
 }

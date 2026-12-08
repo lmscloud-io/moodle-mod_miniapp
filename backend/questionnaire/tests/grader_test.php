@@ -82,11 +82,112 @@ final class grader_test extends \advanced_testcase {
         ]]));
         $marks = grader::get_marks($config, ['q1' => 'Yes', 'q2' => 'no', 'q4' => 'yes', 'q5' => 'anything']);
         $this->assertSame([
-            'q1' => ['mark' => 3.0, 'maxmark' => 3.0, 'correct' => true],
-            'q2' => ['mark' => 0.0, 'maxmark' => 1.0, 'correct' => false],
-            'q3' => ['mark' => 0.0, 'maxmark' => 1.0, 'correct' => false],
+            'q1' => ['mark' => 3.0, 'maxmark' => 3.0, 'correct' => true, 'manual' => false, 'teacher' => false, 'comment' => null],
+            'q2' => ['mark' => 0.0, 'maxmark' => 1.0, 'correct' => false, 'manual' => false, 'teacher' => false, 'comment' => null],
+            'q3' => ['mark' => 0.0, 'maxmark' => 1.0, 'correct' => false, 'manual' => false, 'teacher' => false, 'comment' => null],
         ], $marks);
+        $this->assertFalse(grader::needs_grading($marks));
         $this->assertEqualsWithDelta(0.6, grader::get_rawgrade($marks), 0.00001);
         $this->assertNull(grader::get_rawgrade(grader::get_marks(config::parse('{"questions": []}'), [])));
+    }
+
+    /**
+     * A questionnaire with an automatic question and two manual ones
+     *
+     * @return config
+     */
+    private static function manual_config(): config {
+        return config::parse(json_encode(['questions' => [
+            ['id' => 'fruit', 'type' => 'text', 'grading' => ['correct' => ['apple'], 'maxgrade' => 2]],
+            ['id' => 'essay', 'type' => 'text', 'grading' => ['manual' => true, 'maxgrade' => 2]],
+            ['id' => 'small', 'type' => 'text', 'optional' => true, 'grading' => ['manual' => true, 'maxgrade' => 0.3]],
+        ]]));
+    }
+
+    /**
+     * Teacher marks replace the automatic marks, and manual questions without a mark make the attempt need grading
+     */
+    public function test_teacher_marks(): void {
+        $config = self::manual_config();
+        $answers = ['fruit' => 'pear', 'essay' => 'Because'];
+
+        $marks = grader::get_marks($config, $answers);
+        $this->assertSame(
+            ['mark' => null, 'maxmark' => 2.0, 'correct' => null, 'manual' => true, 'teacher' => false, 'comment' => null],
+            $marks['essay']
+        );
+        $this->assertTrue(grader::needs_grading($marks));
+        $this->assertNull(grader::get_rawgrade($marks));
+
+        // Partial marks, full marks for a wrong automatic answer, a sum of floats that reaches the maximum, a comment.
+        $grading = [
+            'fruit' => ['mark' => 2.0, 'comment' => null],
+            'essay' => ['mark' => 1.5, 'comment' => 'Short'],
+            'small' => ['mark' => 0.1 + 0.2, 'comment' => null],
+        ];
+        $marks = grader::get_marks($config, $answers, $grading);
+        $this->assertSame(
+            ['mark' => 2.0, 'maxmark' => 2.0, 'correct' => true, 'manual' => false, 'teacher' => true, 'comment' => null],
+            $marks['fruit']
+        );
+        $this->assertSame(
+            ['mark' => 1.5, 'maxmark' => 2.0, 'correct' => false, 'manual' => true, 'teacher' => true, 'comment' => 'Short'],
+            $marks['essay']
+        );
+        $this->assertTrue($marks['small']['correct']);
+        $this->assertFalse(grader::needs_grading($marks));
+        $this->assertEqualsWithDelta(3.8 / 4.3, grader::get_rawgrade($marks), 0.00001);
+
+        // A mark above the maximum is ignored, and a comment without a mark keeps the automatic mark.
+        $grading = ['essay' => ['mark' => 3.0, 'comment' => null], 'fruit' => ['mark' => null, 'comment' => 'Check spelling']];
+        $marks = grader::get_marks($config, $answers, $grading);
+        $this->assertNull($marks['essay']['mark']);
+        $this->assertFalse($marks['essay']['teacher']);
+        $this->assertSame(0.0, $marks['fruit']['mark']);
+        $this->assertFalse($marks['fruit']['teacher']);
+        $this->assertSame('Check spelling', $marks['fruit']['comment']);
+    }
+
+    /**
+     * The teacher's marks are read from the attempt data, ignoring anything malformed
+     */
+    public function test_get_grading(): void {
+        $this->assertSame([], grader::get_grading(null));
+        $this->assertSame([], grader::get_grading(['answers' => []]));
+        $this->assertSame([], grader::get_grading(['grading' => 'x']));
+        $data = ['grading' => [
+            'q1' => ['mark' => 4, 'comment' => 'Good'],
+            'q2' => ['mark' => 'x', 'comment' => 5],
+            'q3' => 'x',
+            'q4' => ['comment' => 'Only a comment'],
+        ]];
+        $this->assertSame([
+            'q1' => ['mark' => 4.0, 'comment' => 'Good'],
+            'q4' => ['mark' => null, 'comment' => 'Only a comment'],
+        ], grader::get_grading($data));
+        $this->assertSame(
+            ['q1' => ['mark' => 4.0, 'comment' => 'Good'], 'q4' => ['comment' => 'Only a comment']],
+            grader::export_grading(grader::get_grading($data))
+        );
+    }
+
+    /**
+     * After a change of the configuration, a mark above the new maximum is dropped and its comment kept, and the
+     * marks and comments of questions that were removed or are no longer graded are dropped
+     */
+    public function test_clean_grading(): void {
+        $grading = [
+            'essay' => ['mark' => 3.0, 'comment' => 'Long'],
+            'fruit' => ['mark' => 3.0, 'comment' => null],
+            'small' => ['mark' => 0.2, 'comment' => null],
+            'gone' => ['mark' => 1.0, 'comment' => 'Removed'],
+        ];
+        $this->assertSame([
+            'essay' => ['mark' => null, 'comment' => 'Long'],
+            'small' => ['mark' => 0.2, 'comment' => null],
+        ], grader::clean_grading(self::manual_config(), $grading));
+
+        $ungraded = config::parse(json_encode(['questions' => [['id' => 'essay', 'type' => 'text']]]));
+        $this->assertSame([], grader::clean_grading($ungraded, ['essay' => ['mark' => 1.0, 'comment' => 'Good']]));
     }
 }

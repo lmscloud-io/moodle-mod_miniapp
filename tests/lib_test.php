@@ -149,7 +149,12 @@ final class lib_test extends \advanced_testcase {
         $cm = get_fast_modinfo($course)->get_cm($mod->cmid);
         attempts::finish($cm, attempts::start($cm, $student1->id), ['q1' => 'cat'], 0.5);
         attempts::start($cm, $student1->id, ['q1' => 'dog']);
-        attempts::finish($cm, attempts::start($cm, $student2->id), ['q1' => 'fox'], 1.0);
+        $graded = attempts::finish($cm, attempts::start($cm, $student2->id), ['q1' => 'fox'], 1.0);
+        attempts::finish($cm, attempts::start($cm, $student2->id), ['q1' => 'owl'], null, true);
+        // The grader is not enrolled in the course: the backup includes them because they graded an attempt.
+        $grader = $generator->create_user();
+        $DB->update_record('miniapp_attempt', ['id' => $graded->id, 'feedback' => 'Fine', 'graderid' => $grader->id,
+            'timegraded' => 12345]);
 
         // Back up the course with the users, and restore it twice: with and without the users.
         $adminid = get_admin()->id;
@@ -197,7 +202,7 @@ final class lib_test extends \advanced_testcase {
             $records = $DB->get_records('miniapp_attempt', ['miniappid' => $cm->instance], 'userid, attempt');
             return array_values(array_map(fn($a) => [
                 $a->userid, $a->attempt, $a->status, attempts::decode($a->data), $a->rawgrade === null ? null : (float)$a->rawgrade,
-                (bool)$a->timefinished,
+                (bool)$a->timefinished, $a->needsgrading, $a->feedback, $a->graderid, $a->timegraded,
             ], $records));
         };
         $grades = function (\cm_info $cm) use ($student1, $student2): array {
@@ -212,9 +217,10 @@ final class lib_test extends \advanced_testcase {
         $cmusers = $restore(true);
         $this->assertSame(['files/words.txt', 'icon/star.svg'], $files($cmusers));
         $this->assertEquals([
-            [$student1->id, 1, constants::ATTEMPT_STATUS_FINISHED, ['q1' => 'cat'], 0.5, true],
-            [$student1->id, 2, constants::ATTEMPT_STATUS_INPROGRESS, ['q1' => 'dog'], null, false],
-            [$student2->id, 1, constants::ATTEMPT_STATUS_FINISHED, ['q1' => 'fox'], 1.0, true],
+            [$student1->id, 1, constants::ATTEMPT_STATUS_FINISHED, ['q1' => 'cat'], 0.5, true, 0, null, 0, 0],
+            [$student1->id, 2, constants::ATTEMPT_STATUS_INPROGRESS, ['q1' => 'dog'], null, false, 0, null, 0, 0],
+            [$student2->id, 1, constants::ATTEMPT_STATUS_FINISHED, ['q1' => 'fox'], 1.0, true, 0, 'Fine', $grader->id, 12345],
+            [$student2->id, 2, constants::ATTEMPT_STATUS_FINISHED, ['q1' => 'owl'], null, true, 1, null, 0, 0],
         ], $attempts($cmusers));
         $this->assertSame([$student1->id => 5.0, $student2->id => 10.0], $grades($cmusers));
         $this->assertSame([COMPLETION_COMPLETE, COMPLETION_COMPLETE], $completion($cmusers));

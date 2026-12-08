@@ -19,6 +19,8 @@ namespace mod_miniapp;
 #[\PHPUnit\Framework\Attributes\CoversClass(\mod_miniapp\attempts::class)]
 #[\PHPUnit\Framework\Attributes\CoversClass(\mod_miniapp\event\attempt_started::class)]
 #[\PHPUnit\Framework\Attributes\CoversClass(\mod_miniapp\event\attempt_submitted::class)]
+#[\PHPUnit\Framework\Attributes\CoversClass(\mod_miniapp\event\attempt_reopened::class)]
+#[\PHPUnit\Framework\Attributes\CoversClass(\mod_miniapp\event\attempt_graded::class)]
 #[\PHPUnit\Framework\Attributes\CoversFunction('miniapp_update_grades')]
 /**
  * Tests for the attempts of the users
@@ -26,6 +28,8 @@ namespace mod_miniapp;
  * @covers     \mod_miniapp\attempts
  * @covers     \mod_miniapp\event\attempt_started
  * @covers     \mod_miniapp\event\attempt_submitted
+ * @covers     \mod_miniapp\event\attempt_reopened
+ * @covers     \mod_miniapp\event\attempt_graded
  * @covers     ::miniapp_update_grades
  * @package    mod_miniapp
  * @category   test
@@ -262,5 +266,332 @@ final class attempts_test extends \advanced_testcase {
         $this->assertEqualsCanonicalizing([$users['a']->id, $users['c']->id], array_keys(attempts::get_last_finished($cm)));
         $this->setUser($users['nogroup']);
         $this->assertSame([], attempts::get_last_finished($cm));
+    }
+
+    /**
+     * Creates an activity graded out of 10, with completion on submission, and a student and a teacher
+     *
+     * @return array [course, \cm_info, student, teacher]
+     */
+    private function create_graded_activity(): array {
+        global $CFG;
+        require_once($CFG->libdir . '/completionlib.php');
+        require_once($CFG->libdir . '/gradelib.php');
+        $course = $this->getDataGenerator()->create_course(['enablecompletion' => 1]);
+        $student = $this->getDataGenerator()->create_and_enrol($course, 'student', ['firstname' => 'Sam', 'lastname' => 'Student']);
+        $teacher = $this->getDataGenerator()->create_and_enrol(
+            $course,
+            'teacher',
+            ['firstname' => 'Terry', 'lastname' => 'Teacher']
+        );
+        $miniapp = $this->getDataGenerator()->create_module('miniapp', ['course' => $course->id, 'grade' => 10,
+            'completion' => COMPLETION_TRACKING_AUTOMATIC, 'completionsubmit' => 1]);
+        return [$course, get_fast_modinfo($course)->get_cm($miniapp->cmid), $student, $teacher];
+    }
+
+    /**
+     * The gradebook grade of a user
+     *
+     * @param \cm_info $cm
+     * @param int $userid
+     * @return float|null
+     */
+    private static function get_grade(\cm_info $cm, int $userid): ?float {
+        $grades = grade_get_grades($cm->course, 'mod', 'miniapp', $cm->instance, $userid);
+        $grade = $grades->items[0]->grades[$userid]->grade;
+        return $grade === null ? null : (float)$grade;
+    }
+
+    /**
+     * Asserts that a call fails with an error
+     *
+     * @param string $errorcode
+     * @param callable $call
+     */
+    private function assert_error(string $errorcode, callable $call): void {
+        try {
+            $call();
+            $this->fail('Exception expected');
+        } catch (\moodle_exception $e) {
+            $this->assertSame($errorcode, $e->errorcode);
+        }
+    }
+
+    /**
+     * An attempt finished as needing grading has no score, and the submission is complete
+     */
+    public function test_finish_needs_grading(): void {
+        $this->resetAfterTest();
+        [$course, $cm, $student] = $this->create_graded_activity();
+
+        attempts::finish($cm, attempts::start($cm, $student->id), ['answers' => []], 0.8, true);
+        $record = attempts::get_last($cm, $student->id);
+        $this->assertEquals(1, $record->needsgrading);
+        $this->assertNull($record->rawgrade);
+        $exported = attempts::export($record);
+        $this->assertTrue($exported['needsgrading']);
+        $this->assertSame(0, $exported['timegraded']);
+        $this->assertNull(self::get_grade($cm, $student->id));
+        $completion = new \completion_info($course);
+        $this->assertEquals(COMPLETION_COMPLETE, $completion->get_data($cm, false, $student->id)->completionstate);
+    }
+
+    /**
+     * A student reopens an attempt that needs grading until a teacher starts grading it
+     */
+    public function test_reopen(): void {
+        global $DB;
+        $this->resetAfterTest();
+        [$course, $cm, $student, $teacher] = $this->create_graded_activity();
+        $completion = new \completion_info($course);
+        $attempt = attempts::start($cm, $student->id, ['answers' => ['q1' => 'a']]);
+        $attempt = attempts::finish($cm, $attempt, ['answers' => ['q1' => 'b']], null, true);
+
+        $sink = $this->redirectEvents();
+        $reopened = attempts::reopen($cm, $attempt);
+        $record = attempts::get_last($cm, $student->id);
+        $this->assertEquals($record, $reopened);
+        $this->assertSame(constants::ATTEMPT_STATUS_INPROGRESS, $record->status);
+        $this->assertEquals(0, $record->needsgrading);
+        $this->assertEquals(0, $record->timefinished);
+        $this->assertEquals(1, $record->attempt);
+        $this->assertSame(['answers' => ['q1' => 'b']], attempts::decode($record->data));
+        $events = array_values(array_filter($sink->get_events(), fn($e) => $e instanceof event\attempt_reopened));
+        $this->assertCount(1, $events);
+        $this->assertEquals($student->id, $events[0]->relateduserid);
+        $this->assertEquals($record->id, $events[0]->objectid);
+        $this->assertEquals(COMPLETION_INCOMPLETE, $completion->get_data($cm, false, $student->id)->completionstate);
+
+        // An attempt in progress stays as it is.
+        $this->assertEquals($record, attempts::reopen($cm, $record));
+
+        // Once a teacher has started grading it, the attempt cannot be reopened.
+        $attempt = attempts::finish($cm, $record, ['answers' => ['q1' => 'b']], null, true);
+        $DB->set_field('miniapp_attempt', 'graderid', $teacher->id, ['id' => $attempt->id]);
+        $this->assert_error('gradingstarted', fn() => attempts::reopen($cm, $attempt));
+
+        // An attempt that does not need grading cannot be reopened.
+        $second = attempts::finish($cm, attempts::start($cm, $student->id), null, 0.5);
+        $this->assert_error('attemptfinished', fn() => attempts::reopen($cm, $second));
+
+        // Nor can an attempt that waits for grading because the configuration changed.
+        $DB->set_field('miniapp_attempt', 'needsgrading', constants::NEEDSGRADING_LOCKED, ['id' => $second->id]);
+        $this->assert_error('attemptfinished', fn() => attempts::reopen($cm, $second));
+
+        // With another finished attempt, the submission stays complete.
+        $third = attempts::finish($cm, attempts::start($cm, $student->id), null, null, true);
+        attempts::reopen($cm, $third);
+        $this->assertEquals(COMPLETION_COMPLETE, $completion->get_data($cm, false, $student->id)->completionstate);
+    }
+
+    /**
+     * Saving, finishing and grading check the attempt as it is stored, not as the caller last read it
+     */
+    public function test_methods_read_the_record_again(): void {
+        $this->resetAfterTest();
+        [, $cm, $student] = $this->create_graded_activity();
+        $stale = attempts::start($cm, $student->id);
+        attempts::finish($cm, attempts::get_last($cm, $student->id), null, 1.0);
+        $this->assertSame(constants::ATTEMPT_STATUS_INPROGRESS, $stale->status);
+
+        $this->assert_error('attemptfinished', fn() => attempts::save($stale, ['n' => 1]));
+        $this->assert_error('attemptfinished', fn() => attempts::finish($cm, $stale, ['n' => 1], 0.5));
+        $record = attempts::get_last($cm, $student->id);
+        $this->assertEquals(1.0, (float)$record->rawgrade);
+        $this->assertNull(attempts::decode($record->data));
+
+        // Grading checks the status of the stored attempt, here reopened by the student.
+        $waiting = attempts::finish($cm, attempts::start($cm, $student->id), null, null, true);
+        attempts::reopen($cm, $waiting);
+        $timemodified = (int)attempts::get_last($cm, $student->id)->timemodified;
+        $called = false;
+        $update = function () use (&$called): array {
+            $called = true;
+            return ['data' => null, 'rawgrade' => 1.0, 'needsgrading' => false, 'feedback' => null];
+        };
+        $this->assert_error('attemptnotfinished', fn() => attempts::grade($cm, $waiting, $timemodified, $update));
+        $this->assertFalse($called);
+        $this->assertSame(constants::ATTEMPT_STATUS_INPROGRESS, attempts::get_last($cm, $student->id)->status);
+    }
+
+    /**
+     * A teacher grades an attempt: the backend's change, the grader, the gradebook, the event and the message
+     */
+    public function test_grade(): void {
+        global $DB;
+        $this->resetAfterTest();
+        [, $cm, $student, $teacher] = $this->create_graded_activity();
+        $attempt = attempts::finish($cm, attempts::start($cm, $student->id), ['answers' => []], null, true);
+        $timemodified = (int)$attempt->timemodified;
+        $this->setUser($teacher);
+        $messages = $this->redirectMessages();
+        $events = $this->redirectEvents();
+        $update = fn(\stdClass $fresh): array => [
+            'data' => ['answers' => [], 'grading' => ['q1' => ['mark' => 1]]],
+            'rawgrade' => 0.5,
+            'needsgrading' => false,
+            'feedback' => 'Good',
+        ];
+
+        $graded = attempts::grade($cm, $attempt, $timemodified, $update);
+        $record = attempts::get_last($cm, $student->id);
+        $this->assertEquals($record, $graded);
+        $this->assertSame(['answers' => [], 'grading' => ['q1' => ['mark' => 1]]], attempts::decode($record->data));
+        $this->assertEquals(0.5, (float)$record->rawgrade);
+        $this->assertEquals(0, $record->needsgrading);
+        $this->assertSame('Good', $record->feedback);
+        $this->assertEquals($teacher->id, $record->graderid);
+        $this->assertGreaterThan(0, (int)$record->timegraded);
+        $this->assertEquals($timemodified, $record->timemodified);
+        $gradedevents = array_values(array_filter($events->get_events(), fn($e) => $e instanceof event\attempt_graded));
+        $this->assertCount(1, $gradedevents);
+        $this->assertEquals($student->id, $gradedevents[0]->relateduserid);
+        $this->assertEquals($teacher->id, $gradedevents[0]->userid);
+        $this->assertEquals(5.0, self::get_grade($cm, $student->id));
+        $item = \grade_item::fetch(['itemtype' => 'mod', 'itemmodule' => 'miniapp', 'iteminstance' => $cm->instance]);
+        $this->assertEquals(
+            $teacher->id,
+            $DB->get_field('grade_grades', 'usermodified', ['itemid' => $item->id, 'userid' => $student->id])
+        );
+        $sent = $messages->get_messages();
+        $this->assertCount(1, $sent);
+        $this->assertEquals($student->id, $sent[0]->useridto);
+        $this->assertSame('mod_miniapp', $sent[0]->component);
+        $this->assertSame('attemptgraded', $sent[0]->eventtype);
+
+        // Grading the attempt again sends no message.
+        $messages->clear();
+        attempts::grade($cm, $record, $timemodified, $update);
+        $this->assertCount(0, $messages->get_messages());
+
+        // An attempt that still needs grading after the teacher's change sends none either.
+        $second = attempts::finish($cm, attempts::start($cm, $student->id), null, null, true);
+        attempts::grade($cm, $second, (int)$second->timemodified, fn(\stdClass $fresh): array => [
+            'data' => null,
+            'rawgrade' => null,
+            'needsgrading' => true,
+            'feedback' => null,
+        ]);
+        $this->assertCount(0, $messages->get_messages());
+        $this->assertEquals($teacher->id, attempts::get_last($cm, $student->id)->graderid);
+    }
+
+    /**
+     * A teacher cannot grade an attempt that changed since the teacher saw it, or an attempt in progress
+     */
+    public function test_grade_checks(): void {
+        $this->resetAfterTest();
+        [, $cm, $student, $teacher] = $this->create_graded_activity();
+        $attempt = attempts::finish($cm, attempts::start($cm, $student->id), null, null, true);
+        $this->setUser($teacher);
+        $called = false;
+        $update = function (\stdClass $fresh) use (&$called): array {
+            $called = true;
+            return ['data' => null, 'rawgrade' => 1.0, 'needsgrading' => false, 'feedback' => null];
+        };
+
+        $this->assert_error('attemptchanged', fn() => attempts::grade($cm, $attempt, (int)$attempt->timemodified - 1, $update));
+        $inprogress = attempts::reopen($cm, $attempt);
+        $this->assert_error(
+            'attemptnotfinished',
+            fn() => attempts::grade($cm, $inprogress, (int)$inprogress->timemodified, $update)
+        );
+        $this->assertFalse($called);
+    }
+
+    /**
+     * Teachers get every attempt that needs grading, whatever attempts they get otherwise, with its comment and grader
+     */
+    public function test_get_for_teacher_needs_grading(): void {
+        $this->resetAfterTest();
+        [$course, $cm, $student, $teacher] = $this->create_graded_activity();
+        $other = $this->getDataGenerator()->create_and_enrol($course, 'student');
+        attempts::finish($cm, attempts::start($cm, $student->id), null, 1.0);
+        attempts::finish($cm, attempts::start($cm, $student->id), null, null, true);
+        // Both attempts of the other student wait, as after a manual question was added.
+        attempts::finish($cm, attempts::start($cm, $other->id), null, null, true);
+        attempts::finish($cm, attempts::start($cm, $other->id), null, null, true);
+        $this->setUser($teacher);
+        $first = attempts::get_attempt($cm, $student->id, 1);
+        attempts::grade($cm, $first, (int)$first->timemodified, fn(\stdClass $fresh): array => [
+            'data' => null,
+            'rawgrade' => 1.0,
+            'needsgrading' => false,
+            'feedback' => 'Good',
+        ]);
+        $this->assertNull(attempts::get_attempt($cm, $student->id, 3));
+        $keys = fn(array $attempts): array => array_map(fn($a) => [$a['userid'], $a['attempt']], $attempts);
+
+        $best = attempts::get_for_teacher($cm, constants::ATTEMPTS_BEST);
+        $this->assertSame(
+            [[(int)$student->id, 1], [(int)$student->id, 2], [(int)$other->id, 1], [(int)$other->id, 2]],
+            $keys($best)
+        );
+        $this->assertSame('Good', $best[0]['feedback']);
+        $this->assertSame('Terry Teacher', $best[0]['grader']);
+        $this->assertFalse($best[0]['needsgrading']);
+        $this->assertNull($best[1]['feedback']);
+        $this->assertNull($best[1]['grader']);
+        $this->assertTrue($best[1]['needsgrading']);
+        $last = attempts::get_for_teacher($cm, constants::ATTEMPTS_LAST);
+        $this->assertSame([[(int)$student->id, 2], [(int)$other->id, 1], [(int)$other->id, 2]], $keys($last));
+        $this->assertCount(4, attempts::get_for_teacher($cm, constants::ATTEMPTS_ALL));
+    }
+
+    /**
+     * The attempts that need grading are counted for the participants that the teacher can see
+     */
+    public function test_count_needs_grading(): void {
+        $this->resetAfterTest();
+        $generator = $this->getDataGenerator();
+        $course = $generator->create_course(['groupmode' => SEPARATEGROUPS, 'groupmodeforce' => 1]);
+        $miniapp = $generator->create_module('miniapp', ['course' => $course->id]);
+        $cm = get_fast_modinfo($course)->get_cm($miniapp->cmid);
+        $group1 = $generator->create_group(['courseid' => $course->id]);
+        $group2 = $generator->create_group(['courseid' => $course->id]);
+        $users = [];
+        foreach (['s1' => $group1, 's2' => $group2, 'teacher' => $group1] as $name => $group) {
+            $users[$name] = $generator->create_and_enrol($course, $name === 'teacher' ? 'teacher' : 'student');
+            $generator->create_group_member(['groupid' => $group->id, 'userid' => $users[$name]->id]);
+        }
+        global $DB;
+        attempts::finish($cm, attempts::start($cm, $users['s1']->id), null, null, true);
+        $locked = attempts::finish($cm, attempts::start($cm, $users['s1']->id), null, null, true);
+        $DB->set_field('miniapp_attempt', 'needsgrading', constants::NEEDSGRADING_LOCKED, ['id' => $locked->id]);
+        attempts::finish($cm, attempts::start($cm, $users['s1']->id), null, 0.5);
+        attempts::finish($cm, attempts::start($cm, $users['s2']->id), null, null, true);
+
+        $this->setUser($users['teacher']);
+        $this->assertSame(2, attempts::count_needs_grading($cm));
+        $this->setAdminUser();
+        $this->assertSame(3, attempts::count_needs_grading($cm));
+    }
+
+    /**
+     * Teachers grade the active participants of their groups
+     */
+    public function test_can_see_participant(): void {
+        $this->resetAfterTest();
+        $generator = $this->getDataGenerator();
+        $course = $generator->create_course(['groupmode' => SEPARATEGROUPS, 'groupmodeforce' => 1]);
+        $miniapp = $generator->create_module('miniapp', ['course' => $course->id]);
+        $cm = get_fast_modinfo($course)->get_cm($miniapp->cmid);
+        $group1 = $generator->create_group(['courseid' => $course->id]);
+        $group2 = $generator->create_group(['courseid' => $course->id]);
+        $roles = ['s1' => 'student', 's2' => 'student', 'teacher' => 'teacher', 'editor' => 'editingteacher'];
+        $users = [];
+        foreach ($roles as $name => $role) {
+            $users[$name] = $generator->create_and_enrol($course, $role);
+            $group = $name === 's2' ? $group2 : $group1;
+            $generator->create_group_member(['groupid' => $group->id, 'userid' => $users[$name]->id]);
+        }
+
+        $this->setUser($users['teacher']);
+        $this->assertTrue(attempts::can_see_participant($cm, $users['s1']->id));
+        $this->assertFalse(attempts::can_see_participant($cm, $users['s2']->id));
+        $this->assertFalse(attempts::can_see_participant($cm, $users['editor']->id));
+        // A teacher who can access all groups sees the second group too.
+        $this->setUser($users['editor']);
+        $this->assertTrue(attempts::can_see_participant($cm, $users['s2']->id));
     }
 }

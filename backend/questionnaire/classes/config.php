@@ -85,7 +85,10 @@ class config {
     public const OPTION_KEYS = ['id', 'display'];
 
     /** @var string[] Allowed keys in the grading data of a question */
-    public const GRADING_KEYS = ['correct', 'maxgrade', 'casesensitive'];
+    public const GRADING_KEYS = ['correct', 'maxgrade', 'casesensitive', 'manual'];
+
+    /** @var int Maximum length of a comment of the teacher, in characters */
+    public const COMMENT_LIMIT = 5000;
 
     /** @var \stdClass[] questions as in the configuration, in their order */
     public array $questions = [];
@@ -305,6 +308,18 @@ class config {
         if (isset($grading->maxgrade) && (!self::is_number($grading->maxgrade) || $grading->maxgrade < 0)) {
             return get_string('gradingmaxgrade', 'miniappbackend_questionnaire');
         }
+        if (isset($grading->manual) && !is_bool($grading->manual)) {
+            return get_string('mustbeboolean', 'miniappbackend_questionnaire', 'grading.manual');
+        }
+        if (!empty($grading->manual)) {
+            if (isset($grading->correct) || isset($grading->casesensitive)) {
+                return get_string('gradingmanual', 'miniappbackend_questionnaire');
+            }
+            if (isset($grading->maxgrade) && $grading->maxgrade <= 0) {
+                return get_string('gradingmanualmaxgrade', 'miniappbackend_questionnaire');
+            }
+            return null;
+        }
         if (isset($grading->casesensitive) && ($question->type !== self::TYPE_TEXT || !is_bool($grading->casesensitive))) {
             return get_string('gradingcasesensitive', 'miniappbackend_questionnaire');
         }
@@ -364,13 +379,23 @@ class config {
     }
 
     /**
+     * Whether the teacher grades a question by hand
+     *
+     * @param \stdClass $question
+     * @return bool
+     */
+    public static function is_manual(\stdClass $question): bool {
+        return !empty($question->grading->manual);
+    }
+
+    /**
      * Maximum mark of a question, 0 if it is not graded
      *
      * @param \stdClass $question
      * @return float
      */
     public static function get_maxmark(\stdClass $question): float {
-        if (!isset($question->grading->correct)) {
+        if (!self::is_manual($question) && !isset($question->grading->correct)) {
             return 0.0;
         }
         return (float)($question->grading->maxgrade ?? 1);

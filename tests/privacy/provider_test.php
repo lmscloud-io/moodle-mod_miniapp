@@ -47,13 +47,16 @@ final class provider_test extends \core_privacy\tests\provider_testcase {
     protected $student2;
     /** @var \stdClass student with only a key in the second activity */
     protected $student3;
+    /** @var \stdClass teacher who graded the first attempt of the first student */
+    protected $teacher;
 
     /**
      * Two activities, the first student has two attempts in the first and one in the second, the second student one
      * attempt in the first activity; the keys of the files of the first activity for the first two students, and of
-     * the second activity for the third student
+     * the second activity for the third student; a teacher graded the first attempt of the first student
      */
     protected function setUp(): void {
+        global $DB;
         parent::setUp();
         $this->resetAfterTest();
         $generator = $this->getDataGenerator();
@@ -66,9 +69,12 @@ final class provider_test extends \core_privacy\tests\provider_testcase {
         $this->student1 = $generator->create_and_enrol($this->course, 'student');
         $this->student2 = $generator->create_and_enrol($this->course, 'student');
         $this->student3 = $generator->create_and_enrol($this->course, 'student');
+        $this->teacher = $generator->create_and_enrol($this->course, 'teacher');
 
         $attempt = attempts::start($this->cm1, $this->student1->id, ['answers' => ['q1' => 'a']]);
-        attempts::finish($this->cm1, $attempt, ['answers' => ['q1' => 'b']], 0.5);
+        $attempt = attempts::finish($this->cm1, $attempt, ['answers' => ['q1' => 'b']], 0.5);
+        $DB->update_record('miniapp_attempt', ['id' => $attempt->id, 'feedback' => 'Good',
+            'graderid' => $this->teacher->id, 'timegraded' => time()]);
         attempts::start($this->cm1, $this->student1->id, ['answers' => ['q1' => 'c']]);
         attempts::start($this->cm2, $this->student1->id);
         attempts::start($this->cm1, $this->student2->id, ['answers' => ['q1' => 'd']]);
@@ -100,12 +106,12 @@ final class provider_test extends \core_privacy\tests\provider_testcase {
             $tables[$item->get_name()] = array_keys($item->get_privacy_fields());
         }
         $this->assertEqualsCanonicalizing(['userid', 'attempt', 'status', 'data', 'rawgrade', 'timecreated',
-            'timemodified', 'timefinished'], $tables['miniapp_attempt']);
+            'timemodified', 'timefinished', 'needsgrading', 'feedback', 'graderid', 'timegraded'], $tables['miniapp_attempt']);
         $this->assertArrayHasKey('core_userkey', $tables);
     }
 
     /**
-     * The contexts of a user are the activities where they have attempts or keys
+     * The contexts of a user are the activities where they have attempts or keys, or graded attempts
      */
     public function test_get_contexts_for_userid(): void {
         $contextids = provider::get_contexts_for_userid($this->student1->id)->get_contextids();
@@ -114,17 +120,22 @@ final class provider_test extends \core_privacy\tests\provider_testcase {
         $this->assertEquals([$this->cm1->context->id], array_values($contextids));
         $contextids = provider::get_contexts_for_userid($this->student3->id)->get_contextids();
         $this->assertEquals([$this->cm2->context->id], array_values($contextids));
+        $contextids = provider::get_contexts_for_userid($this->teacher->id)->get_contextids();
+        $this->assertEquals([$this->cm1->context->id], array_values($contextids));
         $user = $this->getDataGenerator()->create_and_enrol($this->course, 'student');
         $this->assertEmpty(provider::get_contexts_for_userid($user->id)->get_contextids());
     }
 
     /**
-     * The users of an activity are those with attempts or keys in it
+     * The users of an activity are those with attempts or keys in it, and the graders of the attempts
      */
     public function test_get_users_in_context(): void {
         $userlist = new userlist($this->cm1->context, 'mod_miniapp');
         provider::get_users_in_context($userlist);
-        $this->assertEqualsCanonicalizing([$this->student1->id, $this->student2->id], $userlist->get_userids());
+        $this->assertEqualsCanonicalizing(
+            [$this->student1->id, $this->student2->id, $this->teacher->id],
+            $userlist->get_userids()
+        );
 
         $userlist = new userlist($this->cm2->context, 'mod_miniapp');
         provider::get_users_in_context($userlist);
@@ -154,11 +165,17 @@ final class provider_test extends \core_privacy\tests\provider_testcase {
         $this->assertEquals(['answers' => ['q1' => 'b']], $first->data);
         $this->assertEquals(0.5, $first->rawgrade);
         $this->assertNotEmpty($first->timefinished);
+        $this->assertEquals(get_string('no'), $first->needsgrading);
+        $this->assertEquals('Good', $first->feedback);
+        $this->assertNotEmpty($first->timegraded);
+        $this->assertObjectNotHasProperty('graderid', $first);
         $second = $writer->get_data([$path, 2]);
         $this->assertEquals('inprogress', $second->status);
         $this->assertEquals(['answers' => ['q1' => 'c']], $second->data);
         $this->assertNull($second->rawgrade);
         $this->assertNull($second->timefinished);
+        $this->assertNull($second->feedback);
+        $this->assertNull($second->timegraded);
 
         // The other student's attempt is not exported.
         $this->assertEmpty($writer->get_data([$path, 3]));
@@ -173,6 +190,31 @@ final class provider_test extends \core_privacy\tests\provider_testcase {
         $this->assertEquals($this->cm2->name, $writer->get_data([])->name ?? null);
         $this->assertCount(1, $writer->get_related_data([], 'userkeys')->keys);
         $this->assertEmpty($writer->get_data([$path, 1]));
+
+        // The teacher gets the attempts they graded, without the answers.
+        $attempt = attempts::get_attempt($this->cm1, $this->student1->id, 1);
+        writer::reset();
+        $this->export_context_data_for_user($this->teacher->id, $this->cm1->context, 'mod_miniapp');
+        $writer = writer::with_context($this->cm1->context);
+        $graded = $writer->get_data([get_string('privacy:gradedattempts', 'mod_miniapp'), $attempt->id]);
+        $this->assertEquals(1, $graded->attempt);
+        $this->assertEquals('Good', $graded->feedback);
+        $this->assertNotEmpty($graded->timegraded);
+        $this->assertObjectNotHasProperty('data', $graded);
+        $this->assertEmpty($writer->get_data([$path, 1]));
+    }
+
+    /**
+     * Deleting the data of a grader leaves the grading of the attempts, which belongs to the students
+     */
+    public function test_delete_grader_keeps_grading(): void {
+        $attempt = attempts::get_attempt($this->cm1, $this->student1->id, 1);
+        provider::delete_data_for_user(new approved_contextlist($this->teacher, 'mod_miniapp', [$this->cm1->context->id]));
+        provider::delete_data_for_users(new approved_userlist($this->cm1->context, 'mod_miniapp', [$this->teacher->id]));
+        $record = attempts::get_attempt($this->cm1, $this->student1->id, 1);
+        $this->assertEquals($attempt, $record);
+        $this->assertEquals($this->teacher->id, $record->graderid);
+        $this->assertSame('Good', $record->feedback);
     }
 
     /**
