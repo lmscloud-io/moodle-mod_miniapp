@@ -30,14 +30,24 @@ use core_external\external_api;
  */
 final class get_backends_test extends \advanced_testcase {
     /**
-     * The installed backends are returned with their instructions
+     * Calls the function as the current user
+     *
+     * @return array the response of call_external_function()
+     */
+    private static function call(): array {
+        $_POST['sesskey'] = sesskey();
+        return external_api::call_external_function('mod_miniapp_get_backends', []);
+    }
+
+    /**
+     * The installed backends are returned with their instructions to a teacher
      */
     public function test_execute(): void {
         $this->resetAfterTest();
-        $this->setUser($this->getDataGenerator()->create_user());
+        $course = $this->getDataGenerator()->create_course();
+        $this->setUser($this->getDataGenerator()->create_and_enrol($course, 'editingteacher'));
 
-        $_POST['sesskey'] = sesskey();
-        $response = external_api::call_external_function('mod_miniapp_get_backends', []);
+        $response = self::call();
         $this->assertFalse($response['error']);
         $backends = array_column($response['data']['backends'], null, 'name');
         $this->assertSame('Questionnaire', $backends['questionnaire']['displayname']);
@@ -45,5 +55,37 @@ final class get_backends_test extends \advanced_testcase {
             \miniappbackend_questionnaire\backend::get_instructions(),
             $backends['questionnaire']['instructions']
         );
+    }
+
+    /**
+     * Only users who can add or manage activities in some course get the backends, and site administrators
+     */
+    public function test_capability(): void {
+        $this->resetAfterTest();
+        $course = $this->getDataGenerator()->create_course();
+
+        $this->setUser($this->getDataGenerator()->create_and_enrol($course, 'student'));
+        $response = self::call();
+        $this->assertTrue($response['error']);
+        $this->assertSame('nopermissions', $response['exception']->errorcode);
+
+        $this->setUser($this->getDataGenerator()->create_user());
+        $this->assertTrue(self::call()['error']);
+
+        $this->setAdminUser();
+        $this->assertFalse(self::call()['error']);
+    }
+
+    /**
+     * Nobody gets the backends while Mini app is disabled on the site
+     */
+    public function test_disabled(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        \core\plugininfo\mod::enable_plugin('miniapp', 0);
+        $response = self::call();
+        $this->assertTrue($response['error']);
+        $this->assertSame('plugin_disabled', $response['exception']->errorcode);
+        $this->assertSame('Mini app disabled.', $response['exception']->message);
     }
 }

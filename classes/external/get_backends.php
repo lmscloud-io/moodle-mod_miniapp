@@ -43,10 +43,23 @@ class get_backends extends external_api {
     /**
      * List the backends installed on the site with their instructions
      *
+     * Mini app must be enabled on the site, and the user must be able to add or manage activities in some course.
+     *
      * @return array
      */
     public static function execute(): array {
-        self::validate_context(\context_system::instance());
+        $context = \context_system::instance();
+        self::validate_context($context);
+        if (!array_key_exists('miniapp', \core\plugininfo\mod::get_enabled_plugins())) {
+            throw new \moodle_exception('plugin_disabled', 'core_admin', '', get_string('pluginname', 'mod_miniapp'));
+        }
+        if (
+            !is_siteadmin()
+            && !get_user_capability_course('mod/miniapp:addinstance', null, true, '', '', 1)
+            && !get_user_capability_course('moodle/course:manageactivities', null, true, '', '', 1)
+        ) {
+            throw new \required_capability_exception($context, 'mod/miniapp:addinstance', 'nopermissions', '');
+        }
         return ['backends' => backend::get_installed_backends_instructions()];
     }
 
