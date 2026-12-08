@@ -126,7 +126,7 @@ final class modules_test extends \advanced_testcase {
             'modules' => [
                 ['name' => 'Poll', 'section' => 1, 'content' => '<p>Vote</p>', 'teachercontent' => '<p>Results</p>',
                     'backend' => 'questionnaire', 'backendconfig' => '{"maxattempts": 2}', 'width' => '800px', 'height' => '80vh',
-                    'grade' => 10, 'gradepass' => 6, 'groupmode' => VISIBLEGROUPS],
+                    'grade' => 10, 'gradepass' => 6, 'groupmode' => VISIBLEGROUPS, 'showdescription' => true],
                 ['name' => 'Bad width', 'width' => '100'],
                 ['name' => 'Bad config', 'backendconfig' => '{a: 1}'],
                 ['name' => 'Missing backend', 'backend' => 'nosuchbackend'],
@@ -150,6 +150,7 @@ final class modules_test extends \advanced_testcase {
         $this->assertEquals(6, self::get_grade_item($poll->id, $course->id)->gradepass);
         $groupmode = $DB->get_field('course_modules', 'groupmode', ['id' => $result['modules'][0]['cmid']]);
         $this->assertEquals(VISIBLEGROUPS, $groupmode);
+        $this->assertEquals(1, $DB->get_field('course_modules', 'showdescription', ['id' => $result['modules'][0]['cmid']]));
 
         $defaults = $DB->get_record('miniapp', ['id' => $result['modules'][1]['miniappid']]);
         $this->assertSame('', $defaults->backend);
@@ -157,6 +158,7 @@ final class modules_test extends \advanced_testcase {
         $this->assertSame(['width' => '100%', 'height' => 'auto'], json_decode($defaults->displayconfig, true));
         $groupmode = $DB->get_field('course_modules', 'groupmode', ['id' => $result['modules'][1]['cmid']]);
         $this->assertEquals(SEPARATEGROUPS, $groupmode);
+        $this->assertEquals(0, $DB->get_field('course_modules', 'showdescription', ['id' => $result['modules'][1]['cmid']]));
     }
 
     /**
@@ -186,6 +188,7 @@ final class modules_test extends \advanced_testcase {
         $this->assertArrayNotHasKey('icon', $settings);
         $this->assertSame('questionnaire', $settings['backend']);
         $this->assertEquals(10, $settings['gradepass']);
+        $this->assertFalse($settings['showdescription']);
 
         self::call('mod_miniapp_update_module', ['cmid' => $cmid, 'content' => '<p>Play again</p>']);
         $miniapp = $DB->get_record('miniapp', ['id' => $miniappid]);
@@ -204,11 +207,13 @@ final class modules_test extends \advanced_testcase {
         $this->assertEquals($miniapp, $after);
 
         self::call('mod_miniapp_update_module', ['cmid' => $cmid, 'height' => '70vh', 'gradepass' => 15,
-            'studentviewlabel' => '', 'teacherviewlabel' => 'Results']);
+            'studentviewlabel' => '', 'teacherviewlabel' => 'Results', 'showdescription' => true]);
         $miniapp = $DB->get_record('miniapp', ['id' => $miniappid]);
         $expected = ['width' => '90vw', 'height' => '70vh', 'teacherviewlabel' => 'Results'];
         $this->assertSame($expected, json_decode($miniapp->displayconfig, true));
         $this->assertEquals(15, self::get_grade_item($miniappid, $course->id)->gradepass);
+        $this->assertEquals(1, $DB->get_field('course_modules', 'showdescription', ['id' => $cmid]));
+        $this->assertTrue(self::call('mod_miniapp_pre_update', ['cmid' => $cmid])['showdescription']);
     }
 
     /**

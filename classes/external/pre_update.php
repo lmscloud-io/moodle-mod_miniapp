@@ -84,6 +84,7 @@ class pre_update extends external_api {
             'intro' => $miniapp->intro,
             'introformat' => (int)$miniapp->introformat,
             'visible' => !$cm->visible ? 0 : ($cm->visibleoncoursepage ? 1 : -1),
+            'showdescription' => (bool)$cm->showdescription,
             'idnumber' => (string)$cm->idnumber,
             'lang' => (string)$cm->lang,
             'tags' => array_values(\core_tag_tag::get_item_tags_array('core', 'course_modules', $cm->id)),
@@ -129,6 +130,7 @@ class pre_update extends external_api {
                 PARAM_INT,
                 '1 = shown on the course page, 0 = hidden, -1 = available but not shown on the course page'
             ),
+            'showdescription' => new external_value(PARAM_BOOL, 'Whether the course page shows the description'),
             'idnumber' => new external_value(PARAM_RAW, 'ID number'),
             'lang' => new external_value(PARAM_RAW, 'Forced language, empty when none'),
             'tags' => new external_multiple_structure(new external_value(PARAM_TAG, 'Tag name'), 'Tags'),
