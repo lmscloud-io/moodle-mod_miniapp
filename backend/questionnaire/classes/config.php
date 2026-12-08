@@ -47,6 +47,15 @@ class config {
     /** @var string Question type: a number */
     public const TYPE_NUMBER = 'number';
 
+    /** @var string Question type: files that the user uploads, kept with the attempt */
+    public const TYPE_FILE = 'file';
+
+    /** @var string[] Question types that are only graded by hand and never in the answer statistics */
+    public const MANUAL_ONLY_TYPES = [self::TYPE_RAWTEXT, self::TYPE_FILE];
+
+    /** @var int Maximum number of files in the answer to a file question */
+    public const MAXFILES_MAX = 20;
+
     /** @var string Review after an attempt: nothing */
     public const REVIEW_NONE = 'none';
 
@@ -90,6 +99,7 @@ class config {
         self::TYPE_HTML => ['limit'],
         self::TYPE_RAWTEXT => ['limit'],
         self::TYPE_NUMBER => ['min', 'max', 'step'],
+        self::TYPE_FILE => ['accept', 'maxfiles', 'maxbytes'],
     ];
 
     /** @var string[] Allowed keys in an option of a choice question */
@@ -250,8 +260,8 @@ class config {
         if (isset($question->stats) && !is_bool($question->stats)) {
             return get_string('mustbeboolean', 'miniappbackend_questionnaire', 'stats');
         }
-        if ($question->type === self::TYPE_RAWTEXT && !empty($question->stats)) {
-            return get_string('questionrawtextstats', 'miniappbackend_questionnaire');
+        if (in_array($question->type, self::MANUAL_ONLY_TYPES, true) && !empty($question->stats)) {
+            return get_string('questionnostats', 'miniappbackend_questionnaire', $question->type);
         }
         foreach (self::OBJECT_KEYS as $key) {
             if (isset($question->$key) && !$question->$key instanceof \stdClass) {
@@ -300,6 +310,25 @@ class config {
             if (!is_int($question->limit) || $question->limit < 1 || $question->limit > self::TEXT_LIMIT_MAX) {
                 return get_string('questionlimit', 'miniappbackend_questionnaire', self::TEXT_LIMIT_MAX);
             }
+        } else if ($question->type === self::TYPE_FILE) {
+            $accept = $question->accept ?? null;
+            $valid = is_array($accept) && $accept;
+            foreach ($valid ? $accept : [] as $type) {
+                $valid = $valid && is_string($type) && trim($type) !== '';
+            }
+            if (!$valid) {
+                return get_string('questionfileaccept', 'miniappbackend_questionnaire');
+            }
+            if ($unknown = (new \core_form\filetypes_util())->get_unknown_file_types($accept)) {
+                return get_string('questionfileunknowntypes', 'miniappbackend_questionnaire', implode(', ', $unknown));
+            }
+            $maxfiles = $question->maxfiles ?? 1;
+            if (!is_int($maxfiles) || $maxfiles < 1 || $maxfiles > self::MAXFILES_MAX) {
+                return get_string('questionfilemaxfiles', 'miniappbackend_questionnaire', self::MAXFILES_MAX);
+            }
+            if (property_exists($question, 'maxbytes') && (!is_int($question->maxbytes) || $question->maxbytes < 1)) {
+                return get_string('questionfilemaxbytes', 'miniappbackend_questionnaire');
+            }
         }
 
         return isset($question->grading) ? self::validate_grading($question) : null;
@@ -325,8 +354,11 @@ class config {
         if (isset($grading->manual) && !is_bool($grading->manual)) {
             return get_string('mustbeboolean', 'miniappbackend_questionnaire', 'grading.manual');
         }
-        if ($question->type === self::TYPE_RAWTEXT && (isset($grading->correct) || isset($grading->casesensitive))) {
-            return get_string('gradingrawtext', 'miniappbackend_questionnaire');
+        if (
+            in_array($question->type, self::MANUAL_ONLY_TYPES, true)
+            && (isset($grading->correct) || isset($grading->casesensitive))
+        ) {
+            return get_string('gradingmanualonly', 'miniappbackend_questionnaire', $question->type);
         }
         if (!empty($grading->manual)) {
             if (isset($grading->correct) || isset($grading->casesensitive)) {
@@ -430,6 +462,41 @@ class config {
     }
 
     /**
+     * The extensions that a file question accepts, for the accept attribute of a file input
+     *
+     * @param \stdClass $question a file question
+     * @return string the extensions joined with commas, such as ".jpg,.png"; empty if any file is accepted
+     */
+    public static function get_accept(\stdClass $question): string {
+        $util = new \core_form\filetypes_util();
+        if (in_array('*', $util->normalize_file_types($question->accept), true)) {
+            return '';
+        }
+        return implode(',', $util->expand($question->accept));
+    }
+
+    /**
+     * Maximum number of files in the answer to a file question
+     *
+     * @param \stdClass $question a file question
+     * @return int
+     */
+    public static function get_maxfiles(\stdClass $question): int {
+        return $question->maxfiles ?? 1;
+    }
+
+    /**
+     * Maximum size of a file in the answer to a file question
+     *
+     * @param \stdClass $question a file question
+     * @param int $limit the limit of the site and the course, see get_max_upload_file_size()
+     * @return int the smaller of the limit of the question, if it has one, and the given limit, in bytes
+     */
+    public static function get_maxbytes(\stdClass $question, int $limit): int {
+        return isset($question->maxbytes) && ($limit <= 0 || $question->maxbytes < $limit) ? $question->maxbytes : $limit;
+    }
+
+    /**
      * Whether a text has an HTML tag: "<" followed by a letter, "/", "!" or "?", where the HTML parser starts an
      * element, an end tag, a comment or a declaration
      *
@@ -461,17 +528,22 @@ class config {
      * without the grading data.
      *
      * @param string $view constants::VIEW_STUDENT or constants::VIEW_TEACHER
-     * @return \stdClass[]
+     * @param int $filelimit the limit of the site and the course for uploaded files, see get_maxbytes()
+     * @return \stdClass[] with the limits of text and file questions, and the accepted extensions of file questions
      */
-    public function export_questions(string $view): array {
+    public function export_questions(string $view, int $filelimit = 0): array {
         $hidden = $view === constants::VIEW_TEACHER ? ['grading'] : self::HIDDEN_KEYS;
-        return array_map(function (\stdClass $question) use ($hidden) {
+        return array_map(function (\stdClass $question) use ($hidden, $filelimit) {
             $copy = clone $question;
             foreach ($hidden as $key) {
                 unset($copy->$key);
             }
             if (in_array($question->type, self::TEXT_TYPES, true)) {
                 $copy->limit = self::get_text_limit($question);
+            } else if ($question->type === self::TYPE_FILE) {
+                $copy->accept = self::get_accept($question);
+                $copy->maxfiles = self::get_maxfiles($question);
+                $copy->maxbytes = self::get_maxbytes($question, $filelimit);
             }
             return $copy;
         }, $this->questions);

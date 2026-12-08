@@ -17,6 +17,7 @@
 namespace miniappbackend_questionnaire;
 
 use core_external\external_api;
+use mod_miniapp\app_files;
 use mod_miniapp\attempts;
 
 #[\PHPUnit\Framework\Attributes\CoversClass(\miniappbackend_questionnaire\backend::class)]
@@ -1231,5 +1232,286 @@ final class backend_test extends \advanced_testcase {
         $roleid = $DB->get_field('role', 'id', ['shortname' => 'teacher']);
         assign_capability('mod/miniapp:grade', CAP_PROHIBIT, $roleid, $cm->context->id);
         $this->assert_error('nopermissions', fn() => $grade($base + ['comment' => 'x']));
+    }
+
+    /**
+     * Creates a questionnaire with a photo question, graded by hand, and an optional question for documents
+     *
+     * @param \stdClass $course
+     * @param array $settings settings of the configuration
+     * @param bool $manual whether the photo is graded by hand
+     * @return array [\cm_info, record from the miniapp table]
+     */
+    private function create_file_questionnaire(\stdClass $course, array $settings = [], bool $manual = true): array {
+        global $DB;
+        $config = json_encode(['questions' => [
+            ['id' => 'photo', 'type' => 'file', 'accept' => ['web_image'], 'maxfiles' => 2, 'maxbytes' => 100]
+                + ($manual ? ['grading' => ['manual' => true]] : []),
+            ['id' => 'docs', 'type' => 'file', 'accept' => ['document'], 'optional' => true, 'maxfiles' => 3],
+        ]] + $settings);
+        $miniapp = $this->getDataGenerator()->create_module('miniapp', ['course' => $course->id,
+            'backend' => 'questionnaire', 'backendconfig' => $config, 'grade' => 10]);
+        return [get_fast_modinfo($course)->get_cm($miniapp->cmid), $DB->get_record('miniapp', ['id' => $miniapp->id])];
+    }
+
+    /**
+     * Creates a file in a new draft area of the current user, as upload.php does
+     *
+     * @param string $filename
+     * @param string $content
+     * @return int the draft item id
+     */
+    private static function create_draft(string $filename, string $content = 'content'): int {
+        global $USER;
+        $draftid = file_get_unused_draft_itemid();
+        get_file_storage()->create_file_from_string([
+            'contextid' => \context_user::instance($USER->id)->id,
+            'component' => 'user',
+            'filearea' => 'draft',
+            'itemid' => $draftid,
+            'filepath' => '/',
+            'filename' => $filename,
+        ], $content);
+        return $draftid;
+    }
+
+    /**
+     * Saves the answer to the photo question
+     *
+     * @param \stdClass $miniapp
+     * @param \cm_info $cm
+     * @param mixed $files the answer
+     * @param bool $finish
+     * @return array the answers of the attempt, as the app receives them
+     */
+    private static function save_photo(\stdClass $miniapp, \cm_info $cm, mixed $files, bool $finish = false): array {
+        $state = self::call($miniapp, $cm, 'student', 'save', ['answers' => ['photo' => $files], 'finish' => $finish]);
+        return $state['attempt']['answers'];
+    }
+
+    /**
+     * An uploaded file moves into the attempt; the attempt stores its name and the app gets it with its URL
+     */
+    public function test_file_answer_save(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $course = $this->getDataGenerator()->create_course();
+        $student = $this->getDataGenerator()->create_and_enrol($course, 'student');
+        [$cm, $miniapp] = $this->create_file_questionnaire($course);
+        $this->setUser($student);
+
+        $init = json_decode(json_encode(backend::create($miniapp)->get_init_data($cm, 'student')), true);
+        $this->assertStringContainsString('.jpg', $init['questions'][0]['accept']);
+        $this->assertSame([2, 100], [$init['questions'][0]['maxfiles'], $init['questions'][0]['maxbytes']]);
+
+        $draftid = self::create_draft('cat.jpg', 'meow');
+        $answers = self::save_photo($miniapp, $cm, [['draftid' => $draftid, 'filename' => 'cat.jpg', 'url' => 'ignored']]);
+        $record = attempts::get_last($cm, $student->id);
+        $this->assertSame(['photo'], array_keys($answers));
+        $this->assertSame(['filename', 'filesize', 'mimetype', 'url'], array_keys($answers['photo'][0]));
+        $this->assertSame(['cat.jpg', 4, 'image/jpeg'], array_slice(array_values($answers['photo'][0]), 0, 3));
+        $this->assertStringContainsString("/attempt/{$record->id}/cat.jpg", $answers['photo'][0]['url']);
+        $this->assertNull(app_files::get_draft_file($draftid, 'cat.jpg'));
+        $this->assertSame(['photo' => [['filename' => 'cat.jpg']]], attempts::decode($record->data)['answers']);
+        $this->assertSame(['cat.jpg'], array_keys(app_files::get_files($cm, $record->id)));
+
+        // Finished, the attempt waits for the teacher to grade the photo.
+        $state = self::call($miniapp, $cm, 'student', 'save', ['answers' => [], 'finish' => true]);
+        $this->assertTrue($state['attempt']['needsgrading']);
+        $this->assertSame('cat.jpg', $state['attempt']['answers']['photo'][0]['filename']);
+        $this->assertTrue($DB->record_exists('miniapp_attempt', ['id' => $record->id, 'status' => 'finished']));
+    }
+
+    /**
+     * The app keeps a file by sending it back, adds new ones, and the files it leaves out are deleted
+     */
+    public function test_file_answer_keep_and_remove(): void {
+        $this->resetAfterTest();
+        $course = $this->getDataGenerator()->create_course();
+        $student = $this->getDataGenerator()->create_and_enrol($course, 'student');
+        [$cm, $miniapp] = $this->create_file_questionnaire($course);
+        $this->setUser($student);
+
+        $answers = self::save_photo($miniapp, $cm, [['draftid' => self::create_draft('cat.jpg', 'one'), 'filename' => 'cat.jpg']]);
+        $answers = self::save_photo($miniapp, $cm, [$answers['photo'][0], ['draftid' => self::create_draft('cat.jpg', 'two'),
+            'filename' => 'cat.jpg']]);
+        $this->assertSame(['cat.jpg', 'cat (1).jpg'], array_column($answers['photo'], 'filename'));
+        $attemptid = (int)attempts::get_last($cm, $student->id)->id;
+        $this->assertSame('two', app_files::get_files($cm, $attemptid)['cat (1).jpg']->get_content());
+
+        // Another question keeps its files when the photo changes.
+        $state = self::call($miniapp, $cm, 'student', 'save', ['answers' => ['docs' => [
+            ['draftid' => self::create_draft('essay.pdf'), 'filename' => 'essay.pdf']]]]);
+        $this->assertSame(['photo', 'docs'], array_keys($state['attempt']['answers']));
+        $answers = self::save_photo($miniapp, $cm, [['filename' => 'cat (1).jpg']]);
+        $this->assertSame(['cat (1).jpg'], array_column($answers['photo'], 'filename'));
+        $this->assertSame(['cat (1).jpg', 'essay.pdf'], array_keys(app_files::get_files($cm, $attemptid)));
+
+        $answers = self::save_photo($miniapp, $cm, []);
+        $this->assertSame(['docs'], array_keys($answers));
+        $this->assertSame(['essay.pdf'], array_keys(app_files::get_files($cm, $attemptid)));
+    }
+
+    /**
+     * A file of the wrong type, too large, not found or one too many fails the save, which changes nothing
+     */
+    public function test_file_answer_errors(): void {
+        $this->resetAfterTest();
+        $course = $this->getDataGenerator()->create_course();
+        $student = $this->getDataGenerator()->create_and_enrol($course, 'student');
+        $other = $this->getDataGenerator()->create_and_enrol($course, 'student');
+        [$cm, $miniapp] = $this->create_file_questionnaire($course);
+        $this->setUser($other);
+        $otherdraft = self::create_draft('theirs.jpg');
+        $this->setUser($student);
+        self::save_photo($miniapp, $cm, [['draftid' => self::create_draft('cat.jpg'), 'filename' => 'cat.jpg']]);
+
+        $text = self::create_draft('notes.txt');
+        $cases = [
+            'type' => [['draftid' => self::create_draft('cat.jpg'), 'filename' => 'cat.jpg'],
+                ['draftid' => $text, 'filename' => 'notes.txt']],
+            'too large' => [['draftid' => self::create_draft('big.jpg', str_repeat('x', 101)), 'filename' => 'big.jpg']],
+            'too many' => [['filename' => 'cat.jpg'], ['draftid' => self::create_draft('a.jpg'), 'filename' => 'a.jpg'],
+                ['draftid' => self::create_draft('b.jpg'), 'filename' => 'b.jpg']],
+            'other user' => [['draftid' => $otherdraft, 'filename' => 'theirs.jpg']],
+            'unknown' => [['filename' => 'nothere.jpg']],
+            'not a list' => 'cat.jpg',
+            'no filename' => [['draftid' => $text]],
+        ];
+        foreach ($cases as $name => $files) {
+            try {
+                self::save_photo($miniapp, $cm, $files);
+                $this->fail('Exception expected: ' . $name);
+            } catch (\moodle_exception $e) {
+                $this->assertSame('invalidanswer', $e->errorcode, $name);
+            }
+        }
+        $attemptid = (int)attempts::get_last($cm, $student->id)->id;
+        $this->assertSame(['cat.jpg'], array_keys(app_files::get_files($cm, $attemptid)));
+        $this->assertNotNull(app_files::get_draft_file($text, 'notes.txt'));
+        $this->setUser($other);
+        $this->assertNotNull(app_files::get_draft_file($otherdraft, 'theirs.jpg'));
+    }
+
+    /**
+     * A finish that fails on a missing answer moves no file, so the app can send the same uploads again
+     */
+    public function test_file_answer_finish_missing(): void {
+        $this->resetAfterTest();
+        $course = $this->getDataGenerator()->create_course();
+        $student = $this->getDataGenerator()->create_and_enrol($course, 'student');
+        [$cm, $miniapp] = $this->create_file_questionnaire($course);
+        $this->setUser($student);
+        $docs = [['draftid' => self::create_draft('essay.pdf'), 'filename' => 'essay.pdf']];
+        try {
+            self::call($miniapp, $cm, 'student', 'save', ['answers' => ['docs' => $docs], 'finish' => true]);
+            $this->fail('Exception expected');
+        } catch (\moodle_exception $e) {
+            $this->assertSame('answersmissing', $e->errorcode);
+        }
+        $this->assertNotNull(app_files::get_draft_file($docs[0]['draftid'], 'essay.pdf'));
+        $attemptid = (int)attempts::get_last($cm, $student->id)->id;
+        $this->assertSame([], app_files::get_files($cm, $attemptid));
+
+        $state = self::call($miniapp, $cm, 'student', 'save', ['answers' => ['docs' => $docs], 'finish' => false]);
+        $this->assertSame('essay.pdf', $state['attempt']['answers']['docs'][0]['filename']);
+        $this->assertSame(['essay.pdf'], array_keys(app_files::get_files($cm, $attemptid)));
+    }
+
+    /**
+     * In a preview the files stay in the draft area, and the app gets them with their draft ids
+     */
+    public function test_file_answer_preview(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $course = $this->getDataGenerator()->create_course();
+        $teacher = $this->getDataGenerator()->create_and_enrol($course, 'editingteacher');
+        [$cm, $miniapp] = $this->create_file_questionnaire($course);
+        $this->setUser($teacher);
+
+        $draftid = self::create_draft('cat.jpg');
+        $answers = self::save_photo($miniapp, $cm, [['draftid' => $draftid, 'filename' => 'cat.jpg']]);
+        $this->assertSame($draftid, $answers['photo'][0]['draftid']);
+        $this->assertStringContainsString("/draft/{$draftid}/cat.jpg", $answers['photo'][0]['url']);
+        $this->assertNotNull(app_files::get_draft_file($draftid, 'cat.jpg'));
+
+        $state = self::call($miniapp, $cm, 'student', 'save', ['answers' => ['photo' => $answers['photo']], 'finish' => true]);
+        $this->assertSame('cat.jpg', $state['attempt']['answers']['photo'][0]['filename']);
+        $this->assertFalse($DB->record_exists('miniapp_attempt', []));
+        $this->assert_error('invalidanswer', fn() => self::save_photo($miniapp, $cm, [['filename' => 'cat.jpg']]));
+    }
+
+    /**
+     * A new attempt that builds on the last one gets its own copies of the files
+     */
+    public function test_file_answer_buildonlast(): void {
+        $this->resetAfterTest();
+        $course = $this->getDataGenerator()->create_course();
+        $student = $this->getDataGenerator()->create_and_enrol($course, 'student');
+        [$cm, $miniapp] = $this->create_file_questionnaire($course, ['maxattempts' => 0, 'buildonlast' => true], false);
+        $this->setUser($student);
+
+        self::save_photo($miniapp, $cm, [['draftid' => self::create_draft('cat.jpg', 'meow'), 'filename' => 'cat.jpg']], true);
+        $first = attempts::get_last($cm, $student->id);
+        $state = self::call($miniapp, $cm, 'student', 'start');
+        $second = attempts::get_last($cm, $student->id);
+        $this->assertNotEquals($first->id, $second->id);
+        $this->assertStringContainsString("/attempt/{$second->id}/cat.jpg", $state['attempt']['answers']['photo'][0]['url']);
+        self::save_photo($miniapp, $cm, []);
+        $this->assertSame([], app_files::get_files($cm, $second->id));
+        $this->assertSame('meow', app_files::get_files($cm, $first->id)['cat.jpg']->get_content());
+    }
+
+    /**
+     * The teacher view gets the files of the attempts with URLs for the teacher
+     */
+    public function test_file_teacher_view(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $course = $this->getDataGenerator()->create_course();
+        $student = $this->getDataGenerator()->create_and_enrol($course, 'student');
+        $teacher = $this->getDataGenerator()->create_and_enrol($course, 'teacher');
+        [$cm, $miniapp] = $this->create_file_questionnaire($course);
+        $this->setUser($student);
+        self::save_photo($miniapp, $cm, [['draftid' => self::create_draft('cat.jpg'), 'filename' => 'cat.jpg']], true);
+        $attemptid = attempts::get_last($cm, $student->id)->id;
+
+        $this->setUser($teacher);
+        $results = self::call($miniapp, $cm, 'teacher', 'results');
+        $file = $results['attempts'][0]['answers']['photo'][0];
+        $this->assertSame('cat.jpg', $file['filename']);
+        $key = $DB->get_field('user_private_key', 'value', ['userid' => $teacher->id, 'instance' => $cm->id]);
+        $this->assertStringContainsString("/{$cm->id}/{$key}/attempt/{$attemptid}/cat.jpg", $file['url']);
+        $this->assertSame('cat.jpg', app_files::get_served_file($cm, "attempt/{$attemptid}/cat.jpg")->get_filename());
+    }
+
+    /**
+     * The student view accepts files up to the largest limit of the file questions
+     */
+    public function test_file_limits(): void {
+        global $CFG;
+        $this->resetAfterTest();
+        $course = $this->getDataGenerator()->create_course();
+        $this->setUser($this->getDataGenerator()->create_and_enrol($course, 'student'));
+        [$cm, $miniapp] = $this->create_file_questionnaire($course);
+        $courselimit = get_max_upload_file_size($CFG->maxbytes, $course->maxbytes);
+        $backend = backend::create($miniapp);
+        // The documents have no limit of their own.
+        $this->assertSame($courselimit, $backend->get_upload_limit($cm, 'student'));
+        $this->assertSame(0, $backend->get_upload_limit($cm, 'teacher'));
+
+        $config = json_decode($miniapp->backendconfig);
+        $config->questions = [$config->questions[0]];
+        $miniapp = self::update_config($cm, $miniapp, (array)$config);
+        $this->assertSame(100, backend::create($miniapp)->get_upload_limit($cm, 'student'));
+
+        $config->questions[] = (object)['id' => 'voice', 'type' => 'file', 'accept' => ['web_audio']];
+        $miniapp = self::update_config($cm, $miniapp, (array)$config);
+        $backend = backend::create($miniapp);
+        $this->assertSame($courselimit, $backend->get_upload_limit($cm, 'student'));
+        $this->assertSame($courselimit, app_files::get_upload_limit($cm, 'student'));
+
+        [$cm, $miniapp] = $this->create_questionnaire($course);
+        $this->assertSame(0, backend::create($miniapp)->get_upload_limit($cm, 'student'));
     }
 }

@@ -205,6 +205,28 @@ class mod_miniapp_mod_form extends moodleform_mod {
     }
 
     /**
+     * Freezes the backend of an activity with user data, which only this backend understands
+     */
+    public function definition_after_data() {
+        parent::definition_after_data();
+        if ($this->is_backend_locked()) {
+            $mform = $this->_form;
+            $mform->hardFreeze('backend');
+            $note = $mform->createElement('static', 'backendlocked', '', get_string('backendlocked', 'miniapp'));
+            $mform->insertElementBefore($note, 'backendconfig');
+        }
+    }
+
+    /**
+     * Whether the activity has user data, so its backend cannot change
+     *
+     * @return bool
+     */
+    protected function is_backend_locked(): bool {
+        return !empty($this->current->instance) && \mod_miniapp\user_data::exists((int)$this->current->instance);
+    }
+
+    /**
      * Validates the form data
      *
      * @param array $data
@@ -219,6 +241,12 @@ class mod_miniapp_mod_form extends moodleform_mod {
         }
         if (!preg_match(\mod_miniapp\constants::HEIGHT_REGEX, trim($data['height'] ?? ''))) {
             $errors['height'] = get_string('invalidheight', 'miniapp');
+        }
+
+        // The frozen select sends nothing, unless the activity got user data after the form was displayed.
+        $submitted = $this->_form->getSubmitValue('backend');
+        if ($submitted !== null && $submitted !== (string)($this->current->backend ?? '') && $this->is_backend_locked()) {
+            $errors['backend'] = get_string('backendlocked', 'miniapp');
         }
 
         $backend = \mod_miniapp\backend::create((object)$data);

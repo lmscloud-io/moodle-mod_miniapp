@@ -30,7 +30,7 @@ class stats {
      * Choice questions list every option in its order, those nobody picked included. Text answers are matched as
      * the grader matches them and shown in their most frequent spelling; html answers are counted and shown as plain
      * text. Numbers are counted by value, rounded to the step of the question if it has one, and shown as first
-     * given. Text and number answers are sorted by count, highest first. Questions with "stats": false and rawtext
+     * given. Text and number answers are sorted by count, highest first. Questions with "stats": false, rawtext and file
      * questions are left out.
      *
      * @param config $config
@@ -40,7 +40,7 @@ class stats {
     public static function count(config $config, array $answersets): \stdClass {
         $result = new \stdClass();
         foreach ($config->questions as $question) {
-            if ((isset($question->stats) && !$question->stats) || $question->type === config::TYPE_RAWTEXT) {
+            if ((isset($question->stats) && !$question->stats) || in_array($question->type, config::MANUAL_ONLY_TYPES, true)) {
                 continue;
             }
             $answers = [];

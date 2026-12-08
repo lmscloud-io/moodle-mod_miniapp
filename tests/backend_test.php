@@ -40,10 +40,64 @@ final class backend_test extends \advanced_testcase {
         $this->assertNull($backend->get_init_data($cm, constants::VIEW_STUDENT));
         $this->assertSame(constants::BRIDGE_DEFAULT_MODULE, $backend->get_page_module());
         $this->assertFalse($backend->show_group_selector($cm));
+        $this->assertSame(0, $backend->get_upload_limit($cm, constants::VIEW_STUDENT));
+
+        // Attempt files: the owner of the attempt, and the users who can view the submissions; no other file area.
+        $student1 = $this->getDataGenerator()->create_and_enrol($course, 'student');
+        $student2 = $this->getDataGenerator()->create_and_enrol($course, 'student');
+        $teacher = $this->getDataGenerator()->create_and_enrol($course, 'teacher');
+        $attempt = attempts::start($cm, $student1->id);
+        $other = $this->getDataGenerator()->create_module('miniapp', ['course' => $course->id]);
+        $otherattempt = attempts::start(get_fast_modinfo($course)->get_cm($other->cmid), $student1->id);
+        $this->setUser($student1);
+        $this->assertTrue($backend->can_view_app_file($cm, constants::ATTEMPT_FILEAREA, $attempt->id));
+        $this->assertFalse($backend->can_view_app_file($cm, constants::ATTEMPT_FILEAREA, $otherattempt->id));
+        $this->assertFalse($backend->can_view_app_file($cm, 'board', $attempt->id));
+        $this->setUser($student2);
+        $this->assertFalse($backend->can_view_app_file($cm, constants::ATTEMPT_FILEAREA, $attempt->id));
+        $this->setUser($teacher);
+        $this->assertTrue($backend->can_view_app_file($cm, constants::ATTEMPT_FILEAREA, $attempt->id));
         $this->assertSame(
             [['error' => get_string('nobackendcalls', 'mod_miniapp')]],
             $backend->handle_calls($cm, constants::VIEW_STUDENT, [['action' => 'ping', 'data' => null]])
         );
+    }
+
+    /**
+     * By default, deleting the data of users deletes their attempts with their files, and nothing of other users
+     */
+    public function test_delete_user_data(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $course = $this->getDataGenerator()->create_course();
+        $miniapp = $this->getDataGenerator()->create_module('miniapp', ['course' => $course->id]);
+        $cm = get_fast_modinfo($course)->get_cm($miniapp->cmid);
+        $student1 = $this->getDataGenerator()->create_and_enrol($course, 'student');
+        $student2 = $this->getDataGenerator()->create_and_enrol($course, 'student');
+        foreach ([$student1, $student2] as $student) {
+            get_file_storage()->create_file_from_string([
+                'contextid' => $cm->context->id,
+                'component' => 'mod_miniapp',
+                'filearea' => constants::ATTEMPT_FILEAREA,
+                'itemid' => attempts::start($cm, $student->id)->id,
+                'filepath' => '/',
+                'filename' => $student->username . '.txt',
+            ], 'x');
+        }
+        $remaining = function () use ($DB, $cm): array {
+            $fs = get_file_storage();
+            $files = $fs->get_area_files($cm->context->id, 'mod_miniapp', constants::ATTEMPT_FILEAREA, false, 'filename', false);
+            return [
+                array_values($DB->get_fieldset('miniapp_attempt', 'userid', ['miniappid' => $cm->instance])),
+                array_values(array_map(fn($file) => $file->get_filename(), $files)),
+            ];
+        };
+        $backend = backend::create($miniapp);
+
+        $backend->delete_user_data($cm, []);
+        $this->assertCount(2, $remaining()[0]);
+        $backend->delete_user_data($cm, [$student1->id]);
+        $this->assertEquals([[$student2->id], [$student2->username . '.txt']], $remaining());
     }
 
     /**

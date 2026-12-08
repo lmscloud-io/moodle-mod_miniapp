@@ -76,7 +76,7 @@ class restore_miniapp_activity_structure_step extends restore_activity_structure
         $data->graderid = $this->get_mappingid('user', $data->graderid ?? 0, 0);
 
         $newitemid = $DB->insert_record('miniapp_attempt', $data);
-        $this->set_mapping('miniapp_attempt', $oldid, $newitemid);
+        $this->set_mapping('miniapp_attempt', $oldid, $newitemid, true);
     }
 
     /**
@@ -84,8 +84,12 @@ class restore_miniapp_activity_structure_step extends restore_activity_structure
      */
     protected function after_execute() {
         // Add miniapp related files, no need to match by itemname (just internally handled context).
-        $this->add_related_files('mod_miniapp', 'intro', null);
-        $this->add_related_files('mod_miniapp', \mod_miniapp\constants::FILEAREA, null);
-        $this->add_related_files('mod_miniapp', \mod_miniapp\constants::ICON_FILEAREA, null);
+        foreach (\mod_miniapp\constants::ACTIVITY_FILEAREAS as $filearea) {
+            $this->add_related_files('mod_miniapp', $filearea, null);
+        }
+        // The files of the app have the ids of the records of their tables, mapped under the names of the tables.
+        foreach (\mod_miniapp\constants::APP_FILEAREAS as $filearea => $table) {
+            $this->add_related_files('mod_miniapp', $filearea, $table);
+        }
     }
 }

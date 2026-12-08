@@ -17,7 +17,9 @@
  * Page side of the bridge between the mini app in its sandboxed frame and its backend.
  *
  * The app connects with a MessageChannel (js/miniapp.js in the frame). This module gives the app the initial
- * data, hands each call of the app to the backend's page module and posts the results back. The page module
+ * data, hands each call of the app to the backend's page module and posts the results back. It sends the files
+ * that the app uploads to upload.php, with the progress and the result. It records audio or video for the app,
+ * which cannot use the camera or the microphone in its frame, and uploads the recording. The page module
  * decides how the calls reach the server; the default is mod_miniapp/transport. A frame with the height auto
  * gets the height of the document that the app reports. The app gets the colour mode of the page when it
  * connects and whenever it changes.
@@ -26,6 +28,8 @@
  * @copyright  Marina Glancy
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
+
+import {getString} from 'core/str';
 
 /**
  * Connect the mini app in the frame to the backend's page module.
@@ -53,6 +57,77 @@ export const init = (frameid, pagemodule) => {
         }
     };
 
+    // The upload has the session of the page, which the frame does not have. The parameters go in the URL, so that
+    // the server gets them even when the file is larger than it accepts.
+    const upload = (id, blob, filename) => {
+        const result = (data) => post({type: 'result', id, ...data});
+        const fail = () => getString('uploadfailed', 'mod_miniapp')
+            .then((error) => result({error}))
+            .catch(() => result({error: 'The file could not be uploaded.'}));
+        const params = new URLSearchParams({cmid: config.cmid, view: config.view, sesskey: M.cfg.sesskey});
+        const form = new FormData();
+        form.append('file', blob, filename || 'file');
+        const request = new XMLHttpRequest();
+        request.upload.addEventListener('progress', (event) => {
+            if (event.lengthComputable) {
+                port.postMessage({type: 'progress', id, loaded: event.loaded, total: event.total});
+            }
+        });
+        request.addEventListener('load', () => {
+            let response = null;
+            try {
+                response = JSON.parse(request.responseText);
+            } catch (error) {
+                response = null;
+            }
+            if (response && typeof response.error === 'string') {
+                result({error: response.error});
+            } else if (response && typeof response.url === 'string') {
+                result({result: response});
+            } else {
+                fail();
+            }
+        });
+        request.addEventListener('error', fail);
+        request.open('POST', M.cfg.wwwroot + '/mod/miniapp/upload.php?' + params.toString());
+        request.send(form);
+    };
+
+    // The dialog does not open for a user who cannot upload the recording, and opens once at a time: another request
+    // while it is open gets null, as if the user closed it.
+    let recording = false;
+    const record = (message) => {
+        if (!(config.uploadlimit > 0)) {
+            post({type: 'result', id: message.id, error: config.uploaderror});
+            return;
+        }
+        if (recording) {
+            post({type: 'result', id: message.id, result: null});
+            return;
+        }
+        recording = true;
+        const positive = (value) => (Number.isFinite(value) && value > 0 ? value : 0);
+        import('mod_miniapp/recorder')
+            .then((recorder) => recorder.record({
+                video: message.video === true,
+                maxbytes: Math.min(positive(message.maxbytes) || config.uploadlimit, config.uploadlimit),
+                maxseconds: positive(message.maxseconds),
+            }))
+            .then((result) => {
+                recording = false;
+                if (result) {
+                    upload(message.id, result.blob, result.filename);
+                } else {
+                    post({type: 'result', id: message.id, result: null});
+                }
+                return null;
+            })
+            .catch((error) => {
+                recording = false;
+                post({type: 'result', id: message.id, error: (error && error.message) || String(error)});
+            });
+    };
+
     const handle = pagemodule.init({
         cmid: config.cmid,
         view: config.view,
@@ -69,6 +144,14 @@ export const init = (frameid, pagemodule) => {
         if (config.autoheight && message && message.type === 'height' && Number.isFinite(message.height) &&
                 message.height >= 0) {
             frame.style.height = message.height + 'px';
+            return;
+        }
+        if (message && message.type === 'upload' && Number.isInteger(message.id) && message.data instanceof ArrayBuffer) {
+            upload(message.id, new Blob([message.data], {type: String(message.mimetype || '')}), message.filename);
+            return;
+        }
+        if (message && message.type === 'record' && Number.isInteger(message.id)) {
+            record(message);
             return;
         }
         if (!message || message.type !== 'call' || !Number.isInteger(message.id) || typeof message.action !== 'string') {

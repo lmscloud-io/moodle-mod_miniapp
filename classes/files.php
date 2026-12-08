@@ -20,7 +20,8 @@ namespace mod_miniapp;
  * Files that the content of a mini app can use
  *
  * The content runs in a sandboxed frame that has no access to the Moodle session, so the files are served by
- * file.php with a user key that is valid only for the files of one activity.
+ * file.php with a user key that is valid only for the files of one activity. The files of the app, see app_files,
+ * have another key, which expires.
  *
  * @package    mod_miniapp
  * @copyright  Marina Glancy
@@ -81,17 +82,20 @@ class files {
     protected static function get_base_url(\cm_info $cm): string {
         global $USER;
         $key = get_user_key(constants::USER_KEY_SCRIPT, $USER->id, $cm->id);
-        return \moodle_url::make_file_url('/mod/miniapp/file.php', '/' . $cm->id . '/' . $key)->out(false);
+        $path = '/' . $cm->id . '/' . $key . '/' . constants::FILEAREA;
+        return \moodle_url::make_file_url('/mod/miniapp/file.php', $path)->out(false);
     }
 
     /**
-     * Deletes the user keys of an activity
+     * Deletes the user keys of an activity: of its files and of the files of its app
      *
      * @param int $cmid
      */
     public static function delete_user_keys(int $cmid): void {
         global $DB;
-        $DB->delete_records('user_private_key', ['script' => constants::USER_KEY_SCRIPT, 'instance' => $cmid]);
+        foreach ([constants::USER_KEY_SCRIPT, constants::APP_FILES_KEY_SCRIPT] as $script) {
+            $DB->delete_records('user_private_key', ['script' => $script, 'instance' => $cmid]);
+        }
     }
 
     /**

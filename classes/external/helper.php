@@ -21,6 +21,7 @@ use core_external\external_multiple_structure;
 use core_external\external_value;
 use mod_miniapp\backend;
 use mod_miniapp\constants;
+use mod_miniapp\user_data;
 
 /**
  * Parameter definitions and checks shared by the Mini app web service functions
@@ -114,6 +115,9 @@ class helper {
         $backendname = $params['backend'] ?? '';
         if ($backendname !== '' && !array_key_exists($backendname, backend::get_installed_backends())) {
             throw new \moodle_exception('backendnotinstalled', 'mod_miniapp', '', $backendname);
+        }
+        if (array_key_exists('backend', $params) && !empty($moduleinfo->instance)) {
+            user_data::check_backend_change((int)$moduleinfo->instance, (string)($moduleinfo->backend ?? ''), $backendname);
         }
         if (array_key_exists('backend', $params) || array_key_exists('backendconfig', $params)) {
             $backend = backend::create((object)['backend' => $params['backend'] ?? $moduleinfo->backend ?? '']);

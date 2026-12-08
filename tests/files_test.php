@@ -46,14 +46,16 @@ final class files_test extends \advanced_testcase {
         $key = $DB->get_record('user_private_key', ['script' => constants::USER_KEY_SCRIPT], '*', MUST_EXIST);
         $this->assertEquals($user->id, $key->userid);
         $this->assertEquals($cm->id, $key->instance);
-        $url = "{$CFG->wwwroot}/mod/miniapp/file.php/{$cm->id}/{$key->value}/img/cat.png";
+        $url = "{$CFG->wwwroot}/mod/miniapp/file.php/{$cm->id}/{$key->value}/files/img/cat.png";
         $this->assertSame('<img src="' . $url . '">', $content);
 
-        // The key is reused, and it is deleted with the activity.
+        // The key is reused, and it is deleted with the activity, as the key of the files of the app is.
         files::rewrite_urls('@@PLUGINFILE@@/a.png', $cm);
         $this->assertSame(1, $DB->count_records('user_private_key', ['script' => constants::USER_KEY_SCRIPT]));
+        app_files::get_key($cm);
         miniapp_delete_instance($miniapp->id);
         $this->assertFalse($DB->record_exists('user_private_key', ['script' => constants::USER_KEY_SCRIPT]));
+        $this->assertFalse($DB->record_exists('user_private_key', ['script' => constants::APP_FILES_KEY_SCRIPT]));
     }
 
     /**
@@ -75,7 +77,7 @@ final class files_test extends \advanced_testcase {
 
         $result = files::rewrite_urls_in_data($data + ['sound' => '@@PLUGINFILE@@/a.mp3'], $cm);
         $key = $DB->get_field('user_private_key', 'value', ['script' => constants::USER_KEY_SCRIPT], MUST_EXIST);
-        $url = "{$CFG->wwwroot}/mod/miniapp/file.php/{$cm->id}/{$key}";
+        $url = "{$CFG->wwwroot}/mod/miniapp/file.php/{$cm->id}/{$key}/files";
         $this->assertSame(['questions' => [['id' => 'q1', 'image' => $url . '/q1.png', 'max' => 5]], 'none' => null,
             'sound' => $url . '/a.mp3'], $result);
     }

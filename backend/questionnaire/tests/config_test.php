@@ -197,6 +197,40 @@ final class config_test extends \advanced_testcase {
                 $config(['id' => 'q1', 'type' => 'rawtext', 'stats' => true]),
                 'a rawtext question is never in the answer statistics',
             ],
+            'file without accept' => [$config(['id' => 'q1', 'type' => 'file']), '"accept" must be a list of file types'],
+            'file accept not a list' => [
+                $config(['id' => 'q1', 'type' => 'file', 'accept' => 'web_image']),
+                '"accept" must be a list of file types',
+            ],
+            'file accept empty' => [$config(['id' => 'q1', 'type' => 'file', 'accept' => []]), '"accept" must be a list'],
+            'file unknown type' => [
+                $config(['id' => 'q1', 'type' => 'file', 'accept' => ['web_image', 'nosuchtype']]),
+                'unknown file types in "accept": .nosuchtype.',
+            ],
+            'file maxfiles 0' => [
+                $config(['id' => 'q1', 'type' => 'file', 'accept' => ['*'], 'maxfiles' => 0]),
+                '"maxfiles" must be a whole number from 1 to 20.',
+            ],
+            'file maxfiles 21' => [
+                $config(['id' => 'q1', 'type' => 'file', 'accept' => ['*'], 'maxfiles' => 21]),
+                '"maxfiles" must be a whole number from 1 to 20.',
+            ],
+            'file maxbytes' => [
+                $config(['id' => 'q1', 'type' => 'file', 'accept' => ['*'], 'maxbytes' => -1]),
+                '"maxbytes" must be a whole number of bytes, greater than 0.',
+            ],
+            'file in statistics' => [
+                $config(['id' => 'q1', 'type' => 'file', 'accept' => ['*'], 'stats' => true]),
+                'a file question is never in the answer statistics',
+            ],
+            'correct file' => [
+                $config(['id' => 'q1', 'type' => 'file', 'accept' => ['*'], 'grading' => ['correct' => ['a.png']]]),
+                'A file question is not graded automatically',
+            ],
+            'file limit' => [
+                $config(['id' => 'q1', 'type' => 'file', 'accept' => ['*'], 'limit' => 10]),
+                'unknown key "limit"',
+            ],
         ];
     }
 
@@ -229,6 +263,34 @@ final class config_test extends \advanced_testcase {
         ]]));
         $limits = array_column($config->export_questions('student'), 'limit', 'id');
         $this->assertSame(['plain' => 20, 'rich' => 500, 'raw' => 10000, 'raw2' => 255], $limits);
+    }
+
+    /**
+     * A file question accepts the listed types, one file by default, up to the smaller of its limit and the course's;
+     * the frame may record what it accepts
+     */
+    public function test_file_type(): void {
+        $config = config::parse(json_encode(['questions' => [
+            ['id' => 'photo', 'type' => 'file', 'accept' => ['web_image'], 'maxbytes' => 1000, 'grading' => ['manual' => true]],
+            ['id' => 'voice', 'type' => 'file', 'accept' => ['web_audio', '.webm'], 'maxfiles' => 3, 'stats' => false],
+            ['id' => 'any', 'type' => 'file', 'accept' => ['*'], 'optional' => true],
+        ]]));
+        $questions = [];
+        foreach ($config->export_questions('student', 5000) as $question) {
+            $questions[$question->id] = $question;
+        }
+        $this->assertStringContainsString('.jpg', $questions['photo']->accept);
+        $this->assertStringContainsString('.webp', $questions['photo']->accept);
+        $this->assertStringNotContainsString('.mp3', $questions['photo']->accept);
+        $this->assertSame(explode(',', $questions['photo']->accept), array_unique(explode(',', $questions['photo']->accept)));
+        $this->assertStringContainsString('.mp3', $questions['voice']->accept);
+        $this->assertStringContainsString('.webm', $questions['voice']->accept);
+        $this->assertSame('', $questions['any']->accept);
+        $this->assertSame([1, 3, 1], [$questions['photo']->maxfiles, $questions['voice']->maxfiles, $questions['any']->maxfiles]);
+        $this->assertSame([1000, 5000, 5000], [$questions['photo']->maxbytes, $questions['voice']->maxbytes,
+            $questions['any']->maxbytes]);
+        $this->assertSame(1000, config::get_maxbytes($config->get_question('photo'), 5000));
+        $this->assertSame(500, config::get_maxbytes($config->get_question('photo'), 500));
     }
 
     /**

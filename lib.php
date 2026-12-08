@@ -105,6 +105,8 @@ function miniapp_update_instance($moduleinstance, $form = null) {
     miniapp_normalise_line_endings($moduleinstance);
 
     $old = $DB->get_record('miniapp', ['id' => $moduleinstance->id], 'id, backend, backendconfig', MUST_EXIST);
+    $backend = (string)($moduleinstance->backend ?? $old->backend);
+    \mod_miniapp\user_data::check_backend_change($old->id, (string)$old->backend, $backend);
     $DB->update_record('miniapp', $moduleinstance);
     miniapp_save_files($moduleinstance);
 
@@ -384,6 +386,9 @@ function miniapp_reset_userdata($data) {
     global $DB;
     if (empty($data->reset_miniapp_attempts)) {
         return [];
+    }
+    foreach (get_fast_modinfo($data->courseid)->get_instances_of('miniapp') as $cm) {
+        \mod_miniapp\app_files::delete_all($cm->context);
     }
     $DB->delete_records_select(
         'miniapp_attempt',

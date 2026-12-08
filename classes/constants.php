@@ -74,7 +74,7 @@ class constants {
     public const HEIGHT_REGEX = '/^(auto|\d+(\.\d+)?(px|vh))$/';
 
     /** @var string Value of the sandbox attribute of the iframe */
-    public const IFRAME_SANDBOX = 'allow-scripts allow-forms allow-modals allow-popups';
+    public const IFRAME_SANDBOX = 'allow-scripts allow-forms allow-modals allow-popups allow-downloads';
 
     /** @var string View that displays the content */
     public const VIEW_STUDENT = 'student';
@@ -88,8 +88,30 @@ class constants {
     /** @var string File area of the icon of the activity, one SVG file */
     public const ICON_FILEAREA = 'icon';
 
+    /** @var string File area of the files of the attempts, with the id of the attempt as the item id */
+    public const ATTEMPT_FILEAREA = 'attempt';
+
+    /** @var string[] File areas of the activity, which do not depend on the backend and are not user data */
+    public const ACTIVITY_FILEAREAS = ['intro', self::FILEAREA, self::ICON_FILEAREA];
+
+    /**
+     * @var string[] File areas of the app, user data: the file area => the table whose record ids are the item ids
+     *
+     * Each table is in USER_DATA_TABLES. The course reset, the restore and the deletion of all user data for privacy
+     * go through this list; the backup step annotates each file area on the element of its table, and the restore step
+     * maps the ids of the table under the name of the table. file.php serves the files of these areas when
+     * backend::can_view_app_file() allows it, and backend::delete_user_data() deletes those of single users.
+     */
+    public const APP_FILEAREAS = [self::ATTEMPT_FILEAREA => 'miniapp_attempt'];
+
+    /** @var string[] Tables with user data, with the field miniappid: the backend cannot change while one has records */
+    public const USER_DATA_TABLES = ['miniapp_attempt'];
+
     /** @var string Script of the user keys that give the content access to the files */
     public const USER_KEY_SCRIPT = 'mod_miniapp';
+
+    /** @var string Script of the user keys that give the app access to the files of the app, for a day or two */
+    public const APP_FILES_KEY_SCRIPT = 'mod_miniapp_appfiles';
 
     /** @var string Placeholder for the base URL of the files in the content */
     public const FILES_PLACEHOLDER = '@@PLUGINFILE@@';

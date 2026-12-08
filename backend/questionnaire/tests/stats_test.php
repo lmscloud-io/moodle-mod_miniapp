@@ -105,6 +105,16 @@ final class stats_test extends \advanced_testcase {
     }
 
     /**
+     * File answers are never counted
+     */
+    public function test_file(): void {
+        $questions = [['id' => 'photo', 'type' => 'file', 'accept' => ['web_image']], ['id' => 'q', 'type' => 'text']];
+        $config = config::parse(json_encode(['questions' => $questions]));
+        $counts = (array)stats::count($config, [['photo' => [['filename' => 'a.jpg']], 'q' => 'y']]);
+        $this->assertSame(['q'], array_keys($counts));
+    }
+
+    /**
      * Numbers are counted by their exact value, whether given as an integer or not
      */
     public function test_number(): void {

@@ -155,6 +155,14 @@ final class lib_test extends \advanced_testcase {
         $grader = $generator->create_user();
         $DB->update_record('miniapp_attempt', ['id' => $graded->id, 'feedback' => 'Fine', 'graderid' => $grader->id,
             'timegraded' => 12345]);
+        get_file_storage()->create_file_from_string([
+            'contextid' => $cm->context->id,
+            'component' => 'mod_miniapp',
+            'filearea' => constants::ATTEMPT_FILEAREA,
+            'itemid' => $graded->id,
+            'filepath' => '/',
+            'filename' => 'fox.jpg',
+        ], 'fox');
 
         // Back up the course with the users, and restore it twice: with and without the users.
         $adminid = get_admin()->id;
@@ -223,11 +231,15 @@ final class lib_test extends \advanced_testcase {
             [$student2->id, 2, constants::ATTEMPT_STATUS_FINISHED, ['q1' => 'owl'], null, true, 1, null, 0, 0],
         ], $attempts($cmusers));
         $this->assertSame([$student1->id => 5.0, $student2->id => 10.0], $grades($cmusers));
+        $restored = attempts::get_attempt($cmusers, $student2->id, 1);
+        $this->assertSame(['fox.jpg'], array_keys(app_files::get_files($cmusers, $restored->id)));
         $this->assertSame([COMPLETION_COMPLETE, COMPLETION_COMPLETE], $completion($cmusers));
 
         $cmnousers = $restore(false);
         $this->assertSame(['files/words.txt', 'icon/star.svg'], $files($cmnousers));
         $this->assertSame([], $attempts($cmnousers));
+        $fs = get_file_storage();
+        $this->assertSame([], $fs->get_area_files($cmnousers->context->id, 'mod_miniapp', constants::ATTEMPT_FILEAREA));
         $this->assertSame([$student1->id => null, $student2->id => null], $grades($cmnousers));
     }
 
@@ -251,6 +263,39 @@ final class lib_test extends \advanced_testcase {
         $data->content = "<p>Three</p>\r\n<p>Four</p>";
         update_moduleinfo($cm, $data, $course);
         $this->assertSame("<p>Three</p>\n<p>Four</p>", $DB->get_field('miniapp', 'content', ['id' => $mod->id]));
+    }
+
+    /**
+     * The backend cannot be changed once the activity has user data; its configuration can
+     */
+    public function test_update_backend_locked(): void {
+        global $CFG, $DB;
+        require_once($CFG->dirroot . '/course/modlib.php');
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $course = $this->getDataGenerator()->create_course();
+        $student = $this->getDataGenerator()->create_and_enrol($course, 'student');
+        $mod = $this->getDataGenerator()->create_module('miniapp', ['course' => $course->id]);
+        $update = function (array $changes) use ($course, $mod): void {
+            [$cm, , , $data] = get_moduleinfo_data(get_coursemodule_from_id('miniapp', $mod->cmid), $course);
+            unset($data->gradepass);
+            update_moduleinfo($cm, (object)($changes + (array)$data), $course);
+        };
+        $stored = fn() => $DB->get_record('miniapp', ['id' => $mod->id], 'backend, backendconfig');
+
+        $update(['backend' => 'questionnaire', 'backendconfig' => '{"questions": []}']);
+        $this->assertSame('questionnaire', $stored()->backend);
+
+        attempts::start(get_fast_modinfo($course)->get_cm($mod->cmid), $student->id);
+        $update(['backendconfig' => '{"questions":[]}']);
+        $this->assertSame('{"questions":[]}', $stored()->backendconfig);
+        try {
+            $update(['backend' => '']);
+            $this->fail('The backend of an activity with user data must not change');
+        } catch (\moodle_exception $e) {
+            $this->assertSame('backendlocked', $e->errorcode);
+        }
+        $this->assertSame('questionnaire', $stored()->backend);
     }
 
     /**
@@ -329,8 +374,24 @@ final class lib_test extends \advanced_testcase {
         $other = $generator->create_module('miniapp', ['course' => $othercourse->id, 'grade' => 10]);
         foreach ([[$course, $miniapp], [$othercourse, $other]] as [$c, $m]) {
             $cm = get_fast_modinfo($c)->get_cm($m->cmid);
-            attempts::finish($cm, attempts::start($cm, $user->id), null, 0.5);
+            $attempt = attempts::finish($cm, attempts::start($cm, $user->id), null, 0.5);
+            get_file_storage()->create_file_from_string([
+                'contextid' => $cm->context->id,
+                'component' => 'mod_miniapp',
+                'filearea' => constants::ATTEMPT_FILEAREA,
+                'itemid' => $attempt->id,
+                'filepath' => '/',
+                'filename' => 'a.txt',
+            ], 'a');
         }
+        $files = fn(\stdClass $m) => count(get_file_storage()->get_area_files(
+            \context_module::instance($m->cmid)->id,
+            'mod_miniapp',
+            constants::ATTEMPT_FILEAREA,
+            false,
+            'id',
+            false
+        ));
         $grade = function (\stdClass $c, \stdClass $m) use ($user) {
             $grades = grade_get_grades($c->id, 'mod', 'miniapp', $m->id, $user->id);
             return $grades->items[0]->grades[$user->id]->grade;
@@ -345,6 +406,8 @@ final class lib_test extends \advanced_testcase {
         $this->assertCount(1, $status);
         $this->assertFalse($status[0]['error']);
         $this->assertEquals(0, $DB->count_records('miniapp_attempt', ['miniappid' => $miniapp->id]));
+        $this->assertSame(0, $files($miniapp));
+        $this->assertSame(1, $files($other));
         $this->assertNull($grade($course, $miniapp));
         $this->assertEquals(1, $DB->count_records('miniapp_attempt', ['miniappid' => $other->id]));
         $this->assertEquals(5, $grade($othercourse, $other));

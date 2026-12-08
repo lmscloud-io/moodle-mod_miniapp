@@ -17,6 +17,7 @@
 namespace mod_miniapp\external;
 
 use core_external\external_api;
+use mod_miniapp\attempts;
 
 #[\PHPUnit\Framework\Attributes\CoversClass(\mod_miniapp\external\create_modules::class)]
 #[\PHPUnit\Framework\Attributes\CoversClass(\mod_miniapp\external\pre_update::class)]
@@ -243,6 +244,18 @@ final class modules_test extends \advanced_testcase {
                 $this->assertSame($errorcode, json_decode($e->debuginfo)->errorcode);
             }
         }
+
+        // Once the activity has user data, the backend cannot change, and the same backend can be given.
+        $cm = get_fast_modinfo($course)->get_cm($cmid);
+        attempts::start($cm, $this->getDataGenerator()->create_and_enrol($course, 'student')->id);
+        try {
+            self::call('mod_miniapp_update_module', ['cmid' => $cmid, 'backend' => 'questionnaire']);
+            $this->fail('The backend of an activity with user data must not change');
+        } catch (\moodle_exception $e) {
+            $this->assertSame('backendlocked', json_decode($e->debuginfo)->errorcode);
+        }
+        self::call('mod_miniapp_update_module', ['cmid' => $cmid, 'backend' => '', 'name' => 'Renamed']);
+        $this->assertSame('Renamed', get_fast_modinfo($course)->get_cm($cmid)->name);
     }
 
     /**

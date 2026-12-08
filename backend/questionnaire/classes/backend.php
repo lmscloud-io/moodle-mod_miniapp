@@ -16,6 +16,7 @@
 
 namespace miniappbackend_questionnaire;
 
+use mod_miniapp\app_files;
 use mod_miniapp\attempts;
 use mod_miniapp\constants;
 
@@ -41,7 +42,7 @@ it likes; the backend checks the answers, keeps them and calculates the score.
 
 - `questions`: the list of questions. Each question is an object with these keys and no others:
   - `id`: a string, unique in the questionnaire. Answers are stored by it, so keep it when the question changes.
-  - `type`: `choice`, `text`, `html`, `rawtext` or `number`. A `choice` question has `options`, a list of objects
+  - `type`: `choice`, `text`, `html`, `rawtext`, `number` or `file`. A `choice` question has `options`, a list of objects
     each with a unique string `id` and an optional `display`, and `multiple`: true if several options can be chosen.
     A `number` question can have `min`, `max` and `step`. There are three types of text answers:
     - `text` is plain text. An answer with an HTML tag is rejected: a `<` followed by a letter, `/`, `!` or `?`.
@@ -55,6 +56,14 @@ it likes; the backend checks the answers, keeps them and calculates the score.
     All three have `limit`, the maximum length of the answer in characters, from 1 to 10000; without it the limit is
     255. Always set it, to the longest answer the question needs. The app gets the limit of every text question, the
     default included: give the input the same `maxlength`. For `html`, the limit counts the HTML that the app sends.
+
+    A `file` question gets files that the student uploads or records in the app, such as a photo of handwritten work,
+    a document or a recording. `accept` is required: a list of Moodle file types, such as `["web_image"]` for photos,
+    `["web_audio"]` for audio recordings, `["web_video"]` for video, `["document"]`, or `["*"]` for any file.
+    `maxfiles` is the number of files, from 1 to 20, 1 by default; `maxbytes` the size of each file in bytes, the
+    course limit by default. The app gets `accept` as the extensions for the `accept` attribute of the file input (""
+    for any file), `maxfiles`, and `maxbytes` within the course limit. A file question is graded by hand only and is
+    never in the statistics.
   - `optional`: true if the question can be left unanswered. Questions are required by default.
   - `display`, an object with everything the app shows, such as `text`, `image` or `hint`. The app gets it
     unchanged; the backend never reads it. To show something from `grading` in the app, such as the points or the
@@ -67,8 +76,8 @@ it likes; the backend checks the answers, keeps them and calculates the score.
     tags. For `number`, it is a list of numbers or of objects such as
     `{"value": 3.14, "tolerance": 0.01}`. An answer gets all the marks of its question or none. With
     `"manual": true` instead of `correct`, the teacher grades the question by hand, with a mark from 0 to `maxgrade`
-    (1 by default, above 0). Any type can be manual, such as an explanation in a text answer, or a drawing that the app
-    saves as `rawtext`.
+    (1 by default, above 0). Any type can be manual, such as an explanation in a text answer, a drawing that the app
+    saves as `rawtext`, or a photo of the work in a `file` answer.
   - `feedback`, an object with any feedback for the app to show after the attempt, for example
     `{"correct": "...", "incorrect": "...", "options": {"c": "..."}}`. Students get it after finishing, only with
     the review "answers"; the teacher view always gets it.
@@ -128,7 +137,8 @@ those with `"stats": false`, to `{"answered", "answers"}`: `answered` is the num
 and `answers` a list of `{"value", "count"}`. For `choice`, every option in its order, with its id as the `value`
 and 0 if nobody picked it; with `multiple`, a respondent counts once for each option picked. For `text` and `html`,
 answers that match as in grading are counted together and shown in their most frequent spelling, as plain text; for
-`number`, each value, rounded to the `step` of the question if it has one. `rawtext` questions are left out. Text and
+`number`, each value, rounded to the `step` of the question if it has one. `rawtext` and `file` questions are left
+out. Text and
 number answers come with the highest count first. Use them for the results of a vote, a tag cloud or a distribution
 of ratings. The counts follow the group selected above the frame; with a group mode, students who get statistics
 get the group selector too.
@@ -161,13 +171,29 @@ a finished attempt without them.
   attempt; finished again, it waits for grading again. `save` reopens it too. Once a teacher has started,
   `editable` and `canstart` are false.
 - `miniapp.call("save", {"answers": {...}, "finish": false})` saves answers into the attempt in progress. The answer
-  to a `choice` question is an option id, or a list of option ids with `multiple`; to `text`, `html` or `rawtext`,
-  a string; to `number`, a number. null removes an answer, and questions left out keep their answers. Save the answers as the
-  student goes, and send `"finish": true` at the end; the required questions must then be answered. `"finish":
-  true` closes the attempt; the next `save` reopens it while it is `editable`, or else starts a new one if an
-  attempt is left, from the last answers with `buildonlast`.
+  to a `choice` question is an option id, or a list of option ids with `multiple`; to `text`, `html` or `rawtext`, a
+  string; to `number`, a number; to `file`, a list of files, see below. null removes an answer, and questions left out
+  keep their answers. Save the answers as the student goes, and send `"finish": true` at the end; the required
+  questions must then be answered. `"finish": true` closes the attempt; the next `save` reopens it while it is
+  `editable`, or else starts a new one if an attempt is left, from the last answers with `buildonlast`.
 - For an `html` question, give the student a simple editor: a `contenteditable` element with buttons for bold,
   italic, lists and links, whose `innerHTML` is the answer. Show the answer that `save` returns: it is cleaned.
+- For a `file` question, upload each file with `miniapp.upload(file, {filename, onprogress})`, which returns
+  `{"draftid", "filename", "filesize", "mimetype", "url"}`, and save the list of files that the answer has: the
+  uploads as `upload()` returned them, and the files that it keeps as the attempt gave them, each as
+  `{"filename", "filesize", "mimetype", "url"}` (with `draftid` in a preview). A file left out of the list is
+  deleted; an empty list removes the answer. A type that `accept` does not list, a file larger than `maxbytes` or
+  more files than `maxfiles` fail the save with a message. Uploads fail with a message for guests and for files
+  that are too large: show it. Show the progress of large uploads with `onprogress(loaded, total)`.
+- Show an image with `<img>`, audio with `<audio controls>` and video with `<video controls>`, with the `url` as
+  `src`, and any other file as a link to its `url`, which downloads it. Show filenames as text.
+- Resize a photo before uploading it: draw it on a canvas with its longest side at most 1600 px, cropped if the
+  student wants, and upload the result of `canvas.toBlob(callback, "image/jpeg", 0.85)` with a name ending in `.jpg`.
+- To record, call `miniapp.record({video, maxseconds, maxbytes: question.maxbytes, onprogress})` from a button: the
+  page opens a dialog in which the student records, plays the recording back, and records again or keeps it. It
+  returns the upload as `upload()` does, or null when the student closes the dialog without a recording. The
+  dialog asks the browser for the microphone and the camera, and explains what to do when the student blocked them.
+  The frame cannot use them itself. Audio is recorded as `.m4a` or `.ogg`, video as `.webm` or `.mp4`.
 - Both return the state as `miniapp.ready()` gives it, without the questions and the statistics; the `save` that
   finishes the attempt adds `stats`, so the app can show the results right away. A wrong answer or an unknown
   question id fails the call with a message.
@@ -178,10 +204,11 @@ questions without `grading`, the number of students in the group selected above 
 `teacherattempts` selects and every attempt that needs grading, the answer statistics, whatever the setting, and
 whether the user can grade. Each attempt has `userid`, `fullname` and the full review (score, marks, correct answers
 and feedback), and a finished one `needsgrading`, `comment`, `grader` (the full name of the last teacher who graded
-it, or null) and `timegraded`. An attempt that needs grading and has a `grader` is being graded: the student can no
-longer change it. `miniapp.call("results")` returns `{"participants", "attempts", "stats", "cangrade"}` again, for
-example for a refresh button, but not the questions: merge it into the data that `ready()` gave, with
-`Object.assign()`, rather than replacing that data. `miniapp.call("stats")` returns the statistics only.
+it, or null) and `timegraded`. File answers come as in the student view: show them the same way. An attempt that needs
+grading and has a `grader` is being graded: the student can no longer change it. `miniapp.call("results")` returns
+`{"participants", "attempts", "stats", "cangrade"}` again, for example for a refresh button, but not the questions:
+merge it into the data that `ready()` gave, with `Object.assign()`, rather than replacing that data.
+`miniapp.call("stats")` returns the statistics only.
 
 - `miniapp.call("grade", {"userid": 7, "attempt": 2, "timemodified": 1765432100, "marks": {"q3": {"mark": 4,
   "comment": "Clear"}, "q5": {"mark": null}}, "comment": "Well done"})` grades a finished attempt, with `userid`,
@@ -241,6 +268,36 @@ MD;
     }
 
     #[\Override]
+    public function get_upload_limit(\cm_info $cm, string $view): int {
+        if ($view !== constants::VIEW_STUDENT) {
+            return 0;
+        }
+        try {
+            $config = $this->get_config();
+        } catch (\moodle_exception $e) {
+            return 0;
+        }
+        $limit = 0;
+        foreach ($config->questions as $question) {
+            if ($question->type === config::TYPE_FILE) {
+                $limit = max($limit, config::get_maxbytes($question, self::get_file_limit($cm)));
+            }
+        }
+        return $limit;
+    }
+
+    /**
+     * The limit of the site and the course for the files that users upload
+     *
+     * @param \cm_info $cm
+     * @return int in bytes
+     */
+    protected static function get_file_limit(\cm_info $cm): int {
+        global $CFG;
+        return get_max_upload_file_size($CFG->maxbytes, $cm->get_course()->maxbytes);
+    }
+
+    #[\Override]
     public function get_grade_method(): string {
         try {
             return $this->get_config()->grademethod;
@@ -256,7 +313,7 @@ MD;
         } catch (\moodle_exception $e) {
             return ['error' => $e->getMessage()];
         }
-        $questions = ['questions' => $config->export_questions($view)];
+        $questions = ['questions' => $config->export_questions($view, self::get_file_limit($cm))];
         if ($view === constants::VIEW_TEACHER) {
             return $questions + $this->get_results($cm, $config);
         }
@@ -340,7 +397,7 @@ MD;
         $canstart = $inprogress || ($waiting ? self::is_editable($last)
             : ($preview || !$config->maxattempts || $used < $config->maxattempts));
         return [
-            'attempt' => $last ? $this->export_attempt($config, $last, $review) : null,
+            'attempt' => $last ? $this->export_attempt($cm, $config, $last, $review) : null,
             'attemptsused' => $used,
             'maxattempts' => $config->maxattempts,
             'canstart' => $canstart,
@@ -361,7 +418,7 @@ MD;
         $stats = $this->get_stats($cm, $config);
         return [
             'participants' => $stats['participants'],
-            'attempts' => array_map(fn($attempt) => $this->export_teacher_attempt($config, $attempt), $attempts),
+            'attempts' => array_map(fn($attempt) => $this->export_teacher_attempt($cm, $config, $attempt), $attempts),
             'stats' => $stats,
             'cangrade' => has_capability('mod/miniapp:grade', $cm->context),
         ];
@@ -465,7 +522,10 @@ MD;
                 'data' => ['answers' => $answers], 'rawgrade' => null, 'timecreated' => $now, 'timemodified' => $now,
                 'timefinished' => 0]);
         } else {
-            attempts::start($cm, $USER->id, ['answers' => (object)$answers]);
+            $record = attempts::start($cm, $USER->id, ['answers' => (object)$answers]);
+            if ($answers) {
+                app_files::copy($cm, $last['id'], (int)$record->id, self::get_filenames($config, $answers));
+            }
         }
         return $this->get_last_attempt($cm, $preview);
     }
@@ -488,22 +548,20 @@ MD;
         $attempt = $this->get_attempt_in_progress($cm, $config, $preview);
 
         $answers = $this->get_answers($config, $attempt);
+        $changed = [];
         foreach ($newanswers as $id => $value) {
             $question = $config->get_question((string)$id);
             if (!$question) {
                 throw new \moodle_exception('unknownquestion', 'miniappbackend_questionnaire', '', (string)$id);
             }
             $value = $this->clean_answer($question, $value);
+            $changed[] = $question;
             if ($value === null) {
                 unset($answers[$question->id]);
             } else {
                 $answers[$question->id] = $value;
             }
         }
-
-        $grading = grader::get_grading($attempt['data'] ?? null);
-        $rawgrade = null;
-        $needsgrading = false;
         if ($finish) {
             $missing = [];
             foreach ($config->questions as $question) {
@@ -514,6 +572,13 @@ MD;
             if ($missing) {
                 throw new \moodle_exception('answersmissing', 'miniappbackend_questionnaire', '', implode(', ', $missing));
             }
+        }
+        $answers = $this->store_files($cm, $config, $answers, $changed, $preview ? null : (int)$attempt['id']);
+
+        $grading = grader::get_grading($attempt['data'] ?? null);
+        $rawgrade = null;
+        $needsgrading = false;
+        if ($finish) {
             $marks = grader::get_marks($config, $answers, $grading);
             $needsgrading = grader::needs_grading($marks);
             $rawgrade = grader::get_rawgrade($marks);
@@ -584,7 +649,7 @@ MD;
                 'feedback' => array_key_exists('comment', $changes) ? $changes['comment'] : $fresh->feedback,
             ];
         });
-        return $this->export_teacher_attempt($config, attempts::export_for_teacher($cm, [$record])[0]);
+        return $this->export_teacher_attempt($cm, $config, attempts::export_for_teacher($cm, [$record])[0]);
     }
 
     /**
@@ -762,6 +827,8 @@ MD;
             return $value ? array_values(array_unique($value)) : null;
         } else if (in_array($question->type, config::TEXT_TYPES, true)) {
             return $this->clean_text_answer($question, $value, $stored);
+        } else if ($question->type === config::TYPE_FILE) {
+            return $this->clean_file_answer($question, $value, $stored);
         }
         if (!config::is_number($value)) {
             throw new \moodle_exception(
@@ -846,6 +913,164 @@ MD;
     }
 
     /**
+     * Validates the answer to a file question: a list of files, each with its filename, and with its draftid when it
+     * was just uploaded
+     *
+     * @param \stdClass $question
+     * @param mixed $value
+     * @param bool $stored whether the answer is stored, see clean_answer(); the number of files is not checked again
+     * @return array[]|null the files, each with filename and, for an upload or in a preview, draftid; null for none
+     * @throws \moodle_exception if the answer is not a list of files, or has too many
+     */
+    protected function clean_file_answer(\stdClass $question, mixed $value, bool $stored): ?array {
+        $error = function (string $identifier, mixed $a = null) use ($question): \moodle_exception {
+            $expected = get_string($identifier, 'miniappbackend_questionnaire', $a);
+            return new \moodle_exception('invalidanswer', 'miniappbackend_questionnaire', '', ['id' => $question->id,
+                'expected' => $expected]);
+        };
+        if (!is_array($value) || !array_is_list($value)) {
+            throw $error('answerfile');
+        }
+        $files = [];
+        $kept = [];
+        foreach ($value as $file) {
+            $filename = is_array($file) ? ($file['filename'] ?? null) : null;
+            $draftid = is_array($file) ? ($file['draftid'] ?? null) : null;
+            if (!is_string($filename) || $filename === '' || ($draftid !== null && !is_int($draftid))) {
+                throw $error('answerfile');
+            }
+            if ($draftid === null && isset($kept[$filename])) {
+                continue;
+            }
+            $kept[$filename] = $draftid === null;
+            $files[] = ['filename' => $filename] + ($draftid === null ? [] : ['draftid' => $draftid]);
+        }
+        if (!$stored && count($files) > config::get_maxfiles($question)) {
+            throw $error('answerfiletoomany', config::get_maxfiles($question));
+        }
+        return $files ?: null;
+    }
+
+    /**
+     * Checks the files of the changed answers and, for an attempt that is stored, moves the uploads into it and
+     * deletes the files that no answer lists
+     *
+     * Everything is checked before a file moves, so a save that fails changes no file. In a preview the uploads stay
+     * in the draft area.
+     *
+     * @param \cm_info $cm
+     * @param config $config
+     * @param array $answers all answers of the attempt, cleaned
+     * @param \stdClass[] $changed the questions whose answers the app sent
+     * @param int|null $attemptid the stored attempt, null in a preview
+     * @return array the answers, where the uploads became files of the attempt
+     * @throws \moodle_exception if a file is not found, or its type or size is not accepted
+     */
+    protected function store_files(\cm_info $cm, config $config, array $answers, array $changed, ?int $attemptid): array {
+        $existing = $attemptid ? app_files::get_files($cm, $attemptid) : [];
+        $util = new \core_form\filetypes_util();
+        foreach ($changed as $question) {
+            if ($question->type !== config::TYPE_FILE || !isset($answers[$question->id])) {
+                continue;
+            }
+            $maxbytes = config::get_maxbytes($question, self::get_file_limit($cm));
+            foreach ($answers[$question->id] as $file) {
+                $error = function (string $identifier, mixed $a) use ($question): \moodle_exception {
+                    $expected = get_string($identifier, 'miniappbackend_questionnaire', $a);
+                    return new \moodle_exception('invalidanswer', 'miniappbackend_questionnaire', '', ['id' => $question->id,
+                        'expected' => $expected]);
+                };
+                if (!isset($file['draftid'])) {
+                    if (!isset($existing[$file['filename']])) {
+                        throw $error('answerfilenotfound', $file['filename']);
+                    }
+                    continue;
+                }
+                $draft = app_files::get_draft_file($file['draftid'], $file['filename']);
+                if (!$draft) {
+                    throw $error('answerfilenotfound', $file['filename']);
+                }
+                if (!$util->is_allowed_file_type($file['filename'], $question->accept)) {
+                    throw $error('answerfiletype', $file['filename']);
+                }
+                if ($draft->get_filesize() > $maxbytes) {
+                    throw $error('answerfiletoolarge', ['filename' => $file['filename'], 'limit' => display_size($maxbytes)]);
+                }
+            }
+        }
+        if (!$attemptid) {
+            return $answers;
+        }
+        foreach ($changed as $question) {
+            if ($question->type !== config::TYPE_FILE || !isset($answers[$question->id])) {
+                continue;
+            }
+            foreach ($answers[$question->id] as $i => $file) {
+                if (isset($file['draftid'])) {
+                    $stored = app_files::add_from_draft($cm, $attemptid, $file['draftid'], $file['filename']);
+                    $answers[$question->id][$i] = ['filename' => $stored->get_filename()];
+                }
+            }
+        }
+        app_files::delete_unlisted($cm, $attemptid, self::get_filenames($config, $answers));
+        return $answers;
+    }
+
+    /**
+     * The names of the files in the answers to the file questions
+     *
+     * @param config $config
+     * @param array $answers cleaned answers
+     * @return string[]
+     */
+    protected static function get_filenames(config $config, array $answers): array {
+        $filenames = [];
+        foreach ($config->questions as $question) {
+            if ($question->type === config::TYPE_FILE && isset($answers[$question->id])) {
+                $filenames = array_merge($filenames, array_column($answers[$question->id], 'filename'));
+            }
+        }
+        return $filenames;
+    }
+
+    /**
+     * The answers to the file questions with the files as the app receives them
+     *
+     * @param \cm_info $cm
+     * @param config $config
+     * @param array $answers cleaned answers
+     * @param int|null $attemptid the stored attempt, null in a preview, whose files are in the draft areas
+     * @return array the answers, where each file is as app_files::export() returns it; a file that is gone is
+     *     left out, and an answer without files too
+     */
+    protected function export_files(\cm_info $cm, config $config, array $answers, ?int $attemptid): array {
+        $files = null;
+        foreach ($config->questions as $question) {
+            if ($question->type !== config::TYPE_FILE || !isset($answers[$question->id])) {
+                continue;
+            }
+            $exported = [];
+            foreach ($answers[$question->id] as $entry) {
+                if ($attemptid === null) {
+                    $file = isset($entry['draftid']) ? app_files::get_draft_file($entry['draftid'], $entry['filename']) : null;
+                } else {
+                    $files ??= app_files::get_files($cm, $attemptid);
+                    $file = $files[$entry['filename']] ?? null;
+                }
+                if ($file) {
+                    $exported[] = app_files::export($cm, $file);
+                }
+            }
+            if ($exported) {
+                $answers[$question->id] = $exported;
+            } else {
+                unset($answers[$question->id]);
+            }
+        }
+        return $answers;
+    }
+
+    /**
      * What the current user gets after finishing an attempt in the student view
      *
      * The review setting decides, except that previews of users who cannot view the submissions, such as guests, get
@@ -901,14 +1126,15 @@ MD;
      * the comment of the teacher, the score and the marks as the review level allows, and with review "answers" the
      * correct answers of the automatic questions and the feedback.
      *
+     * @param \cm_info $cm
      * @param config $config
      * @param array $attempt as get_last_attempt() returns it
      * @param string $review one of the config::REVIEW_* constants
      * @return array with attempt, status, answers, timecreated, timemodified and timefinished, and for a finished
      *     attempt needsgrading, editable, comment, score, maxscore, marks, correctanswers and feedback as allowed
      */
-    protected function export_attempt(config $config, array $attempt, string $review): array {
-        $result = $this->export_answers($config, $attempt);
+    protected function export_attempt(\cm_info $cm, config $config, array $attempt, string $review): array {
+        $result = $this->export_answers($cm, $config, $attempt);
         if ($attempt['status'] !== constants::ATTEMPT_STATUS_FINISHED) {
             return $result;
         }
@@ -927,13 +1153,15 @@ MD;
      * Teachers get the full review, and a finished attempt has needsgrading, the comment, the grader and the time
      * of grading.
      *
+     * @param \cm_info $cm
      * @param config $config
      * @param array $attempt as attempts::export_for_teacher() returns it
      * @return array with userid and fullname, and as export_attempt() with the review "answers", plus needsgrading,
      *     comment, grader and timegraded for a finished attempt
      */
-    protected function export_teacher_attempt(config $config, array $attempt): array {
-        $result = ['userid' => $attempt['userid'], 'fullname' => $attempt['fullname']] + $this->export_answers($config, $attempt);
+    protected function export_teacher_attempt(\cm_info $cm, config $config, array $attempt): array {
+        $result = ['userid' => $attempt['userid'], 'fullname' => $attempt['fullname']]
+            + $this->export_answers($cm, $config, $attempt);
         if ($attempt['status'] !== constants::ATTEMPT_STATUS_FINISHED) {
             return $result;
         }
@@ -948,15 +1176,17 @@ MD;
     /**
      * The answers and the times of an attempt
      *
+     * @param \cm_info $cm
      * @param config $config
      * @param array $attempt as attempts::export() returns it
      * @return array with attempt, status, answers, timecreated, timemodified and timefinished
      */
-    protected function export_answers(config $config, array $attempt): array {
+    protected function export_answers(\cm_info $cm, config $config, array $attempt): array {
+        $answers = $this->export_files($cm, $config, $this->get_answers($config, $attempt), $attempt['id'] ?? null);
         return [
             'attempt' => $attempt['attempt'],
             'status' => $attempt['status'],
-            'answers' => (object)$this->get_answers($config, $attempt),
+            'answers' => (object)$answers,
             'timecreated' => $attempt['timecreated'],
             'timemodified' => $attempt['timemodified'],
             'timefinished' => $attempt['timefinished'],

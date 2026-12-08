@@ -71,6 +71,17 @@
             } else {
                 call.resolve(message.result);
             }
+        } else if (message.type === 'progress' && pending.has(message.id)) {
+            const onprogress = pending.get(message.id).onprogress;
+            if (onprogress) {
+                try {
+                    onprogress(message.loaded, message.total);
+                } catch (error) {
+                    setTimeout(() => {
+                        throw error;
+                    });
+                }
+            }
         } else if (message.type === 'colourmode') {
             setColourMode(message.mode);
         } else if (message.type === 'message' && typeof message.name === 'string') {
@@ -171,6 +182,74 @@
             const id = nextid++;
             pending.set(id, {resolve, reject});
             const message = {type: 'call', id, action, data: JSON.parse(json)};
+            if (port) {
+                port.postMessage(message);
+            } else {
+                waiting.push(message);
+            }
+        }),
+
+        /**
+         * Upload a file, for example a photo or a recording, to send it to the backend in a call.
+         *
+         * @param {Blob} file A File from a file input, or a Blob, for example from a canvas or a MediaRecorder
+         * @param {Object} [options]
+         * @param {string} [options.filename] Name of the file, with the extension of its type; a File has its own
+         * @param {Function} [options.onprogress] Called with the bytes sent and the size of the upload as it goes
+         * @returns {Promise} Resolved with the file: {draftid, filename, filesize, mimetype, url}; rejected with an
+         *     Error with its message, for example when the file is too large
+         */
+        upload: (file, options) => new Promise((resolve, reject) => {
+            if (failed) {
+                throw failed;
+            }
+            if (!(file instanceof Blob)) {
+                throw new Error('The file must be a File or a Blob.');
+            }
+            const onprogress = options && typeof options.onprogress === 'function' ? options.onprogress : null;
+            const filename = String((options && options.filename) || file.name || '');
+            const id = nextid++;
+            pending.set(id, {resolve, reject, onprogress});
+            // The page cannot read a file that the user chose in the frame, which runs in another process: the frame
+            // sends the content.
+            file.arrayBuffer().then((data) => {
+                const message = {type: 'upload', id, data, mimetype: file.type, filename};
+                if (port) {
+                    port.postMessage(message, [data]);
+                } else {
+                    waiting.push(message);
+                }
+                return null;
+            }).catch((error) => {
+                pending.delete(id);
+                reject(error);
+            });
+        }),
+
+        /**
+         * Let the user record audio or video in a dialog of the page, and upload the recording.
+         *
+         * The frame cannot use the camera or the microphone: the page asks the browser for them and records.
+         *
+         * @param {Object} [options]
+         * @param {boolean} [options.video] Whether to record video with the audio
+         * @param {number} [options.maxseconds] Stop the recording after this many seconds
+         * @param {number} [options.maxbytes] Stop the recording before it gets larger, within the limit of uploads
+         * @param {Function} [options.onprogress] Called with the bytes sent and the size of the upload as it goes
+         * @returns {Promise} Resolved with the file as upload() gives it, or null if the user closes the dialog
+         *     without a recording or the dialog is already open; rejected with an Error with its message, for example
+         *     when the upload fails
+         */
+        record: (options) => new Promise((resolve, reject) => {
+            if (failed) {
+                throw failed;
+            }
+            const option = (name) => (options ? options[name] : undefined);
+            const onprogress = typeof option('onprogress') === 'function' ? option('onprogress') : null;
+            const id = nextid++;
+            pending.set(id, {resolve, reject, onprogress});
+            const message = {type: 'record', id, video: option('video') === true,
+                maxseconds: Number(option('maxseconds')) || 0, maxbytes: Number(option('maxbytes')) || 0};
             if (port) {
                 port.postMessage(message);
             } else {

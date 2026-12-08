@@ -16,6 +16,7 @@
 
 namespace mod_miniapp\output;
 
+use mod_miniapp\app_files;
 use mod_miniapp\attempts;
 use mod_miniapp\backend;
 use mod_miniapp\bridge;
@@ -98,6 +99,15 @@ class view implements \core\output\named_templatable, \renderable {
         $hascontent = trim($content) !== '';
         $nonce = random_string(32);
         $initdata = $hascontent ? $backend->get_init_data($this->cm, $this->view) : null;
+        // The page records for the app, which cannot use the camera or the microphone in its frame.
+        [$uploadlimit, $uploaderror] = [0, ''];
+        if ($hascontent) {
+            try {
+                $uploadlimit = app_files::get_upload_limit($this->cm, $this->view, $backend);
+            } catch (\moodle_exception $e) {
+                $uploaderror = $e->getMessage();
+            }
+        }
         $config = [
             'cmid' => $this->cm->id,
             'view' => $this->view,
@@ -105,6 +115,8 @@ class view implements \core\output\named_templatable, \renderable {
             'interval' => constants::BRIDGE_INTERVAL,
             'autoheight' => $autoheight,
             'initdata' => files::rewrite_urls_in_data($initdata, $this->cm),
+            'uploadlimit' => $uploadlimit,
+            'uploaderror' => $uploaderror,
         ];
 
         return [

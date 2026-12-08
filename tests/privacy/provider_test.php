@@ -52,8 +52,10 @@ final class provider_test extends \core_privacy\tests\provider_testcase {
 
     /**
      * Two activities, the first student has two attempts in the first and one in the second, the second student one
-     * attempt in the first activity; the keys of the files of the first activity for the first two students, and of
-     * the second activity for the third student; a teacher graded the first attempt of the first student
+     * attempt in the first activity; a file in the first attempt of each activity of the first student, and in the
+     * attempt of the second student; the keys of the files of the first activity for the first two students, and the
+     * key of the uploads of the first activity for the first student and of the second activity for the
+     * third student; a teacher graded the first attempt of the first student
      */
     protected function setUp(): void {
         global $DB;
@@ -75,25 +77,61 @@ final class provider_test extends \core_privacy\tests\provider_testcase {
         $attempt = attempts::finish($this->cm1, $attempt, ['answers' => ['q1' => 'b']], 0.5);
         $DB->update_record('miniapp_attempt', ['id' => $attempt->id, 'feedback' => 'Good',
             'graderid' => $this->teacher->id, 'timegraded' => time()]);
+        $this->add_file($this->cm1, $attempt->id, 'one.txt');
         attempts::start($this->cm1, $this->student1->id, ['answers' => ['q1' => 'c']]);
-        attempts::start($this->cm2, $this->student1->id);
-        attempts::start($this->cm1, $this->student2->id, ['answers' => ['q1' => 'd']]);
+        $this->add_file($this->cm2, attempts::start($this->cm2, $this->student1->id)->id, 'three.txt');
+        $this->add_file($this->cm1, attempts::start($this->cm1, $this->student2->id, ['answers' => ['q1' => 'd']])->id, 'two.txt');
         get_user_key(constants::USER_KEY_SCRIPT, $this->student1->id, $this->cm1->id);
         get_user_key(constants::USER_KEY_SCRIPT, $this->student2->id, $this->cm1->id);
-        get_user_key(constants::USER_KEY_SCRIPT, $this->student3->id, $this->cm2->id);
+        create_user_key(constants::APP_FILES_KEY_SCRIPT, $this->student1->id, $this->cm1->id, null, time() + DAYSECS);
+        create_user_key(constants::APP_FILES_KEY_SCRIPT, $this->student3->id, $this->cm2->id, null, time() + DAYSECS);
     }
 
     /**
-     * Number of the keys of the files of an activity
+     * Adds a file to an attempt
      *
      * @param \cm_info $cm
-     * @param \stdClass|null $user only the key of this user
+     * @param int $attemptid
+     * @param string $filename
+     */
+    protected function add_file(\cm_info $cm, int $attemptid, string $filename): void {
+        get_file_storage()->create_file_from_string([
+            'contextid' => $cm->context->id,
+            'component' => 'mod_miniapp',
+            'filearea' => constants::ATTEMPT_FILEAREA,
+            'itemid' => $attemptid,
+            'filepath' => '/',
+            'filename' => $filename,
+        ], $filename);
+    }
+
+    /**
+     * Names of the files of the attempts of an activity
+     *
+     * @param \cm_info $cm
+     * @return string[]
+     */
+    protected function get_filenames(\cm_info $cm): array {
+        $fs = get_file_storage();
+        $files = $fs->get_area_files($cm->context->id, 'mod_miniapp', constants::ATTEMPT_FILEAREA, false, 'filename', false);
+        return array_values(array_map(fn($file) => $file->get_filename(), $files));
+    }
+
+    /**
+     * Number of the keys of the files of an activity, and of the files of its app
+     *
+     * @param \cm_info $cm
+     * @param \stdClass|null $user only the keys of this user
      * @return int
      */
     protected function count_keys(\cm_info $cm, ?\stdClass $user = null): int {
         global $DB;
-        $params = ['script' => constants::USER_KEY_SCRIPT, 'instance' => $cm->id];
-        return $DB->count_records('user_private_key', $params + ($user ? ['userid' => $user->id] : []));
+        $count = 0;
+        foreach ([constants::USER_KEY_SCRIPT, constants::APP_FILES_KEY_SCRIPT] as $script) {
+            $params = ['script' => $script, 'instance' => $cm->id];
+            $count += $DB->count_records('user_private_key', $params + ($user ? ['userid' => $user->id] : []));
+        }
+        return $count;
     }
 
     /**
@@ -108,6 +146,7 @@ final class provider_test extends \core_privacy\tests\provider_testcase {
         $this->assertEqualsCanonicalizing(['userid', 'attempt', 'status', 'data', 'rawgrade', 'timecreated',
             'timemodified', 'timefinished', 'needsgrading', 'feedback', 'graderid', 'timegraded'], $tables['miniapp_attempt']);
         $this->assertArrayHasKey('core_userkey', $tables);
+        $this->assertArrayHasKey('core_files', $tables);
     }
 
     /**
@@ -180,9 +219,16 @@ final class provider_test extends \core_privacy\tests\provider_testcase {
         // The other student's attempt is not exported.
         $this->assertEmpty($writer->get_data([$path, 3]));
 
+        // The files of each attempt are with the attempt.
+        $this->assertSame(['one.txt'], array_keys($writer->get_files([$path, 1])));
+        $this->assertSame([], $writer->get_files([$path, 2]));
+
         $keys = $writer->get_related_data([], 'userkeys')->keys;
-        $this->assertCount(1, $keys);
-        $this->assertEquals($this->cm1->id, $keys[0]->instance);
+        $this->assertEqualsCanonicalizing(
+            [constants::USER_KEY_SCRIPT, constants::APP_FILES_KEY_SCRIPT],
+            array_column($keys, 'script')
+        );
+        $this->assertEquals([$this->cm1->id, $this->cm1->id], array_column($keys, 'instance'));
 
         // A user with only a key in the activity.
         $this->export_context_data_for_user($this->student3->id, $this->cm2->context, 'mod_miniapp');
@@ -225,6 +271,8 @@ final class provider_test extends \core_privacy\tests\provider_testcase {
         provider::delete_data_for_all_users_in_context($this->cm1->context);
         $this->assertEquals(0, $DB->count_records('miniapp_attempt', ['miniappid' => $this->cm1->instance]));
         $this->assertEquals(1, $DB->count_records('miniapp_attempt', ['miniappid' => $this->cm2->instance]));
+        $this->assertSame([], $this->get_filenames($this->cm1));
+        $this->assertSame(['three.txt'], $this->get_filenames($this->cm2));
 
         $this->assertEquals(0, $this->count_keys($this->cm1));
         $this->assertEquals(1, $this->count_keys($this->cm2));
@@ -251,6 +299,8 @@ final class provider_test extends \core_privacy\tests\provider_testcase {
             ['miniappid' => $this->cm2->instance, 'userid' => $this->student1->id]
         ));
         $this->assertEquals(1, $DB->count_records('miniapp_attempt', ['userid' => $this->student2->id]));
+        $this->assertSame(['two.txt'], $this->get_filenames($this->cm1));
+        $this->assertSame(['three.txt'], $this->get_filenames($this->cm2));
         $this->assertEquals(0, $this->count_keys($this->cm1, $this->student1));
         $this->assertEquals(1, $this->count_keys($this->cm1, $this->student2));
         $this->assertEquals(1, $this->count_keys($this->cm2, $this->student3));
@@ -272,6 +322,8 @@ final class provider_test extends \core_privacy\tests\provider_testcase {
             ['miniappid' => $this->cm2->instance, 'userid' => $this->student1->id]
         ));
         $this->assertEquals(1, $DB->count_records('miniapp_attempt', ['userid' => $this->student2->id]));
+        $this->assertSame(['two.txt'], $this->get_filenames($this->cm1));
+        $this->assertSame(['three.txt'], $this->get_filenames($this->cm2));
         $this->assertEquals(0, $this->count_keys($this->cm1, $this->student1));
         $this->assertEquals(1, $this->count_keys($this->cm1, $this->student2));
         $this->assertEquals(1, $this->count_keys($this->cm2, $this->student3));

@@ -188,6 +188,66 @@ class backend {
     }
 
     /**
+     * The largest file that the app can upload in a view, see app_files::upload()
+     *
+     * The uploads go to draft areas of the user; the backend decides what to do with them when the app sends their
+     * draft ids in a call. The limits of the site and the course apply too.
+     *
+     * @param \cm_info $cm
+     * @param string $view constants::VIEW_STUDENT or constants::VIEW_TEACHER
+     * @return int the size in bytes, 0 if the backend accepts no files
+     */
+    public function get_upload_limit(\cm_info $cm, string $view): int {
+        return 0;
+    }
+
+    /**
+     * Whether the current user can open a file of the app, see app_files::get_served_file()
+     *
+     * By default only the files of attempts: the owner of the attempt can, and users with
+     * mod/miniapp:viewsubmissions who can see the participant. A backend where students see each other's work, or
+     * that stores files in its own records, can allow more.
+     *
+     * @param \cm_info $cm
+     * @param string $filearea one of constants::APP_FILEAREAS
+     * @param int $itemid the id of a record of this activity in the table of the file area
+     * @return bool
+     */
+    public function can_view_app_file(\cm_info $cm, string $filearea, int $itemid): bool {
+        global $DB, $USER;
+        if ($filearea !== constants::ATTEMPT_FILEAREA) {
+            return false;
+        }
+        $userid = $DB->get_field('miniapp_attempt', 'userid', ['id' => $itemid, 'miniappid' => $cm->instance]);
+        if ($userid === false) {
+            return false;
+        }
+        return (int)$userid === (int)$USER->id
+            || (has_capability('mod/miniapp:viewsubmissions', $cm->context) && attempts::can_see_participant($cm, (int)$userid));
+    }
+
+    /**
+     * Deletes the data of users in the activity, for the privacy provider
+     *
+     * By default the attempts of the users with their files. A backend whose users share their work, for example on a
+     * board, can keep what they contributed, which is no longer theirs only. The privacy provider deletes the user keys.
+     *
+     * @param \cm_info $cm
+     * @param int[] $userids
+     */
+    public function delete_user_data(\cm_info $cm, array $userids): void {
+        global $DB;
+        if (!$userids) {
+            return;
+        }
+        [$usersql, $params] = $DB->get_in_or_equal($userids, SQL_PARAMS_NAMED);
+        $select = "miniappid = :miniappid AND userid $usersql";
+        $params['miniappid'] = $cm->instance;
+        app_files::delete_for_attempts($cm->context, $DB->get_fieldset_select('miniapp_attempt', 'id', $select, $params));
+        $DB->delete_records_select('miniapp_attempt', $select, $params);
+    }
+
+    /**
      * AMD module on the page that handles the calls of the app
      *
      * The module exports init(frame), where frame has cmid, view, interval and post(name, data), which posts

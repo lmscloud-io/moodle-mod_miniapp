@@ -16,6 +16,7 @@
 
 namespace mod_miniapp\output;
 
+use mod_miniapp\backend;
 use mod_miniapp\constants;
 
 #[\PHPUnit\Framework\Attributes\CoversClass(\mod_miniapp\output\view::class)]
@@ -56,6 +57,43 @@ final class view_test extends \advanced_testcase {
         $this->assertStringEndsWith('<p>App</p>' . $script, $frame->getAttribute('srcdoc'));
         $bridgeconfig = json_decode($frame->getAttribute('data-config'), true);
         $this->assertSame($text, $bridgeconfig['initdata']['questions'][0]['display']['text']);
+    }
+
+    /**
+     * The frame can download files, and the page knows how large a recording may be, or why the user cannot upload
+     */
+    public function test_frame_uploads(): void {
+        global $DB, $PAGE;
+        $this->resetAfterTest();
+        $course = $this->getDataGenerator()->create_course();
+        $this->setUser($this->getDataGenerator()->create_and_enrol($course, 'student'));
+        $render = function (array $settings) use ($course, $DB, $PAGE): \DOMElement {
+            $settings += ['course' => $course->id, 'content' => '<p>App</p>'];
+            $instance = $this->getDataGenerator()->create_module('miniapp', $settings);
+            $cm = get_fast_modinfo($course)->get_cm($instance->cmid);
+            $PAGE->set_url($cm->url);
+            $record = $DB->get_record('miniapp', ['id' => $instance->id]);
+            $html = $PAGE->get_renderer('core')->render(new view($record, $cm, constants::VIEW_STUDENT, false));
+            $doc = new \DOMDocument();
+            $doc->loadHTML('<?xml encoding="utf-8"?>' . $html, LIBXML_NOERROR | LIBXML_NOWARNING);
+            return $doc->getElementsByTagName('iframe')->item(0);
+        };
+
+        $frame = $render([]);
+        $this->assertContains('allow-downloads', explode(' ', $frame->getAttribute('sandbox')));
+        $this->assertFalse($frame->hasAttribute('allow'));
+        $config = json_decode($frame->getAttribute('data-config'), true);
+        $this->assertSame([0, get_string('uploadnotaccepted', 'mod_miniapp')], [$config['uploadlimit'], $config['uploaderror']]);
+
+        $backendconfig = json_encode(['questions' => [['id' => 'q', 'type' => 'file', 'accept' => ['*'], 'maxbytes' => 10]]]);
+        $frame = $render(['backend' => 'questionnaire', 'backendconfig' => $backendconfig]);
+        $config = json_decode($frame->getAttribute('data-config'), true);
+        $this->assertSame([10, ''], [$config['uploadlimit'], $config['uploaderror']]);
+
+        $this->setGuestUser();
+        $frame = $render(['backend' => 'questionnaire', 'backendconfig' => $backendconfig]);
+        $config = json_decode($frame->getAttribute('data-config'), true);
+        $this->assertSame([0, get_string('uploadguest', 'mod_miniapp')], [$config['uploadlimit'], $config['uploaderror']]);
     }
 
     /**
