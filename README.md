@@ -29,14 +29,36 @@ the app as data, and the app must show them as text.
 | 🐾 *Make a drag-and-drop game for young learners: sort 12 animals into mammals, birds, reptiles and fish. Include a few tricky ones like the dolphin and the bat. Grade it and show which ones were right.* | ![Sort the animals](https://lmscloud.io/images/mod_miniapp/animals-result.png) |
 | 🌈 *Ask students to describe today's lesson in one word. After they answer, show everyone's words as a colourful word cloud, and give me a teacher view with the counts.* | ![Word cloud](https://lmscloud.io/images/mod_miniapp/words.png) |
 | 🎯 *Make a physics simulation: students set the angle and the speed of a cannon and try to hit a target. Draw the trajectory and show the maximum height and the distance.* | ![Cannon challenge](https://lmscloud.io/images/mod_miniapp/cannon.png) |
+| 🧠 *Make a 4x4 memory game with these pictures (25 attached). Use 8 random ones in each game, and remove the matched pairs from the board.* | ![Memory game](https://lmscloud.io/images/mod_miniapp/memory.png) |
+
+## 🚀 How to use it
+
+<table>
+<tr>
+<td width="400"><img src="https://lmscloud.io/images/mod_miniapp/how-it-works.png" alt="Download the Mini app skill from the activity form" width="400"></td>
+<td>
+
+#### Option 1: Copy and paste
+
+Open the activity form, download the skill and give it to your AI assistant. Paste the content and the settings
+that the assistant writes into the form.
+
+#### Option 2: Web services
+
+Create a web service token for a service with the `mod_miniapp_*` functions, and give it to your AI assistant with
+the skill. The assistant calls the web services of Moodle and creates or updates the activities for you.
+
+#### Option 3: AI agent
+
+Use it with the [AI agent](https://lmscloud.io/products/ai-agent). It already has the skill and all the functions.
+The [AI agent demo sites](https://demo.lmscloud.io/) have Mini app installed, with a course that has all the
+examples above.
+
+</td>
+</tr>
+</table>
 
 ## ⚙️ How it works
-
-The teacher describes the activity to an AI assistant, with the skill they can download from the activity form,
-and pastes the HTML that the assistant writes into the form. With the
-[AI agent](https://lmscloud.io/products/ai-agent) plugin, the agent can create the activity itself.
-
-<img src="https://lmscloud.io/images/mod_miniapp/how-it-works.png" alt="Download the Mini app skill from the activity form" width="600">
 
 The HTML runs in a sandboxed frame with its own origin: it cannot read the Moodle page, its cookies or its
 sesskey, and it is never added to the page, so text cleaning does not apply to it. The app sends data to the
