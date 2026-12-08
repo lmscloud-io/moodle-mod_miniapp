@@ -111,7 +111,7 @@ class call_backend extends external_api {
             'results' => new external_multiple_structure(
                 new external_single_structure([
                     'result' => new external_value(PARAM_RAW, 'Result of the call, JSON; empty if the call failed'),
-                    'error' => new external_value(PARAM_TEXT, 'Error message; empty if the call succeeded'),
+                    'error' => new external_value(PARAM_RAW, 'Error message, to show as text; empty if the call succeeded'),
                 ]),
                 'Results of the calls, in the order of the calls'
             ),

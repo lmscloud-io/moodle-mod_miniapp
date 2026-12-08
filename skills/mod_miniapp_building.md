@@ -59,7 +59,7 @@ Moodle adds a script to the top of the document that defines `window.miniapp` be
 
 - `miniapp.ready()` returns a promise of the initial data of the backend, null without a backend. It needs no request to the server, so wait for it before you show what depends on it.
 - `miniapp.call(action, data)` sends a call to the backend and returns a promise of its result. The backend's instructions list the actions and their data; the data must be something JSON can encode.
-- A call that the backend refuses rejects with an Error. Its message is written for the user, so show it. Without a backend every call fails.
+- A call that the backend refuses rejects with an Error. Its message is written for the user, so show it, as text (`textContent`). Without a backend every call fails.
 - The page sends the calls to the server together, at most once a second, so a call can take a second or two. Show that something is happening, and do not wait for one call before you make an unrelated one.
 - The app does not know who the user is, except from the backend's data.
 

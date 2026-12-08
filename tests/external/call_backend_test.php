@@ -68,6 +68,24 @@ final class call_backend_test extends \advanced_testcase {
     }
 
     /**
+     * An error message reaches the app as it is, even when it has a "<", as a translation or a question id can
+     */
+    public function test_error_message_with_tags(): void {
+        $this->resetAfterTest();
+        $course = $this->getDataGenerator()->create_course();
+        $this->setUser($this->getDataGenerator()->create_and_enrol($course, 'student'));
+        $miniapp = $this->getDataGenerator()->create_module('miniapp', ['course' => $course->id,
+            'backend' => 'questionnaire']);
+        $call = ['action' => 'save', 'data' => json_encode(['answers' => ['<b>q</b>' => 'a'], 'finish' => false])];
+
+        $result = self::call(['cmid' => $miniapp->cmid, 'view' => 'student', 'calls' => [$call]]);
+        $this->assertSame(
+            [get_string('unknownquestion', 'miniappbackend_questionnaire', '<b>q</b>')],
+            array_column($result['results'], 'error')
+        );
+    }
+
+    /**
      * The request is refused for the teacher view without the capability, an unknown view and data that is not JSON
      */
     public function test_refused(): void {
