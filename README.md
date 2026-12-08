@@ -5,7 +5,7 @@
 Supports:
 
 - ✅ completion on submission
-- 🏆 grading
+- 🏆 automatic and manual grading
 - 👥 group mode
 
 🔒 Flexible and safe. The app runs in a sandboxed frame, so it cannot reach the Moodle page: no XSS or HTML injection on
@@ -28,6 +28,7 @@ the app as data, and the app must show them as text.
 | 🚩 *Make a flag quiz with 10 countries. Draw the flags yourself, and give four options for each, with look-alike flags to make it tricky. Grade it and show the right answers at the end.* | ![Flag quiz](https://lmscloud.io/images/mod_miniapp/flags.png) |
 | 🐾 *Make a drag-and-drop game for young learners: sort 12 animals into mammals, birds, reptiles and fish. Include a few tricky ones like the dolphin and the bat. Grade it and show which ones were right.* | ![Sort the animals](https://lmscloud.io/images/mod_miniapp/animals-result.png) |
 | 🌈 *Ask students to describe today's lesson in one word. After they answer, show everyone's words as a colourful word cloud, and give me a teacher view with the counts.* | ![Word cloud](https://lmscloud.io/images/mod_miniapp/words.png) |
+| 🦇 *Make an "Animal detective" miniapp activity: three quick multiple-choice questions about tricky animals (graded automatically), then one open question: "Explain why a bat is a mammal and not a bird." I will mark the explanation myself with a rubric: Science facts (0-2) and Explaining clearly (0-2). Until I mark it, students should see that their answer is waiting for my feedback, then their marks and my comments. Give me a teacher view where I see the answers that need marking, pick the rubric levels, write a comment and save.* | ![Animal detective](https://lmscloud.io/images/mod_miniapp/detective-teacher.png) |
 | 🎯 *Make a physics simulation: students set the angle and the speed of a cannon and try to hit a target. Draw the trajectory and show the maximum height and the distance.* | ![Cannon challenge](https://lmscloud.io/images/mod_miniapp/cannon.png) |
 | 🧠 *Make a 4x4 memory game with these pictures (25 attached). Use 8 random ones in each game, and remove the matched pairs from the board.* | ![Memory game](https://lmscloud.io/images/mod_miniapp/memory.png) |
 
