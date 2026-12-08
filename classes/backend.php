@@ -97,6 +97,28 @@ class backend {
     }
 
     /**
+     * Checks that the current user may see the instructions of the backends, in the skill or from mod_miniapp_get_backends
+     *
+     * Mini app must be enabled, and the user must be a site administrator or able to add or manage activities in
+     * some course.
+     *
+     * @throws \moodle_exception plugin_disabled when Mini app is disabled
+     * @throws \required_capability_exception for any other user
+     */
+    public static function require_can_view_instructions(): void {
+        if (!array_key_exists('miniapp', \core\plugininfo\mod::get_enabled_plugins())) {
+            throw new \moodle_exception('plugin_disabled', 'core_admin', '', get_string('pluginname', 'mod_miniapp'));
+        }
+        if (
+            !is_siteadmin()
+            && !get_user_capability_course('mod/miniapp:addinstance', null, true, '', '', 1)
+            && !get_user_capability_course('moodle/course:manageactivities', null, true, '', '', 1)
+        ) {
+            throw new \required_capability_exception(\context_system::instance(), 'mod/miniapp:addinstance', 'nopermissions', '');
+        }
+    }
+
+    /**
      * Instructions for writing a mini app that uses this backend
      *
      * They are added to the skill for AI assistants and returned by mod_miniapp_get_backends: in English,

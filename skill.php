@@ -26,5 +26,6 @@ require('../../config.php');
 require_once($CFG->libdir . '/filelib.php');
 
 require_login();
+\mod_miniapp\backend::require_can_view_instructions();
 
 send_file(\mod_miniapp\skill::get_markdown(), \mod_miniapp\skill::FILENAME, 0, 0, true, true, 'text/markdown');

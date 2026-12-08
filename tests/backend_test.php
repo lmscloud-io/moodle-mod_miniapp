@@ -80,4 +80,36 @@ final class backend_test extends \advanced_testcase {
         $this->expectException(\coding_exception::class);
         $backend->handle_calls($cm, constants::VIEW_STUDENT, [$calls[0], ['action' => 'bug', 'data' => null]]);
     }
+
+    /**
+     * Only users who can add or manage activities in some course, and site administrators, see the instructions of
+     * the backends, and nobody while Mini app is disabled
+     */
+    public function test_require_can_view_instructions(): void {
+        $this->resetAfterTest();
+        $generator = $this->getDataGenerator();
+        $course = $generator->create_course();
+        $refused = function (): ?string {
+            try {
+                backend::require_can_view_instructions();
+                return null;
+            } catch (\moodle_exception $e) {
+                return $e->errorcode;
+            }
+        };
+
+        $this->setGuestUser();
+        $this->assertSame('nopermissions', $refused());
+        $this->setUser($generator->create_user());
+        $this->assertSame('nopermissions', $refused());
+        $this->setUser($generator->create_and_enrol($course, 'student'));
+        $this->assertSame('nopermissions', $refused());
+        $this->setUser($generator->create_and_enrol($course, 'editingteacher'));
+        $this->assertNull($refused());
+        $this->setAdminUser();
+        $this->assertNull($refused());
+
+        \core\plugininfo\mod::enable_plugin('miniapp', 0);
+        $this->assertSame('plugin_disabled', $refused());
+    }
 }
