@@ -363,7 +363,7 @@ function miniapp_scale_used_anywhere($scaleid) {
  */
 function miniapp_reset_course_form_definition(&$mform) {
     $mform->addElement('header', 'miniappheader', get_string('modulenameplural', 'mod_miniapp'));
-    $mform->addElement('advcheckbox', 'reset_miniapp_submissions', get_string('resetattempts', 'mod_miniapp'));
+    $mform->addElement('advcheckbox', 'reset_miniapp_submissions', get_string('resetsubmissions', 'mod_miniapp'));
 }
 
 /**
@@ -410,7 +410,7 @@ function miniapp_reset_userdata($data) {
     }
     return [[
         'component' => get_string('modulenameplural', 'mod_miniapp'),
-        'item' => get_string('resetattempts', 'mod_miniapp'),
+        'item' => get_string('resetsubmissions', 'mod_miniapp'),
         'error' => false,
     ]];
 }

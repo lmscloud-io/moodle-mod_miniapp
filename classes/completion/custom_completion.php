@@ -41,7 +41,7 @@ class custom_completion extends activity_custom_completion {
         $status = $DB->record_exists('miniapp_submission', [
             'miniappid' => $this->cm->instance,
             'userid' => $this->userid,
-            'status' => constants::ATTEMPT_STATUS_FINISHED,
+            'status' => constants::SUBMISSION_STATUS_FINISHED,
         ]);
         return $status ? COMPLETION_COMPLETE : COMPLETION_INCOMPLETE;
     }

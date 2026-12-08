@@ -24,11 +24,11 @@ namespace mod_miniapp;
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class constants {
-    /** @var string Status of an attempt that is in progress */
-    public const ATTEMPT_STATUS_INPROGRESS = 'inprogress';
+    /** @var string Status of a submission that is in progress */
+    public const SUBMISSION_STATUS_INPROGRESS = 'inprogress';
 
-    /** @var string Status of a finished attempt */
-    public const ATTEMPT_STATUS_FINISHED = 'finished';
+    /** @var string Status of a finished submission */
+    public const SUBMISSION_STATUS_FINISHED = 'finished';
 
     /** @var int needsgrading of an attempt that waits for grading because the configuration changed: unlike 1, the
      * student cannot reopen it */

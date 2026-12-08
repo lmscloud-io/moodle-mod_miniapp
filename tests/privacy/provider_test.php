@@ -198,7 +198,7 @@ final class provider_test extends \core_privacy\tests\provider_testcase {
         $this->assertTrue($writer->has_any_data());
         $this->assertEquals($this->cm1->name, $writer->get_data([])->name ?? null);
 
-        $path = get_string('privacy:attempts', 'mod_miniapp');
+        $path = get_string('privacy:submissions', 'mod_miniapp');
         $first = $writer->get_data([$path, 1]);
         $this->assertEquals(1, $first->attempt);
         $this->assertEquals('finished', $first->status);
@@ -243,7 +243,7 @@ final class provider_test extends \core_privacy\tests\provider_testcase {
         writer::reset();
         $this->export_context_data_for_user($this->teacher->id, $this->cm1->context, 'mod_miniapp');
         $writer = writer::with_context($this->cm1->context);
-        $graded = $writer->get_data([get_string('privacy:gradedattempts', 'mod_miniapp'), $attempt->id]);
+        $graded = $writer->get_data([get_string('privacy:gradedsubmissions', 'mod_miniapp'), $attempt->id]);
         $this->assertEquals(1, $graded->attempt);
         $this->assertEquals('Good', $graded->feedback);
         $this->assertNotEmpty($graded->timegraded);

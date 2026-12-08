@@ -17,38 +17,38 @@
 namespace mod_miniapp\event;
 
 /**
- * A user finished an attempt in a mini app
+ * A teacher graded a submission in a mini app
  *
  * @package    mod_miniapp
  * @copyright  Marina Glancy
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
-class attempt_submitted extends \core\event\base {
+class submission_graded extends \core\event\base {
     /**
      * Init method
      */
     protected function init() {
         $this->data['crud'] = 'u';
-        $this->data['edulevel'] = self::LEVEL_PARTICIPATING;
+        $this->data['edulevel'] = self::LEVEL_TEACHING;
         $this->data['objecttable'] = 'miniapp_submission';
     }
 
     /**
      * Creates an instance of the event
      *
-     * @param \stdClass $attempt record from the miniapp_submission table
+     * @param \stdClass $submission record from the miniapp_submission table
      * @param \cm_info $cm
-     * @return attempt_submitted
+     * @return submission_graded
      */
-    public static function create_from_attempt(\stdClass $attempt, \cm_info $cm): attempt_submitted {
-        /** @var attempt_submitted $event */
+    public static function create_from_submission(\stdClass $submission, \cm_info $cm): submission_graded {
+        /** @var submission_graded $event */
         $event = self::create([
-            'objectid' => $attempt->id,
-            'relateduserid' => $attempt->userid,
+            'objectid' => $submission->id,
+            'relateduserid' => $submission->userid,
             'context' => $cm->context,
-            'other' => ['attempt' => (int)$attempt->attempt],
+            'other' => ['attempt' => (int)$submission->attempt],
         ]);
-        $event->add_record_snapshot('miniapp_submission', $attempt);
+        $event->add_record_snapshot('miniapp_submission', $submission);
         return $event;
     }
 
@@ -58,7 +58,7 @@ class attempt_submitted extends \core\event\base {
      * @return string
      */
     public static function get_name() {
-        return get_string('eventattemptsubmitted', 'mod_miniapp');
+        return get_string('eventsubmissiongraded', 'mod_miniapp');
     }
 
     /**
@@ -67,8 +67,8 @@ class attempt_submitted extends \core\event\base {
      * @return string
      */
     public function get_description() {
-        return "The user with id '{$this->userid}' submitted the attempt {$this->other['attempt']} " .
-            "in the mini app with course module id '{$this->contextinstanceid}'.";
+        return "The user with id '{$this->userid}' graded the submission with the attempt number {$this->other['attempt']} " .
+            "of the user with id '{$this->relateduserid}' in the mini app with course module id '{$this->contextinstanceid}'.";
     }
 
     /**

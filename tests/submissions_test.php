@@ -17,19 +17,19 @@
 namespace mod_miniapp;
 
 #[\PHPUnit\Framework\Attributes\CoversClass(\mod_miniapp\submissions::class)]
-#[\PHPUnit\Framework\Attributes\CoversClass(\mod_miniapp\event\attempt_started::class)]
-#[\PHPUnit\Framework\Attributes\CoversClass(\mod_miniapp\event\attempt_submitted::class)]
-#[\PHPUnit\Framework\Attributes\CoversClass(\mod_miniapp\event\attempt_reopened::class)]
-#[\PHPUnit\Framework\Attributes\CoversClass(\mod_miniapp\event\attempt_graded::class)]
+#[\PHPUnit\Framework\Attributes\CoversClass(\mod_miniapp\event\submission_started::class)]
+#[\PHPUnit\Framework\Attributes\CoversClass(\mod_miniapp\event\submission_finished::class)]
+#[\PHPUnit\Framework\Attributes\CoversClass(\mod_miniapp\event\submission_reopened::class)]
+#[\PHPUnit\Framework\Attributes\CoversClass(\mod_miniapp\event\submission_graded::class)]
 #[\PHPUnit\Framework\Attributes\CoversFunction('miniapp_update_grades')]
 /**
  * Tests for the attempts of the users
  *
  * @covers     \mod_miniapp\submissions
- * @covers     \mod_miniapp\event\attempt_started
- * @covers     \mod_miniapp\event\attempt_submitted
- * @covers     \mod_miniapp\event\attempt_reopened
- * @covers     \mod_miniapp\event\attempt_graded
+ * @covers     \mod_miniapp\event\submission_started
+ * @covers     \mod_miniapp\event\submission_finished
+ * @covers     \mod_miniapp\event\submission_reopened
+ * @covers     \mod_miniapp\event\submission_graded
  * @covers     ::miniapp_update_grades
  * @package    mod_miniapp
  * @category   test
@@ -88,9 +88,9 @@ final class submissions_test extends \advanced_testcase {
 
         $attempt = submissions::start($cm, $user->id, ['answers' => []]);
         $this->assertEquals(1, $attempt->attempt);
-        $this->assertSame(constants::ATTEMPT_STATUS_INPROGRESS, $attempt->status);
+        $this->assertSame(constants::SUBMISSION_STATUS_INPROGRESS, $attempt->status);
         $this->assertEquals($attempt->id, submissions::get_current($cm, $user->id)->id);
-        $events = array_values(array_filter($sink->get_events(), fn($e) => $e instanceof event\attempt_started));
+        $events = array_values(array_filter($sink->get_events(), fn($e) => $e instanceof event\submission_started));
         $this->assertCount(1, $events);
         $this->assertEquals($user->id, $events[0]->relateduserid);
         $this->assertEquals($attempt->id, $events[0]->objectid);
@@ -102,12 +102,12 @@ final class submissions_test extends \advanced_testcase {
         $sink->clear();
         submissions::finish($cm, $attempt, ['answers' => ['q1' => 'b']], 1.5);
         $exported = submissions::export(submissions::get_last($cm, $user->id));
-        $this->assertSame(constants::ATTEMPT_STATUS_FINISHED, $exported['status']);
+        $this->assertSame(constants::SUBMISSION_STATUS_FINISHED, $exported['status']);
         $this->assertSame(['answers' => ['q1' => 'b']], $exported['data']);
         $this->assertSame(1.0, $exported['rawgrade']);
         $this->assertGreaterThan(0, $exported['timefinished']);
         $this->assertNull(submissions::get_current($cm, $user->id));
-        $events = array_values(array_filter($sink->get_events(), fn($e) => $e instanceof event\attempt_submitted));
+        $events = array_values(array_filter($sink->get_events(), fn($e) => $e instanceof event\submission_finished));
         $this->assertCount(1, $events);
         $this->assertEquals(COMPLETION_COMPLETE, $completion->get_data($cm, false, $user->id)->completionstate);
 
@@ -203,7 +203,7 @@ final class submissions_test extends \advanced_testcase {
         $this->assertSame(2, submissions::count_participants($cm));
         $last = submissions::get_for_teacher($cm, constants::ATTEMPTS_LAST);
         $this->assertSame([2, 3], array_column($last, 'attempt'));
-        $statuses = [constants::ATTEMPT_STATUS_FINISHED, constants::ATTEMPT_STATUS_INPROGRESS];
+        $statuses = [constants::SUBMISSION_STATUS_FINISHED, constants::SUBMISSION_STATUS_INPROGRESS];
         $this->assertSame($statuses, array_column($last, 'status'));
         $this->assertSame('s1 ' . $users['s1']->lastname, $last[0]['fullname']);
         $this->assertSame(['score' => 0.4], $last[0]['data']);
@@ -351,12 +351,12 @@ final class submissions_test extends \advanced_testcase {
         $reopened = submissions::reopen($cm, $attempt);
         $record = submissions::get_last($cm, $student->id);
         $this->assertEquals($record, $reopened);
-        $this->assertSame(constants::ATTEMPT_STATUS_INPROGRESS, $record->status);
+        $this->assertSame(constants::SUBMISSION_STATUS_INPROGRESS, $record->status);
         $this->assertEquals(0, $record->needsgrading);
         $this->assertEquals(0, $record->timefinished);
         $this->assertEquals(1, $record->attempt);
         $this->assertSame(['answers' => ['q1' => 'b']], submissions::decode($record->data));
-        $events = array_values(array_filter($sink->get_events(), fn($e) => $e instanceof event\attempt_reopened));
+        $events = array_values(array_filter($sink->get_events(), fn($e) => $e instanceof event\submission_reopened));
         $this->assertCount(1, $events);
         $this->assertEquals($student->id, $events[0]->relateduserid);
         $this->assertEquals($record->id, $events[0]->objectid);
@@ -392,7 +392,7 @@ final class submissions_test extends \advanced_testcase {
         [, $cm, $student] = $this->create_graded_activity();
         $stale = submissions::start($cm, $student->id);
         submissions::finish($cm, submissions::get_last($cm, $student->id), null, 1.0);
-        $this->assertSame(constants::ATTEMPT_STATUS_INPROGRESS, $stale->status);
+        $this->assertSame(constants::SUBMISSION_STATUS_INPROGRESS, $stale->status);
 
         $this->assert_error('attemptfinished', fn() => submissions::save($stale, ['n' => 1]));
         $this->assert_error('attemptfinished', fn() => submissions::finish($cm, $stale, ['n' => 1], 0.5));
@@ -411,7 +411,7 @@ final class submissions_test extends \advanced_testcase {
         };
         $this->assert_error('attemptnotfinished', fn() => submissions::grade($cm, $waiting, $timemodified, $update));
         $this->assertFalse($called);
-        $this->assertSame(constants::ATTEMPT_STATUS_INPROGRESS, submissions::get_last($cm, $student->id)->status);
+        $this->assertSame(constants::SUBMISSION_STATUS_INPROGRESS, submissions::get_last($cm, $student->id)->status);
     }
 
     /**
@@ -443,7 +443,7 @@ final class submissions_test extends \advanced_testcase {
         $this->assertEquals($teacher->id, $record->graderid);
         $this->assertGreaterThan(0, (int)$record->timegraded);
         $this->assertEquals($timemodified, $record->timemodified);
-        $gradedevents = array_values(array_filter($events->get_events(), fn($e) => $e instanceof event\attempt_graded));
+        $gradedevents = array_values(array_filter($events->get_events(), fn($e) => $e instanceof event\submission_graded));
         $this->assertCount(1, $gradedevents);
         $this->assertEquals($student->id, $gradedevents[0]->relateduserid);
         $this->assertEquals($teacher->id, $gradedevents[0]->userid);

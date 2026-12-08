@@ -49,7 +49,7 @@ final class upgrade_test extends \advanced_testcase {
             'miniappid' => 1,
             'userid' => 2,
             'attempt' => 1,
-            'status' => constants::ATTEMPT_STATUS_FINISHED,
+            'status' => constants::SUBMISSION_STATUS_FINISHED,
             'data' => '{"answers":{}}',
             'rawgrade' => 0.5,
             'timecreated' => 1,

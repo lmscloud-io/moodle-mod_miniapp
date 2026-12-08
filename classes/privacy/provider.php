@@ -163,7 +163,7 @@ class provider implements
             $writer->export_data([], helper::get_context_data($context, $user));
             helper::export_context_files($context, $user);
             foreach ($records as $record) {
-                $subcontext = [get_string('privacy:attempts', 'mod_miniapp'), $record->attempt];
+                $subcontext = [get_string('privacy:submissions', 'mod_miniapp'), $record->attempt];
                 $writer->export_area_files($subcontext, 'mod_miniapp', constants::SUBMISSION_FILEAREA, $record->id);
                 $writer->export_data($subcontext, (object)[
                     'attempt' => (int)$record->attempt,
@@ -179,7 +179,7 @@ class provider implements
                 ]);
             }
             foreach ($graded as $record) {
-                $writer->export_data([get_string('privacy:gradedattempts', 'mod_miniapp'), $record->id], (object)[
+                $writer->export_data([get_string('privacy:gradedsubmissions', 'mod_miniapp'), $record->id], (object)[
                     'attempt' => (int)$record->attempt,
                     'feedback' => $record->feedback,
                     'timegraded' => transform::datetime($record->timegraded),

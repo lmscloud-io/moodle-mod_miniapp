@@ -346,7 +346,7 @@ MD;
         } catch (\moodle_exception $e) {
             return;
         }
-        $params = ['miniappid' => $this->miniapp->id, 'status' => constants::ATTEMPT_STATUS_FINISHED];
+        $params = ['miniappid' => $this->miniapp->id, 'status' => constants::SUBMISSION_STATUS_FINISHED];
         $records = $DB->get_recordset('miniapp_submission', $params, '', 'id, data, rawgrade, needsgrading');
         foreach ($records as $record) {
             $data = submissions::decode($record->data);
@@ -391,7 +391,7 @@ MD;
         $preview = !submissions::can_submit($cm);
         $last = $this->get_last_attempt($cm, $preview);
         $used = $last ? $last['attempt'] : 0;
-        $inprogress = $last && $last['status'] === constants::ATTEMPT_STATUS_INPROGRESS;
+        $inprogress = $last && $last['status'] === constants::SUBMISSION_STATUS_INPROGRESS;
         $waiting = $last && self::is_waiting($last) && !self::is_locked($last);
         $review = $this->get_student_review($cm, $config, $preview);
         $canstart = $inprogress || ($waiting ? self::is_editable($last)
@@ -442,7 +442,7 @@ MD;
                 return null;
             }
             $last = $state ? $state['attempt'] : $this->get_last_attempt($cm, !submissions::can_submit($cm));
-            if (!$last || ($last['status'] !== constants::ATTEMPT_STATUS_FINISHED && $last['attempt'] <= 1)) {
+            if (!$last || ($last['status'] !== constants::SUBMISSION_STATUS_FINISHED && $last['attempt'] <= 1)) {
                 return null;
             }
         }
@@ -496,7 +496,7 @@ MD;
     protected function get_attempt_in_progress(\cm_info $cm, config $config, bool $preview): array {
         global $USER;
         $last = $this->get_last_attempt($cm, $preview);
-        if ($last && $last['status'] === constants::ATTEMPT_STATUS_INPROGRESS) {
+        if ($last && $last['status'] === constants::SUBMISSION_STATUS_INPROGRESS) {
             return $last;
         }
         if ($last && self::is_waiting($last) && !self::is_locked($last)) {
@@ -504,7 +504,7 @@ MD;
                 throw new \moodle_exception('gradingstarted', 'mod_miniapp');
             }
             if ($preview) {
-                $this->set_preview($cm, ['status' => constants::ATTEMPT_STATUS_INPROGRESS, 'needsgrading' => false,
+                $this->set_preview($cm, ['status' => constants::SUBMISSION_STATUS_INPROGRESS, 'needsgrading' => false,
                     'timefinished' => 0, 'timemodified' => time()] + $last);
             } else {
                 submissions::reopen($cm, $last['record']);
@@ -518,7 +518,7 @@ MD;
         $answers = $config->buildonlast && $last ? $this->get_answers($config, $last) : [];
         if ($preview) {
             $now = time();
-            $this->set_preview($cm, ['attempt' => $used + 1, 'status' => constants::ATTEMPT_STATUS_INPROGRESS,
+            $this->set_preview($cm, ['attempt' => $used + 1, 'status' => constants::SUBMISSION_STATUS_INPROGRESS,
                 'data' => ['answers' => $answers], 'rawgrade' => null, 'timecreated' => $now, 'timemodified' => $now,
                 'timefinished' => 0]);
         } else {
@@ -589,7 +589,7 @@ MD;
             $attempt['data'] = ['answers' => $answers];
             $attempt['timemodified'] = $now;
             if ($finish) {
-                $attempt['status'] = constants::ATTEMPT_STATUS_FINISHED;
+                $attempt['status'] = constants::SUBMISSION_STATUS_FINISHED;
                 $attempt['rawgrade'] = $rawgrade;
                 $attempt['needsgrading'] = $needsgrading;
                 $attempt['timefinished'] = $now;
@@ -627,7 +627,7 @@ MD;
         if (!$record) {
             throw new \moodle_exception('gradeunknownattempt', 'miniappbackend_questionnaire');
         }
-        if ($record->status !== constants::ATTEMPT_STATUS_FINISHED) {
+        if ($record->status !== constants::SUBMISSION_STATUS_FINISHED) {
             throw new \moodle_exception('attemptnotfinished', 'mod_miniapp');
         }
         $update = function (\stdClass $fresh) use ($config, $changes): array {
@@ -1096,7 +1096,7 @@ MD;
      * @return bool
      */
     protected static function is_waiting(array $attempt): bool {
-        return $attempt['status'] === constants::ATTEMPT_STATUS_FINISHED && !empty($attempt['needsgrading']);
+        return $attempt['status'] === constants::SUBMISSION_STATUS_FINISHED && !empty($attempt['needsgrading']);
     }
 
     /**
@@ -1136,7 +1136,7 @@ MD;
      */
     protected function export_attempt(\cm_info $cm, config $config, array $attempt, string $review): array {
         $result = $this->export_answers($cm, $config, $attempt);
-        if ($attempt['status'] !== constants::ATTEMPT_STATUS_FINISHED) {
+        if ($attempt['status'] !== constants::SUBMISSION_STATUS_FINISHED) {
             return $result;
         }
         $result['needsgrading'] = self::is_waiting($attempt);
@@ -1163,7 +1163,7 @@ MD;
     protected function export_teacher_attempt(\cm_info $cm, config $config, array $attempt): array {
         $result = ['userid' => $attempt['userid'], 'fullname' => $attempt['fullname']]
             + $this->export_answers($cm, $config, $attempt);
-        if ($attempt['status'] !== constants::ATTEMPT_STATUS_FINISHED) {
+        if ($attempt['status'] !== constants::SUBMISSION_STATUS_FINISHED) {
             return $result;
         }
         return $result + $this->export_review($config, $attempt, config::REVIEW_ANSWERS) + [

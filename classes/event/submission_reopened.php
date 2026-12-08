@@ -17,13 +17,13 @@
 namespace mod_miniapp\event;
 
 /**
- * A user reopened an attempt that needed grading, to change it
+ * A user reopened a submission that needed grading, to change it
  *
  * @package    mod_miniapp
  * @copyright  Marina Glancy
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
-class attempt_reopened extends \core\event\base {
+class submission_reopened extends \core\event\base {
     /**
      * Init method
      */
@@ -36,19 +36,19 @@ class attempt_reopened extends \core\event\base {
     /**
      * Creates an instance of the event
      *
-     * @param \stdClass $attempt record from the miniapp_submission table
+     * @param \stdClass $submission record from the miniapp_submission table
      * @param \cm_info $cm
-     * @return attempt_reopened
+     * @return submission_reopened
      */
-    public static function create_from_attempt(\stdClass $attempt, \cm_info $cm): attempt_reopened {
-        /** @var attempt_reopened $event */
+    public static function create_from_submission(\stdClass $submission, \cm_info $cm): submission_reopened {
+        /** @var submission_reopened $event */
         $event = self::create([
-            'objectid' => $attempt->id,
-            'relateduserid' => $attempt->userid,
+            'objectid' => $submission->id,
+            'relateduserid' => $submission->userid,
             'context' => $cm->context,
-            'other' => ['attempt' => (int)$attempt->attempt],
+            'other' => ['attempt' => (int)$submission->attempt],
         ]);
-        $event->add_record_snapshot('miniapp_submission', $attempt);
+        $event->add_record_snapshot('miniapp_submission', $submission);
         return $event;
     }
 
@@ -58,7 +58,7 @@ class attempt_reopened extends \core\event\base {
      * @return string
      */
     public static function get_name() {
-        return get_string('eventattemptreopened', 'mod_miniapp');
+        return get_string('eventsubmissionreopened', 'mod_miniapp');
     }
 
     /**
@@ -67,7 +67,7 @@ class attempt_reopened extends \core\event\base {
      * @return string
      */
     public function get_description() {
-        return "The user with id '{$this->userid}' reopened the attempt {$this->other['attempt']} " .
+        return "The user with id '{$this->userid}' reopened the submission with the attempt number {$this->other['attempt']} " .
             "in the mini app with course module id '{$this->contextinstanceid}'.";
     }
 

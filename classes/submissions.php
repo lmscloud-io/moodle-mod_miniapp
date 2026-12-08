@@ -81,7 +81,7 @@ class submissions {
      */
     public static function get_current(\cm_info $cm, int $userid): ?\stdClass {
         $attempt = self::get_last($cm, $userid);
-        return ($attempt && $attempt->status === constants::ATTEMPT_STATUS_INPROGRESS) ? $attempt : null;
+        return ($attempt && $attempt->status === constants::SUBMISSION_STATUS_INPROGRESS) ? $attempt : null;
     }
 
     /**
@@ -95,7 +95,7 @@ class submissions {
     public static function start(\cm_info $cm, int $userid, mixed $data = null): \stdClass {
         global $DB;
         $last = self::get_last($cm, $userid);
-        if ($last && $last->status === constants::ATTEMPT_STATUS_INPROGRESS) {
+        if ($last && $last->status === constants::SUBMISSION_STATUS_INPROGRESS) {
             throw new \coding_exception('The user already has an attempt in progress');
         }
         $now = time();
@@ -103,7 +103,7 @@ class submissions {
             'miniappid' => $cm->instance,
             'userid' => $userid,
             'attempt' => $last ? $last->attempt + 1 : 1,
-            'status' => constants::ATTEMPT_STATUS_INPROGRESS,
+            'status' => constants::SUBMISSION_STATUS_INPROGRESS,
             'data' => self::encode($data),
             'rawgrade' => null,
             'timecreated' => $now,
@@ -115,7 +115,7 @@ class submissions {
             'timegraded' => 0,
         ];
         $attempt->id = $DB->insert_record('miniapp_submission', $attempt);
-        event\attempt_started::create_from_attempt($attempt, $cm)->trigger();
+        event\submission_started::create_from_submission($attempt, $cm)->trigger();
         return $attempt;
     }
 
@@ -129,7 +129,7 @@ class submissions {
     public static function save(\stdClass $attempt, mixed $data): \stdClass {
         return self::with_lock((int)$attempt->id, function (\stdClass $attempt) use ($data): \stdClass {
             global $DB;
-            if ($attempt->status !== constants::ATTEMPT_STATUS_INPROGRESS) {
+            if ($attempt->status !== constants::SUBMISSION_STATUS_INPROGRESS) {
                 throw new \moodle_exception('attemptfinished', 'mod_miniapp');
             }
             $attempt->data = self::encode($data);
@@ -160,12 +160,12 @@ class submissions {
             (int)$attempt->id,
             function (\stdClass $attempt) use ($data, $rawgrade, $needsgrading): \stdClass {
                 global $DB;
-                if ($attempt->status !== constants::ATTEMPT_STATUS_INPROGRESS) {
+                if ($attempt->status !== constants::SUBMISSION_STATUS_INPROGRESS) {
                     throw new \moodle_exception('attemptfinished', 'mod_miniapp');
                 }
                 $now = time();
                 $attempt->data = self::encode($data);
-                $attempt->status = constants::ATTEMPT_STATUS_FINISHED;
+                $attempt->status = constants::SUBMISSION_STATUS_FINISHED;
                 $attempt->rawgrade = $needsgrading || $rawgrade === null ? null : max(0.0, min(1.0, $rawgrade));
                 $attempt->needsgrading = (int)$needsgrading;
                 $attempt->timemodified = $now;
@@ -174,7 +174,7 @@ class submissions {
                 return $attempt;
             }
         );
-        event\attempt_submitted::create_from_attempt($attempt, $cm)->trigger();
+        event\submission_finished::create_from_submission($attempt, $cm)->trigger();
         self::update_user_state($cm, (int)$attempt->userid, COMPLETION_COMPLETE);
         return $attempt;
     }
@@ -195,7 +195,7 @@ class submissions {
         $reopened = false;
         $attempt = self::with_lock((int)$attempt->id, function (\stdClass $attempt) use (&$reopened): \stdClass {
             global $DB;
-            if ($attempt->status === constants::ATTEMPT_STATUS_INPROGRESS) {
+            if ($attempt->status === constants::SUBMISSION_STATUS_INPROGRESS) {
                 return $attempt;
             }
             if ((int)$attempt->graderid) {
@@ -204,7 +204,7 @@ class submissions {
             if (!(int)$attempt->needsgrading || (int)$attempt->needsgrading === constants::NEEDSGRADING_LOCKED) {
                 throw new \moodle_exception('attemptfinished', 'mod_miniapp');
             }
-            $attempt->status = constants::ATTEMPT_STATUS_INPROGRESS;
+            $attempt->status = constants::SUBMISSION_STATUS_INPROGRESS;
             $attempt->needsgrading = 0;
             $attempt->timefinished = 0;
             $attempt->timemodified = time();
@@ -213,7 +213,7 @@ class submissions {
             return $attempt;
         });
         if ($reopened) {
-            event\attempt_reopened::create_from_attempt($attempt, $cm)->trigger();
+            event\submission_reopened::create_from_submission($attempt, $cm)->trigger();
             self::update_user_state($cm, (int)$attempt->userid, COMPLETION_INCOMPLETE);
         }
         return $attempt;
@@ -245,7 +245,7 @@ class submissions {
                 if ((int)$attempt->timemodified !== $timemodified) {
                     throw new \moodle_exception('attemptchanged', 'mod_miniapp');
                 }
-                if ($attempt->status !== constants::ATTEMPT_STATUS_FINISHED) {
+                if ($attempt->status !== constants::SUBMISSION_STATUS_FINISHED) {
                     throw new \moodle_exception('attemptnotfinished', 'mod_miniapp');
                 }
                 $wasneedsgrading = (bool)(int)$attempt->needsgrading;
@@ -261,7 +261,7 @@ class submissions {
                 return $attempt;
             }
         );
-        event\attempt_graded::create_from_attempt($attempt, $cm)->trigger();
+        event\submission_graded::create_from_submission($attempt, $cm)->trigger();
         self::update_user_state($cm, (int)$attempt->userid, null);
         if ($wasneedsgrading && !(int)$attempt->needsgrading) {
             self::send_graded_message($cm, (int)$attempt->userid);
@@ -505,7 +505,7 @@ class submissions {
 
         $selected = [];
         foreach ($byuser as $attempts) {
-            $finished = array_values(array_filter($attempts, fn($a) => $a->status === constants::ATTEMPT_STATUS_FINISHED));
+            $finished = array_values(array_filter($attempts, fn($a) => $a->status === constants::SUBMISSION_STATUS_FINISHED));
             $ids = [];
             if ($which === constants::ATTEMPTS_ALL) {
                 $ids = array_column($attempts, 'id');
@@ -520,7 +520,7 @@ class submissions {
             } else {
                 $last = end($attempts);
                 $ids = $finished ? [end($finished)->id] : [];
-                $ids = array_merge($ids, $last->status === constants::ATTEMPT_STATUS_INPROGRESS ? [$last->id] : []);
+                $ids = array_merge($ids, $last->status === constants::SUBMISSION_STATUS_INPROGRESS ? [$last->id] : []);
             }
             foreach ($attempts as $attempt) {
                 if (in_array($attempt->id, $ids) || (int)$attempt->needsgrading) {
@@ -578,7 +578,7 @@ class submissions {
             $params + [
                 'miniappid' => $cm->instance,
                 'lastminiappid' => $cm->instance,
-                'finished' => constants::ATTEMPT_STATUS_FINISHED,
+                'finished' => constants::SUBMISSION_STATUS_FINISHED,
             ]
         );
         $last = [];
@@ -602,7 +602,7 @@ class submissions {
         if ((int)($miniapp->grade ?? 0) <= 0) {
             return [];
         }
-        $params = ['miniappid' => $miniapp->id, 'status' => constants::ATTEMPT_STATUS_FINISHED];
+        $params = ['miniappid' => $miniapp->id, 'status' => constants::SUBMISSION_STATUS_FINISHED];
         $where = 'miniappid = :miniappid AND status = :status';
         if ($userid) {
             $where .= ' AND userid = :userid';

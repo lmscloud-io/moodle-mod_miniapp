@@ -226,10 +226,10 @@ final class lib_test extends \advanced_testcase {
         $cmusers = $restore(true);
         $this->assertSame(['files/words.txt', 'icon/star.svg'], $files($cmusers));
         $this->assertEquals([
-            [$student1->id, 1, constants::ATTEMPT_STATUS_FINISHED, ['q1' => 'cat'], 0.5, true, 0, null, 0, 0],
-            [$student1->id, 2, constants::ATTEMPT_STATUS_INPROGRESS, ['q1' => 'dog'], null, false, 0, null, 0, 0],
-            [$student2->id, 1, constants::ATTEMPT_STATUS_FINISHED, ['q1' => 'fox'], 1.0, true, 0, 'Fine', $grader->id, 12345],
-            [$student2->id, 2, constants::ATTEMPT_STATUS_FINISHED, ['q1' => 'owl'], null, true, 1, null, 0, 0],
+            [$student1->id, 1, constants::SUBMISSION_STATUS_FINISHED, ['q1' => 'cat'], 0.5, true, 0, null, 0, 0],
+            [$student1->id, 2, constants::SUBMISSION_STATUS_INPROGRESS, ['q1' => 'dog'], null, false, 0, null, 0, 0],
+            [$student2->id, 1, constants::SUBMISSION_STATUS_FINISHED, ['q1' => 'fox'], 1.0, true, 0, 'Fine', $grader->id, 12345],
+            [$student2->id, 2, constants::SUBMISSION_STATUS_FINISHED, ['q1' => 'owl'], null, true, 1, null, 0, 0],
         ], $attempts($cmusers));
         $this->assertSame([$student1->id => 5.0, $student2->id => 10.0], $grades($cmusers));
         $restored = submissions::get_attempt($cmusers, $student2->id, 1);
