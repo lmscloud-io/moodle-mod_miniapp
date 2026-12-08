@@ -165,7 +165,8 @@ whether the user can grade. Each attempt has `userid`, `fullname` and the full r
 and feedback), and a finished one `needsgrading`, `comment`, `grader` (the full name of the last teacher who graded
 it, or null) and `timegraded`. An attempt that needs grading and has a `grader` is being graded: the student can no
 longer change it. `miniapp.call("results")` returns `{"participants", "attempts", "stats", "cangrade"}` again, for
-example for a refresh button, and `miniapp.call("stats")` the statistics only.
+example for a refresh button, but not the questions: merge it into the data that `ready()` gave, with
+`Object.assign()`, rather than replacing that data. `miniapp.call("stats")` returns the statistics only.
 
 - `miniapp.call("grade", {"userid": 7, "attempt": 2, "timemodified": 1765432100, "marks": {"q3": {"mark": 4,
   "comment": "Clear"}, "q5": {"mark": null}}, "comment": "Well done"})` grades a finished attempt, with `userid`,
@@ -173,8 +174,8 @@ example for a refresh button, and `miniapp.call("stats")` the statistics only.
   the attempt without `comment`; a key left out of a question keeps its value, and null removes it (an automatic
   question then gets its automatic mark again, a manual one needs grading again). A mark is a number from 0 to
   `maxmark`; a comment is plain text of at most 5000 characters. It returns the attempt as `attempts` has it:
-  replace it in the list. When the student changed the attempt since, the call fails with a message: reload the
-  results. Offer grading only with `cangrade`.
+  replace it in the list. When the student changed the attempt since, the call fails with a message: show it, and
+  load the new answers with `results`. Offer grading only with `cangrade`.
 - Show the comments, like the answers, with `textContent`.
 
 **Settings to recommend**: for a quiz, the grade type "Point" and the completion "Receive a grade" or "Make a
