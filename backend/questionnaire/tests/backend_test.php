@@ -246,6 +246,52 @@ final class backend_test extends \advanced_testcase {
     }
 
     /**
+     * Plain text rejects tags, html is cleaned before it is stored, and raw text is stored as it is sent
+     */
+    public function test_text_types(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $course = $this->getDataGenerator()->create_course();
+        $this->setUser($this->getDataGenerator()->create_and_enrol($course, 'student'));
+        $record = $this->getDataGenerator()->create_module('miniapp', ['course' => $course->id, 'backend' => 'questionnaire',
+            'backendconfig' => json_encode(['questions' => [
+                ['id' => 'plain', 'type' => 'text', 'optional' => true],
+                ['id' => 'rich', 'type' => 'html', 'optional' => true, 'limit' => 70],
+                ['id' => 'raw', 'type' => 'rawtext', 'optional' => true],
+            ]])]);
+        $miniapp = $DB->get_record('miniapp', ['id' => $record->id]);
+        $cm = get_fast_modinfo($course)->get_cm($record->cmid);
+        $save = fn(array $answers) => self::call($miniapp, $cm, 'student', 'save', ['answers' => $answers])['attempt']['answers'];
+
+        // Plain text: a "<" that starts a tag, an end tag, a comment or a declaration is rejected.
+        foreach (['<b>bold</b>', 'a</p', '<!-- note', '<?xml', '<img src=x onerror=alert(1)', 'x<y'] as $answer) {
+            $this->assert_error('invalidanswer', fn() => $save(['plain' => $answer]));
+        }
+        $this->assertSame('x < 5, a<5 and <3 & more', $save(['plain' => 'x < 5, a<5 and <3 & more'])['plain']);
+
+        // Html: scripts and event attributes are removed, and "&" is encoded.
+        $answers = $save(['rich' => '<p onclick="steal()">Tom & Jerry</p><script>alert(1)</script>']);
+        $this->assertSame('<p>Tom &amp; Jerry</p>', $answers['rich']);
+        $data = json_decode($DB->get_field('miniapp_attempt', 'data', ['miniappid' => $miniapp->id]), true);
+        $this->assertSame('<p>Tom &amp; Jerry</p>', $data['answers']['rich']);
+        // An answer with no text and no image is no answer.
+        $this->assertArrayNotHasKey('rich', $save(['rich' => '<p><br></p>']));
+        $this->assertSame(
+            '<p><img src="https://example.com/a.png" alt="a" /></p>',
+            $save(['rich' => '<p><img src="https://example.com/a.png" alt="a"></p>'])['rich']
+        );
+        // The limit counts the answer as sent: 70 "&" are accepted, and still there when the answers are read again.
+        $this->assertSame(str_repeat('&amp;', 70), $save(['rich' => str_repeat('&', 70)])['rich']);
+        $this->assertSame(str_repeat('&amp;', 70), self::call($miniapp, $cm, 'student', 'start')['attempt']['answers']['rich']);
+        $this->assert_error('invalidanswer', fn() => $save(['rich' => str_repeat('a', 71)]));
+
+        // Raw text: kept exactly, spaces included; only an empty string is no answer.
+        $this->assertSame('  <b>raw</b> & more ', $save(['raw' => '  <b>raw</b> & more '])['raw']);
+        $this->assertSame('   ', $save(['raw' => '   '])['raw']);
+        $this->assertArrayNotHasKey('raw', $save(['raw' => '']));
+    }
+
+    /**
      * With limited attempts, previews of users who cannot view the submissions get no review; the others do
      */
     public function test_preview_review(): void {

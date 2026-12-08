@@ -82,6 +82,29 @@ final class stats_test extends \advanced_testcase {
     }
 
     /**
+     * Html answers are counted by their plain text, which the statistics show
+     */
+    public function test_html(): void {
+        $question = ['id' => 'q', 'type' => 'html'];
+        $answers = ['<i>fun</i>', 'fun', '<p>Fun</p>', '<b>hard</b> work', 'Tom &amp; Jerry'];
+        $this->assertSame(['answered' => 5, 'answers' => [
+            ['value' => 'fun', 'count' => 3],
+            ['value' => 'hard work', 'count' => 1],
+            ['value' => 'Tom & Jerry', 'count' => 1],
+        ]], self::count_answers($question, $answers));
+    }
+
+    /**
+     * Raw text answers are never in the statistics
+     */
+    public function test_rawtext(): void {
+        $questions = [['id' => 'raw', 'type' => 'rawtext'], ['id' => 'q', 'type' => 'text']];
+        $config = config::parse(json_encode(['questions' => $questions]));
+        $counts = (array)stats::count($config, [['raw' => 'x', 'q' => 'y']]);
+        $this->assertSame(['q'], array_keys($counts));
+    }
+
+    /**
      * Numbers are counted by their exact value, whether given as an integer or not
      */
     public function test_number(): void {

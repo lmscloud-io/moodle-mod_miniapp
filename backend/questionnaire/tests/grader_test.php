@@ -70,6 +70,24 @@ final class grader_test extends \advanced_testcase {
     }
 
     /**
+     * An html answer is compared by its plain text: tags as spaces between blocks, entities decoded
+     */
+    public function test_is_correct_html(): void {
+        $html = self::question(['id' => 'q', 'type' => 'html', 'grading' => ['correct' => ['Paris', 'New York', 'Tom & Jerry']]]);
+        $this->assertTrue(grader::is_correct($html, '<b>Paris</b>'));
+        $this->assertTrue(grader::is_correct($html, '<p>New</p><p>York</p>'));
+        $this->assertTrue(grader::is_correct($html, 'New<br />York'));
+        $this->assertTrue(grader::is_correct($html, 'New&nbsp;York'));
+        $this->assertTrue(grader::is_correct($html, '<p>Tom &amp; Jerry</p>'));
+        $this->assertFalse(grader::is_correct($html, '<p>Pa</p><p>ris</p>'));
+
+        $this->assertSame('a < b', grader::get_plain_text('<p>a &lt; b</p>'));
+        $this->assertSame('Pa ris', grader::get_plain_text('<div>Pa</div><div>ris</div>'));
+        $this->assertSame('one two', grader::get_plain_text('<i>one</i> <b>two</b>'));
+        $this->assertSame('boldly', grader::get_plain_text('<b>bold</b>ly'));
+    }
+
+    /**
      * Marks follow the weights of the questions, ungraded questions have none, and a skipped question gets 0
      */
     public function test_marks(): void {

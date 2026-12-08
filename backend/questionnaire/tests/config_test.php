@@ -172,6 +172,31 @@ final class config_test extends \advanced_testcase {
                 $config(['id' => 'q1', 'type' => 'number', 'grading' => ['correct' => [['value' => 1, 'tolerance' => -1]]]]),
                 'a list of numbers',
             ],
+            'correct text with a tag' => [
+                $config(['grading' => ['correct' => ['<b>apple</b>']]] + $q),
+                'each a non-empty string without HTML tags',
+            ],
+            'correct html with a tag' => [
+                $config(['id' => 'q1', 'type' => 'html', 'grading' => ['correct' => ['a<br>b']]]),
+                'each a non-empty string without HTML tags',
+            ],
+            'limit in html' => [$config(['id' => 'q1', 'type' => 'html', 'limit' => 0]), '"limit" must be a whole number'],
+            'limit in rawtext' => [
+                $config(['id' => 'q1', 'type' => 'rawtext', 'limit' => 10001]),
+                '"limit" must be a whole number',
+            ],
+            'correct rawtext' => [
+                $config(['id' => 'q1', 'type' => 'rawtext', 'grading' => ['correct' => ['x']]]),
+                'A rawtext question is not graded automatically',
+            ],
+            'casesensitive rawtext' => [
+                $config(['id' => 'q1', 'type' => 'rawtext', 'grading' => ['casesensitive' => true]]),
+                'A rawtext question is not graded automatically',
+            ],
+            'rawtext in statistics' => [
+                $config(['id' => 'q1', 'type' => 'rawtext', 'stats' => true]),
+                'a rawtext question is never in the answer statistics',
+            ],
         ];
     }
 
@@ -190,6 +215,20 @@ final class config_test extends \advanced_testcase {
         } catch (\moodle_exception $e) {
             $this->assertStringContainsString($message, $e->getMessage());
         }
+    }
+
+    /**
+     * The three text types take a limit, html takes the grading of text, and rawtext is graded by hand only
+     */
+    public function test_text_types(): void {
+        $config = config::parse(json_encode(['questions' => [
+            ['id' => 'plain', 'type' => 'text', 'limit' => 20, 'grading' => ['correct' => ['x < 5']]],
+            ['id' => 'rich', 'type' => 'html', 'limit' => 500, 'grading' => ['correct' => ['Paris'], 'casesensitive' => true]],
+            ['id' => 'raw', 'type' => 'rawtext', 'limit' => 10000, 'stats' => false, 'grading' => ['manual' => true]],
+            ['id' => 'raw2', 'type' => 'rawtext'],
+        ]]));
+        $limits = array_column($config->export_questions('student'), 'limit', 'id');
+        $this->assertSame(['plain' => 20, 'rich' => 500, 'raw' => 10000, 'raw2' => 255], $limits);
     }
 
     /**

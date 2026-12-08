@@ -32,8 +32,17 @@ class config {
     /** @var string Question type: one or several of the options */
     public const TYPE_CHOICE = 'choice';
 
-    /** @var string Question type: a text answer */
+    /** @var string Question type: plain text, without HTML tags */
     public const TYPE_TEXT = 'text';
+
+    /** @var string Question type: HTML, cleaned before it is stored */
+    public const TYPE_HTML = 'html';
+
+    /** @var string Question type: any text, stored as it is sent, never to be shown as HTML */
+    public const TYPE_RAWTEXT = 'rawtext';
+
+    /** @var string[] Question types whose answers are strings */
+    public const TEXT_TYPES = [self::TYPE_TEXT, self::TYPE_HTML, self::TYPE_RAWTEXT];
 
     /** @var string Question type: a number */
     public const TYPE_NUMBER = 'number';
@@ -78,6 +87,8 @@ class config {
     public const TYPE_KEYS = [
         self::TYPE_CHOICE => ['multiple', 'options'],
         self::TYPE_TEXT => ['limit'],
+        self::TYPE_HTML => ['limit'],
+        self::TYPE_RAWTEXT => ['limit'],
         self::TYPE_NUMBER => ['min', 'max', 'step'],
     ];
 
@@ -239,6 +250,9 @@ class config {
         if (isset($question->stats) && !is_bool($question->stats)) {
             return get_string('mustbeboolean', 'miniappbackend_questionnaire', 'stats');
         }
+        if ($question->type === self::TYPE_RAWTEXT && !empty($question->stats)) {
+            return get_string('questionrawtextstats', 'miniappbackend_questionnaire');
+        }
         foreach (self::OBJECT_KEYS as $key) {
             if (isset($question->$key) && !$question->$key instanceof \stdClass) {
                 return get_string('mustbeobject', 'miniappbackend_questionnaire', $key);
@@ -282,7 +296,7 @@ class config {
             if (isset($question->step) && $question->step <= 0) {
                 return get_string('questionstep', 'miniappbackend_questionnaire');
             }
-        } else if ($question->type === self::TYPE_TEXT && property_exists($question, 'limit')) {
+        } else if (in_array($question->type, self::TEXT_TYPES, true) && property_exists($question, 'limit')) {
             if (!is_int($question->limit) || $question->limit < 1 || $question->limit > self::TEXT_LIMIT_MAX) {
                 return get_string('questionlimit', 'miniappbackend_questionnaire', self::TEXT_LIMIT_MAX);
             }
@@ -311,6 +325,9 @@ class config {
         if (isset($grading->manual) && !is_bool($grading->manual)) {
             return get_string('mustbeboolean', 'miniappbackend_questionnaire', 'grading.manual');
         }
+        if ($question->type === self::TYPE_RAWTEXT && (isset($grading->correct) || isset($grading->casesensitive))) {
+            return get_string('gradingrawtext', 'miniappbackend_questionnaire');
+        }
         if (!empty($grading->manual)) {
             if (isset($grading->correct) || isset($grading->casesensitive)) {
                 return get_string('gradingmanual', 'miniappbackend_questionnaire');
@@ -320,7 +337,8 @@ class config {
             }
             return null;
         }
-        if (isset($grading->casesensitive) && ($question->type !== self::TYPE_TEXT || !is_bool($grading->casesensitive))) {
+        $istext = in_array($question->type, [self::TYPE_TEXT, self::TYPE_HTML], true);
+        if (isset($grading->casesensitive) && (!$istext || !is_bool($grading->casesensitive))) {
             return get_string('gradingcasesensitive', 'miniappbackend_questionnaire');
         }
         if (!isset($grading->correct)) {
@@ -338,10 +356,10 @@ class config {
                 $valid = $valid && is_string($id) && in_array($id, $optionids, true);
             }
             return $valid ? null : get_string('gradingcorrectchoice', 'miniappbackend_questionnaire');
-        } else if ($question->type === self::TYPE_TEXT) {
+        } else if ($istext) {
             $valid = is_array($correct) && $correct;
             foreach ($valid ? $correct : [] as $answer) {
-                $valid = $valid && is_string($answer) && trim($answer) !== '';
+                $valid = $valid && is_string($answer) && trim($answer) !== '' && !self::has_tag($answer);
             }
             return $valid ? null : get_string('gradingcorrecttext', 'miniappbackend_questionnaire');
         }
@@ -412,6 +430,17 @@ class config {
     }
 
     /**
+     * Whether a text has an HTML tag: "<" followed by a letter, "/", "!" or "?", where the HTML parser starts an
+     * element, an end tag, a comment or a declaration
+     *
+     * @param string $text
+     * @return bool
+     */
+    public static function has_tag(string $text): bool {
+        return (bool)preg_match('~<[a-z/!?]~i', $text);
+    }
+
+    /**
      * Whether any question is graded
      *
      * @return bool
@@ -441,7 +470,7 @@ class config {
             foreach ($hidden as $key) {
                 unset($copy->$key);
             }
-            if ($question->type === self::TYPE_TEXT) {
+            if (in_array($question->type, self::TEXT_TYPES, true)) {
                 $copy->limit = self::get_text_limit($question);
             }
             return $copy;

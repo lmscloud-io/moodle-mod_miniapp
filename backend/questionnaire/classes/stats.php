@@ -28,9 +28,10 @@ class stats {
      * Counts the answers to each question
      *
      * Choice questions list every option in its order, those nobody picked included. Text answers are matched as
-     * the grader matches them and shown in their most frequent spelling. Numbers are counted by value, rounded to
-     * the step of the question if it has one, and shown as first given. Text and number answers are sorted by
-     * count, highest first. Questions with "stats": false are left out.
+     * the grader matches them and shown in their most frequent spelling; html answers are counted and shown as plain
+     * text. Numbers are counted by value, rounded to the step of the question if it has one, and shown as first
+     * given. Text and number answers are sorted by count, highest first. Questions with "stats": false and rawtext
+     * questions are left out.
      *
      * @param config $config
      * @param array[] $answersets cleaned answers of each respondent, question id => answer
@@ -39,7 +40,7 @@ class stats {
     public static function count(config $config, array $answersets): \stdClass {
         $result = new \stdClass();
         foreach ($config->questions as $question) {
-            if (isset($question->stats) && !$question->stats) {
+            if ((isset($question->stats) && !$question->stats) || $question->type === config::TYPE_RAWTEXT) {
                 continue;
             }
             $answers = [];
@@ -104,11 +105,12 @@ class stats {
      * @return array[] each distinct answer with its count, the highest count first, then by the matching key
      */
     protected static function count_values(\stdClass $question, array $answers): array {
-        $text = $question->type === config::TYPE_TEXT;
+        $text = in_array($question->type, [config::TYPE_TEXT, config::TYPE_HTML], true);
         $casesensitive = !empty($question->grading->casesensitive);
         $groups = [];
         foreach ($answers as $answer) {
             if ($text) {
+                $answer = grader::get_answer_text($question, $answer);
                 $key = grader::normalise($answer, $casesensitive);
                 $spelling = grader::normalise($answer, true);
             } else {

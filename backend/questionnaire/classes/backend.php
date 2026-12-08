@@ -41,11 +41,20 @@ it likes; the backend checks the answers, keeps them and calculates the score.
 
 - `questions`: the list of questions. Each question is an object with these keys and no others:
   - `id`: a string, unique in the questionnaire. Answers are stored by it, so keep it when the question changes.
-  - `type`: `choice`, `text` or `number`. A `choice` question has `options`, a list of objects each with a unique
-    string `id` and an optional `display`, and `multiple`: true if several options can be chosen. A `text` question
-    has `limit`, the maximum length of the answer in characters, from 1 to 10000; without it the limit is 255.
-    Always set it, to the longest answer the question needs. The app gets the limit of every text question, the
-    default included: give the input the same `maxlength`. A `number` question can have `min`, `max` and `step`.
+  - `type`: `choice`, `text`, `html`, `rawtext` or `number`. A `choice` question has `options`, a list of objects
+    each with a unique string `id` and an optional `display`, and `multiple`: true if several options can be chosen.
+    A `number` question can have `min`, `max` and `step`. There are three types of text answers:
+    - `text` is plain text. An answer with an HTML tag is rejected: a `<` followed by a letter, `/`, `!` or `?`.
+      Use it for words, sentences and short explanations.
+    - `html` is formatted text, like a forum post. The backend cleans it as Moodle cleans the text that users write,
+      before storing it, so the app can show it as HTML.
+    - `rawtext` is stored exactly as the app sends it, and must never be shown as HTML. It is not recommended: use it
+      only for data that the app produces, such as code or a saved state. It has no automatic grading and is never
+      in the statistics.
+
+    All three have `limit`, the maximum length of the answer in characters, from 1 to 10000; without it the limit is
+    255. Always set it, to the longest answer the question needs. The app gets the limit of every text question, the
+    default included: give the input the same `maxlength`. For `html`, the limit counts the HTML that the app sends.
   - `optional`: true if the question can be left unanswered. Questions are required by default.
   - `display`, an object with everything the app shows, such as `text`, `image` or `hint`. The app gets it
     unchanged; the backend never reads it. To show something from `grading` in the app, such as the points or the
@@ -53,12 +62,13 @@ it likes; the backend checks the answers, keeps them and calculates the score.
   - `grading`, an object that is never sent to the app: `correct`, the correct answers, and `maxgrade`, the weight
     of the question (1 by default). A question without `correct` is not graded. For `choice`, `correct` is a list of
     option ids: with one answer any of them is correct, with `multiple` the selection must be exactly this set. For
-    `text`, it is a list of accepted answers, compared after trimming and collapsing spaces, ignoring the case
-    unless `casesensitive` is true. For `number`, it is a list of numbers or of objects such as
+    `text` and `html`, it is a list of accepted answers without HTML tags, compared after trimming and collapsing
+    spaces, ignoring the case unless `casesensitive` is true; an `html` answer is compared by its text, without the
+    tags. For `number`, it is a list of numbers or of objects such as
     `{"value": 3.14, "tolerance": 0.01}`. An answer gets all the marks of its question or none. With
     `"manual": true` instead of `correct`, the teacher grades the question by hand, with a mark from 0 to `maxgrade`
     (1 by default, above 0). Any type can be manual, such as an explanation in a text answer, or a drawing that the app
-    saves as text.
+    saves as `rawtext`.
   - `feedback`, an object with any feedback for the app to show after the attempt, for example
     `{"correct": "...", "incorrect": "...", "options": {"c": "..."}}`. Students get it after finishing, only with
     the review "answers"; the teacher view always gets it.
@@ -116,17 +126,20 @@ set the mark, and `comment` is the teacher's comment on the question, or null.
 attempt; each counts once, with their last finished attempt. `questions` maps the id of each question, except
 those with `"stats": false`, to `{"answered", "answers"}`: `answered` is the number of respondents who answered it,
 and `answers` a list of `{"value", "count"}`. For `choice`, every option in its order, with its id as the `value`
-and 0 if nobody picked it; with `multiple`, a respondent counts once for each option picked. For `text`, answers
-that match as in grading are counted together and shown in their most frequent spelling; for `number`, each value,
-rounded to the `step` of the question if it has one. Text and number answers come with the highest count first.
-Use them for the results of a vote, a tag cloud or a distribution of ratings. The counts follow the group selected
-above the frame; with a group mode, students who get statistics get the group selector too.
+and 0 if nobody picked it; with `multiple`, a respondent counts once for each option picked. For `text` and `html`,
+answers that match as in grading are counted together and shown in their most frequent spelling, as plain text; for
+`number`, each value, rounded to the `step` of the question if it has one. `rawtext` questions are left out. Text and
+number answers come with the highest count first. Use them for the results of a vote, a tag cloud or a distribution
+of ratings. The counts follow the group selected above the frame; with a group mode, students who get statistics
+get the group selector too.
 
 - Text answers are released word for word, with no filtering. Tell the teacher that everyone who can open the
   activity will read them, guests included if the course lets them in, and suggest `"stats": false` on free-text
   questions that are not meant to be shared.
-- Answers in the statistics, and in the attempts of the teacher view, are what students typed. Show them as text
-  (`textContent`), never as HTML: a script in an answer would run in the frame of everyone who sees it.
+- Answers in the statistics, and in the attempts of the teacher view, are what students typed. Show the answers to
+  `text` and `rawtext` questions, and every value in the statistics, as text (`textContent`, or the `value` of a
+  form field), never as HTML, and never inside attributes or code: a script in an answer would run in the frame of
+  everyone who sees it. Only the answers to `html` questions are cleaned: show them with `innerHTML`.
 - With "always" on a graded questionnaire, students see the most common answers before they attempt it.
 - In a small group, the counts can show who answered what.
 - Refresh the statistics on a user action, or at most every 30 seconds.
@@ -148,11 +161,13 @@ a finished attempt without them.
   attempt; finished again, it waits for grading again. `save` reopens it too. Once a teacher has started,
   `editable` and `canstart` are false.
 - `miniapp.call("save", {"answers": {...}, "finish": false})` saves answers into the attempt in progress. The answer
-  to a `choice` question is an option id, or a list of option ids with `multiple`; to `text`, a string; to
-  `number`, a number. null removes an answer, and questions left out keep their answers. Save the answers as the
+  to a `choice` question is an option id, or a list of option ids with `multiple`; to `text`, `html` or `rawtext`,
+  a string; to `number`, a number. null removes an answer, and questions left out keep their answers. Save the answers as the
   student goes, and send `"finish": true` at the end; the required questions must then be answered. `"finish":
   true` closes the attempt; the next `save` reopens it while it is `editable`, or else starts a new one if an
   attempt is left, from the last answers with `buildonlast`.
+- For an `html` question, give the student a simple editor: a `contenteditable` element with buttons for bold,
+  italic, lists and links, whose `innerHTML` is the answer. Show the answer that `save` returns: it is cleaned.
 - Both return the state as `miniapp.ready()` gives it, without the questions and the statistics; the `save` that
   finishes the attempt adds `stats`, so the app can show the results right away. A wrong answer or an unknown
   question id fails the call with a message.
@@ -693,7 +708,7 @@ MD;
                 continue;
             }
             try {
-                $value = $this->clean_answer($question, $stored[$question->id]);
+                $value = $this->clean_answer($question, $stored[$question->id], true);
             } catch (\moodle_exception $e) {
                 // The question changed after the answer was given.
                 continue;
@@ -709,11 +724,13 @@ MD;
      * Validates an answer
      *
      * @param \stdClass $question
-     * @param mixed $value answer from the app
+     * @param mixed $value answer from the app, or as it is stored
+     * @param bool $stored whether the answer is stored: an html answer was cleaned before it was stored, which can
+     *     make it longer than the limit, so the limit is not checked again
      * @return mixed the answer, or null if it is empty
      * @throws \moodle_exception if the answer is not valid for the question
      */
-    protected function clean_answer(\stdClass $question, mixed $value): mixed {
+    protected function clean_answer(\stdClass $question, mixed $value, bool $stored = false): mixed {
         if ($value === null) {
             return null;
         }
@@ -743,25 +760,8 @@ MD;
                 );
             }
             return $value ? array_values(array_unique($value)) : null;
-        } else if ($question->type === config::TYPE_TEXT) {
-            if (!is_string($value)) {
-                throw new \moodle_exception(
-                    'invalidanswer',
-                    'miniappbackend_questionnaire',
-                    '',
-                    ['id' => $question->id, 'expected' => get_string('answertext', 'miniappbackend_questionnaire')]
-                );
-            }
-            $limit = config::get_text_limit($question);
-            if (\core_text::strlen($value) > $limit) {
-                throw new \moodle_exception(
-                    'invalidanswer',
-                    'miniappbackend_questionnaire',
-                    '',
-                    ['id' => $question->id, 'expected' => get_string('answertextlimit', 'miniappbackend_questionnaire', $limit)]
-                );
-            }
-            return trim($value) === '' ? null : $value;
+        } else if (in_array($question->type, config::TEXT_TYPES, true)) {
+            return $this->clean_text_answer($question, $value, $stored);
         }
         if (!config::is_number($value)) {
             throw new \moodle_exception(
@@ -800,6 +800,49 @@ MD;
             }
         }
         return $value;
+    }
+
+    /**
+     * Validates the answer to a text, html or rawtext question
+     *
+     * Plain text cannot have HTML tags, html is cleaned as Moodle cleans the text that users write, and raw text is
+     * kept as it is.
+     *
+     * @param \stdClass $question
+     * @param mixed $value
+     * @param bool $stored whether the answer is stored, see clean_answer()
+     * @return string|null the answer, or null if it is empty
+     * @throws \moodle_exception if the answer is not valid for the question
+     */
+    protected function clean_text_answer(\stdClass $question, mixed $value, bool $stored): ?string {
+        $error = function (string $identifier, mixed $a = null) use ($question): \moodle_exception {
+            $expected = get_string($identifier, 'miniappbackend_questionnaire', $a);
+            return new \moodle_exception(
+                'invalidanswer',
+                'miniappbackend_questionnaire',
+                '',
+                ['id' => $question->id, 'expected' => $expected]
+            );
+        };
+        if (!is_string($value)) {
+            throw $error('answertext');
+        }
+        $limit = config::get_text_limit($question);
+        $checklimit = !$stored || $question->type !== config::TYPE_HTML;
+        if ($checklimit && \core_text::strlen($value) > $limit) {
+            throw $error('answertextlimit', $limit);
+        }
+        if ($question->type === config::TYPE_RAWTEXT) {
+            return $value === '' ? null : $value;
+        }
+        if ($question->type === config::TYPE_TEXT) {
+            if (config::has_tag($value)) {
+                throw $error('answertextnotags');
+            }
+            return trim($value) === '' ? null : $value;
+        }
+        $value = clean_text($value, FORMAT_HTML);
+        return grader::get_plain_text($value) === '' && stripos($value, '<img') === false ? null : $value;
     }
 
     /**
