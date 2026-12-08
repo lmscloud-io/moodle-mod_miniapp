@@ -55,5 +55,25 @@
         <INDEX NAME="miniappid-userid-attempt" UNIQUE="true" FIELDS="miniappid, userid, attempt"/>
       </INDEXES>
     </TABLE>
+    <TABLE NAME="miniapp_grade" COMMENT="Grades that teachers give to users in mini apps, in place of the grades from their submissions">
+      <FIELDS>
+        <FIELD NAME="id" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="true"/>
+        <FIELD NAME="miniappid" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="false"/>
+        <FIELD NAME="userid" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="false"/>
+        <FIELD NAME="grade" TYPE="number" LENGTH="10" NOTNULL="true" SEQUENCE="false" DECIMALS="7" COMMENT="The grade as a fraction of the maximum grade, from 0 to 1"/>
+        <FIELD NAME="feedback" TYPE="text" NOTNULL="false" SEQUENCE="false" COMMENT="Comment of the teacher on the grade, plain text"/>
+        <FIELD NAME="graderid" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="The last user who changed the grade"/>
+        <FIELD NAME="timegraded" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="When the grade was last changed"/>
+      </FIELDS>
+      <KEYS>
+        <KEY NAME="primary" TYPE="primary" FIELDS="id"/>
+        <KEY NAME="miniappid" TYPE="foreign" FIELDS="miniappid" REFTABLE="miniapp" REFFIELDS="id"/>
+        <KEY NAME="userid" TYPE="foreign" FIELDS="userid" REFTABLE="user" REFFIELDS="id"/>
+        <KEY NAME="graderid" TYPE="foreign" FIELDS="graderid" REFTABLE="user" REFFIELDS="id"/>
+      </KEYS>
+      <INDEXES>
+        <INDEX NAME="miniappid-userid" UNIQUE="true" FIELDS="miniappid, userid"/>
+      </INDEXES>
+    </TABLE>
   </TABLES>
 </XMLDB>

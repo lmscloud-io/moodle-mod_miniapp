@@ -221,9 +221,11 @@ function miniapp_delete_instance($id) {
         \mod_miniapp\files::delete_user_keys($cm->id);
     }
 
-    // Delete the grade item, the attempts and the instance.
+    // Delete the grade item, the user data and the instance.
     miniapp_grade_item_delete($record);
-    $DB->delete_records('miniapp_submission', ['miniappid' => $id]);
+    foreach (\mod_miniapp\constants::USER_DATA_TABLES as $table) {
+        $DB->delete_records($table, ['miniappid' => $id]);
+    }
     $DB->delete_records('miniapp', ['id' => $id]);
 
     return true;
@@ -315,7 +317,7 @@ function miniapp_grade_item_delete($miniapp) {
 }
 
 /**
- * Updates the grades in the gradebook from the scores of the finished attempts
+ * Updates the grades in the gradebook from the grades that teachers gave, or else the scores of the finished attempts
  *
  * Only an activity graded in points gets grades; with a scale, teachers grade in the gradebook.
  *
@@ -327,7 +329,7 @@ function miniapp_update_grades($miniapp, $userid = 0, $nullifnone = true) {
     if ($grades = \mod_miniapp\submissions::get_user_grades($miniapp, (int)$userid)) {
         miniapp_grade_item_update($miniapp, $grades);
     } else if ($userid && $nullifnone && (int)($miniapp->grade ?? 0) > 0) {
-        miniapp_grade_item_update($miniapp, [$userid => (object)['userid' => $userid, 'rawgrade' => null]]);
+        miniapp_grade_item_update($miniapp, [$userid => (object)['userid' => $userid, 'rawgrade' => null, 'feedback' => null]]);
     } else {
         miniapp_grade_item_update($miniapp);
     }
@@ -377,7 +379,7 @@ function miniapp_reset_course_form_defaults($course) {
 }
 
 /**
- * Deletes the attempts in the mini apps of the course and their grades, if the course reset asks for it
+ * Deletes the user data in the mini apps of the course and their grades, if the course reset asks for it
  *
  * @param stdClass $data the data submitted from the course reset form, with courseid
  * @return array status of each step, with component, item and error
@@ -390,11 +392,13 @@ function miniapp_reset_userdata($data) {
     foreach (get_fast_modinfo($data->courseid)->get_instances_of('miniapp') as $cm) {
         \mod_miniapp\app_files::delete_all($cm->context);
     }
-    $DB->delete_records_select(
-        'miniapp_submission',
-        'miniappid IN (SELECT id FROM {miniapp} WHERE course = :courseid)',
-        ['courseid' => $data->courseid]
-    );
+    foreach (\mod_miniapp\constants::USER_DATA_TABLES as $table) {
+        $DB->delete_records_select(
+            $table,
+            'miniappid IN (SELECT id FROM {miniapp} WHERE course = :courseid)',
+            ['courseid' => $data->courseid]
+        );
+    }
     if (empty($data->reset_gradebook_grades)) {
         $miniapps = $DB->get_records_sql(
             "SELECT m.*, cm.idnumber AS cmidnumber

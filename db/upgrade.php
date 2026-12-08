@@ -95,5 +95,36 @@ function xmldb_miniapp_upgrade($oldversion) {
         upgrade_mod_savepoint(true, 2026120801, 'miniapp');
     }
 
+    if ($oldversion < 2026120802) {
+        // Define table miniapp_grade to be created.
+        $table = new xmldb_table('miniapp_grade');
+
+        // Adding fields to table miniapp_grade.
+        $table->add_field('id', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, XMLDB_SEQUENCE, null);
+        $table->add_field('miniappid', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, null);
+        $table->add_field('userid', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, null);
+        $table->add_field('grade', XMLDB_TYPE_NUMBER, '10, 7', null, XMLDB_NOTNULL, null, null);
+        $table->add_field('feedback', XMLDB_TYPE_TEXT, null, null, null, null, null);
+        $table->add_field('graderid', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+        $table->add_field('timegraded', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+
+        // Adding keys to table miniapp_grade.
+        $table->add_key('primary', XMLDB_KEY_PRIMARY, ['id']);
+        $table->add_key('miniappid', XMLDB_KEY_FOREIGN, ['miniappid'], 'miniapp', ['id']);
+        $table->add_key('userid', XMLDB_KEY_FOREIGN, ['userid'], 'user', ['id']);
+        $table->add_key('graderid', XMLDB_KEY_FOREIGN, ['graderid'], 'user', ['id']);
+
+        // Adding indexes to table miniapp_grade.
+        $table->add_index('miniappid-userid', XMLDB_INDEX_UNIQUE, ['miniappid', 'userid']);
+
+        // Conditionally launch create table for miniapp_grade.
+        if (!$dbman->table_exists($table)) {
+            $dbman->create_table($table);
+        }
+
+        // Miniapp savepoint reached.
+        upgrade_mod_savepoint(true, 2026120802, 'miniapp');
+    }
+
     return true;
 }

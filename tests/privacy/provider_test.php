@@ -146,6 +146,7 @@ final class provider_test extends \core_privacy\tests\provider_testcase {
         }
         $this->assertEqualsCanonicalizing(['userid', 'attempt', 'status', 'data', 'rawgrade', 'timecreated',
             'timemodified', 'timefinished', 'needsgrading', 'feedback', 'graderid', 'timegraded'], $tables['miniapp_submission']);
+        $this->assertEqualsCanonicalizing(['userid', 'grade', 'feedback', 'graderid', 'timegraded'], $tables['miniapp_grade']);
         $this->assertArrayHasKey('core_userkey', $tables);
         $this->assertArrayHasKey('core_files', $tables);
     }
@@ -328,5 +329,71 @@ final class provider_test extends \core_privacy\tests\provider_testcase {
         $this->assertEquals(0, $this->count_keys($this->cm1, $this->student1));
         $this->assertEquals(1, $this->count_keys($this->cm1, $this->student2));
         $this->assertEquals(1, $this->count_keys($this->cm2, $this->student3));
+    }
+
+    /**
+     * A grade from a teacher belongs to the student: it is exported for the student, its comment for the grader, and
+     * deleted with the student's data only
+     */
+    public function test_grades(): void {
+        global $DB;
+        $generator = $this->getDataGenerator();
+        $student = $generator->create_and_enrol($this->course, 'student');
+        $grader = $generator->create_and_enrol($this->course, 'teacher');
+        $this->setUser($grader);
+        \mod_miniapp\grades::save($this->cm2, [
+            ['userid' => $student->id, 'grade' => 0.6, 'feedback' => 'Fine'],
+            ['userid' => $this->student3->id, 'grade' => 0.4],
+        ]);
+        $this->setAdminUser();
+        $record = $DB->get_record('miniapp_grade', ['miniappid' => $this->cm2->instance, 'userid' => $student->id]);
+
+        foreach ([$student, $grader] as $user) {
+            $contextids = provider::get_contexts_for_userid($user->id)->get_contextids();
+            $this->assertEquals([$this->cm2->context->id], array_values($contextids));
+        }
+        $userlist = new userlist($this->cm2->context, 'mod_miniapp');
+        provider::get_users_in_context($userlist);
+        $this->assertEqualsCanonicalizing(
+            [$this->student1->id, $this->student3->id, $student->id, $grader->id],
+            $userlist->get_userids()
+        );
+
+        $this->export_context_data_for_user($student->id, $this->cm2->context, 'mod_miniapp');
+        $writer = writer::with_context($this->cm2->context);
+        $exported = $writer->get_data([get_string('privacy:grade', 'mod_miniapp')]);
+        $this->assertEquals(0.6, $exported->grade);
+        $this->assertSame('Fine', $exported->feedback);
+        $this->assertNotEmpty($exported->timegraded);
+        $this->assertObjectNotHasProperty('graderid', $exported);
+        writer::reset();
+        $this->export_context_data_for_user($grader->id, $this->cm2->context, 'mod_miniapp');
+        $writer = writer::with_context($this->cm2->context);
+        $given = $writer->get_data([get_string('privacy:gradesgiven', 'mod_miniapp'), $record->id]);
+        $this->assertEquals(0.6, $given->grade);
+        $this->assertSame('Fine', $given->feedback);
+        $this->assertNotEmpty($given->timegraded);
+        $this->assertObjectNotHasProperty('userid', $given);
+        $this->assertEmpty($writer->get_data([get_string('privacy:grade', 'mod_miniapp')]));
+
+        // Deleting the data of the grader keeps the grades.
+        provider::delete_data_for_user(new approved_contextlist($grader, 'mod_miniapp', [$this->cm2->context->id]));
+        provider::delete_data_for_users(new approved_userlist($this->cm2->context, 'mod_miniapp', [$grader->id]));
+        $this->assertEquals($record, $DB->get_record('miniapp_grade', ['id' => $record->id]));
+
+        // Deleting the data of a student deletes their grade.
+        provider::delete_data_for_user(new approved_contextlist($student, 'mod_miniapp', [$this->cm2->context->id]));
+        $this->assertFalse($DB->record_exists('miniapp_grade', ['id' => $record->id]));
+        provider::delete_data_for_users(new approved_userlist($this->cm2->context, 'mod_miniapp', [$this->student1->id]));
+        $this->assertEquals(1, $DB->count_records('miniapp_grade'));
+        provider::delete_data_for_users(new approved_userlist($this->cm2->context, 'mod_miniapp', [$this->student3->id]));
+        $this->assertEquals(0, $DB->count_records('miniapp_grade'));
+
+        // Deleting all the data of an activity deletes its grades.
+        $this->setUser($grader);
+        \mod_miniapp\grades::save($this->cm2, [['userid' => $student->id, 'grade' => 1.0]]);
+        \mod_miniapp\grades::save($this->cm1, [['userid' => $student->id, 'grade' => 1.0]]);
+        provider::delete_data_for_all_users_in_context($this->cm2->context);
+        $this->assertEquals([$this->cm1->instance], $DB->get_fieldset('miniapp_grade', 'miniappid', []));
     }
 }

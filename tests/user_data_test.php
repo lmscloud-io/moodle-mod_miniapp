@@ -28,7 +28,7 @@ namespace mod_miniapp;
  */
 final class user_data_test extends \advanced_testcase {
     /**
-     * An activity has user data once a user has an attempt in it
+     * An activity has user data once a user has an attempt or a grade in it
      */
     public function test_exists(): void {
         $this->resetAfterTest();
@@ -41,5 +41,10 @@ final class user_data_test extends \advanced_testcase {
         submissions::start(get_fast_modinfo($course)->get_cm($miniapp->cmid), $student->id);
         $this->assertTrue(user_data::exists($miniapp->id));
         $this->assertFalse(user_data::exists($other->id));
+
+        // A grade from a teacher is user data too.
+        $this->setAdminUser();
+        grades::save(get_fast_modinfo($course)->get_cm($other->cmid), [['userid' => $student->id, 'grade' => 1.0]]);
+        $this->assertTrue(user_data::exists($other->id));
     }
 }

@@ -69,6 +69,7 @@ final class lib_test extends \advanced_testcase {
         $this->assertEquals('miniapp', $cm->modname);
         $this->assertEquals(1, $DB->count_records('miniapp', ['id' => $mod->id]));
         $this->assertEquals(1, $DB->count_records('course_modules', ['id' => $cm->id]));
+        $DB->insert_record('miniapp_grade', ['miniappid' => $mod->id, 'userid' => 2, 'grade' => 1, 'graderid' => 2]);
 
         // Delete module.
         if ($CFG->branch < 502) {
@@ -78,6 +79,7 @@ final class lib_test extends \advanced_testcase {
         }
         $this->assertEquals(0, $DB->count_records('miniapp', ['id' => $mod->id]));
         $this->assertEquals(0, $DB->count_records('course_modules', ['id' => $cm->id]));
+        $this->assertEquals(0, $DB->count_records('miniapp_grade', ['miniappid' => $mod->id]));
     }
 
     /**
@@ -116,7 +118,8 @@ final class lib_test extends \advanced_testcase {
     }
 
     /**
-     * A course backup with users keeps the attempts, the grades and the completion, and one without users keeps only the files
+     * A course backup with users keeps the attempts, the grades from teachers, the gradebook and the completion, and one
+     * without users keeps only the files
      */
     public function test_backup_restore_userdata(): void {
         global $CFG, $DB;
@@ -155,6 +158,10 @@ final class lib_test extends \advanced_testcase {
         $grader = $generator->create_user();
         $DB->update_record('miniapp_submission', ['id' => $graded->id, 'feedback' => 'Fine', 'graderid' => $grader->id,
             'timegraded' => 12345]);
+        // The grader also gave the first student a grade, which replaces the grade of their attempts.
+        $DB->insert_record('miniapp_grade', ['miniappid' => $mod->id, 'userid' => $student1->id, 'grade' => 0.7,
+            'feedback' => 'Seven', 'graderid' => $grader->id, 'timegraded' => 23456]);
+        miniapp_update_grades($DB->get_record('miniapp', ['id' => $mod->id]), $student1->id);
         get_file_storage()->create_file_from_string([
             'contextid' => $cm->context->id,
             'component' => 'mod_miniapp',
@@ -214,6 +221,11 @@ final class lib_test extends \advanced_testcase {
                 $a->needsgrading, $a->feedback, $a->graderid, $a->timegraded,
             ], $records));
         };
+        $teachergrades = function (\cm_info $cm) use ($DB): array {
+            $records = $DB->get_records('miniapp_grade', ['miniappid' => $cm->instance], 'userid');
+            return array_values(array_map(fn($g) => [$g->userid, (float)$g->grade, $g->feedback, $g->graderid,
+                $g->timegraded], $records));
+        };
         $grades = function (\cm_info $cm) use ($student1, $student2): array {
             $grades = grade_get_grades($cm->course, 'mod', 'miniapp', $cm->instance, [$student1->id, $student2->id]);
             return array_map(fn($grade) => $grade->grade === null ? null : (float)$grade->grade, $grades->items[0]->grades);
@@ -231,7 +243,8 @@ final class lib_test extends \advanced_testcase {
             [$student2->id, 1, constants::SUBMISSION_STATUS_FINISHED, ['q1' => 'fox'], 1.0, true, 0, 'Fine', $grader->id, 12345],
             [$student2->id, 2, constants::SUBMISSION_STATUS_FINISHED, ['q1' => 'owl'], null, true, 1, null, 0, 0],
         ], $attempts($cmusers));
-        $this->assertSame([$student1->id => 5.0, $student2->id => 10.0], $grades($cmusers));
+        $this->assertEquals([[$student1->id, 0.7, 'Seven', $grader->id, 23456]], $teachergrades($cmusers));
+        $this->assertSame([$student1->id => 7.0, $student2->id => 10.0], $grades($cmusers));
         $restored = submissions::get_attempt($cmusers, $student2->id, 1);
         $this->assertSame(['fox.jpg'], array_keys(app_files::get_files($cmusers, $restored->id)));
         $this->assertSame([COMPLETION_COMPLETE, COMPLETION_COMPLETE], $completion($cmusers));
@@ -239,6 +252,7 @@ final class lib_test extends \advanced_testcase {
         $cmnousers = $restore(false);
         $this->assertSame(['files/words.txt', 'icon/star.svg'], $files($cmnousers));
         $this->assertSame([], $attempts($cmnousers));
+        $this->assertSame([], $teachergrades($cmnousers));
         $fs = get_file_storage();
         $this->assertSame([], $fs->get_area_files($cmnousers->context->id, 'mod_miniapp', constants::SUBMISSION_FILEAREA));
         $this->assertSame([$student1->id => null, $student2->id => null], $grades($cmnousers));
@@ -359,7 +373,8 @@ final class lib_test extends \advanced_testcase {
     }
 
     /**
-     * Resetting the course deletes the attempts of its mini apps and their grades, and nothing in other courses
+     * Resetting the course deletes the attempts of its mini apps, the grades from teachers and the gradebook grades, and
+     * nothing in other courses
      */
     public function test_reset_userdata(): void {
         global $CFG, $DB;
@@ -398,6 +413,9 @@ final class lib_test extends \advanced_testcase {
             return $grades->items[0]->grades[$user->id]->grade;
         };
         $this->assertEquals(5, $grade($course, $miniapp));
+        foreach ([$miniapp, $other] as $m) {
+            $DB->insert_record('miniapp_grade', ['miniappid' => $m->id, 'userid' => $user->id, 'grade' => 1, 'graderid' => 2]);
+        }
 
         // Nothing is deleted without the option.
         $this->assertSame([], miniapp_reset_userdata((object)['courseid' => $course->id]));
@@ -407,6 +425,8 @@ final class lib_test extends \advanced_testcase {
         $this->assertCount(1, $status);
         $this->assertFalse($status[0]['error']);
         $this->assertEquals(0, $DB->count_records('miniapp_submission', ['miniappid' => $miniapp->id]));
+        $this->assertEquals(0, $DB->count_records('miniapp_grade', ['miniappid' => $miniapp->id]));
+        $this->assertEquals(1, $DB->count_records('miniapp_grade', ['miniappid' => $other->id]));
         $this->assertSame(0, $files($miniapp));
         $this->assertSame(1, $files($other));
         $this->assertNull($grade($course, $miniapp));

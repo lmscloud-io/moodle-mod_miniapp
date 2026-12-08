@@ -49,19 +49,27 @@ class backup_miniapp_activity_structure_step extends backup_activity_structure_s
             ]
         );
 
+        $grades = new backup_nested_element('grades');
+        $grade = new backup_nested_element('grade', ['id'], ['userid', 'grade', 'feedback', 'graderid', 'timegraded']);
+
         // Build the tree.
         $miniapp->add_child($submissions);
         $submissions->add_child($submission);
+        $miniapp->add_child($grades);
+        $grades->add_child($grade);
 
         // Define sources.
         $miniapp->set_source_table('miniapp', ['id' => backup::VAR_ACTIVITYID]);
         if ($userinfo) {
             $submission->set_source_table('miniapp_submission', ['miniappid' => backup::VAR_PARENTID], 'id ASC');
+            $grade->set_source_table('miniapp_grade', ['miniappid' => backup::VAR_PARENTID], 'id ASC');
         }
 
         // Define id annotations.
         $submission->annotate_ids('user', 'userid');
         $submission->annotate_ids('user', 'graderid');
+        $grade->annotate_ids('user', 'userid');
+        $grade->annotate_ids('user', 'graderid');
 
         // Define file annotations.
         $miniapp->annotate_files('mod_miniapp', 'intro', null);

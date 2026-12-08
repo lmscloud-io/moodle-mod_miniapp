@@ -30,7 +30,7 @@ use mod_miniapp\backend;
 use mod_miniapp\constants;
 
 /**
- * Privacy provider for mod_miniapp: the attempts of the users, and their keys for the files of the activities
+ * Privacy provider for mod_miniapp: the attempts and the grades of the users, and their keys for the files of the activities
  *
  * @package    mod_miniapp
  * @copyright  Marina Glancy
@@ -42,6 +42,14 @@ class provider implements
     \core_privacy\local\request\plugin\provider {
     /** @var string[] Scripts of the user keys of an activity: of its files and of the files of its app */
     protected const KEY_SCRIPTS = [constants::USER_KEY_SCRIPT, constants::APP_FILES_KEY_SCRIPT];
+
+    /** @var array[] The tables with the field miniappid and their fields with the ids of users: [table, field] */
+    protected const USER_FIELDS = [
+        ['miniapp_submission', 'userid'],
+        ['miniapp_submission', 'graderid'],
+        ['miniapp_grade', 'userid'],
+        ['miniapp_grade', 'graderid'],
+    ];
 
     /**
      * Describes the data that the plugin stores
@@ -64,13 +72,20 @@ class provider implements
             'graderid' => 'privacy:metadata:miniapp_submission:graderid',
             'timegraded' => 'privacy:metadata:miniapp_submission:timegraded',
         ], 'privacy:metadata:miniapp_submission');
+        $collection->add_database_table('miniapp_grade', [
+            'userid' => 'privacy:metadata:miniapp_grade:userid',
+            'grade' => 'privacy:metadata:miniapp_grade:grade',
+            'feedback' => 'privacy:metadata:miniapp_grade:feedback',
+            'graderid' => 'privacy:metadata:miniapp_grade:graderid',
+            'timegraded' => 'privacy:metadata:miniapp_grade:timegraded',
+        ], 'privacy:metadata:miniapp_grade');
         $collection->link_subsystem('core_files', 'privacy:metadata:core_files');
         $collection->add_subsystem_link('core_userkey', [], 'privacy:metadata:core_userkey');
         return $collection;
     }
 
     /**
-     * The contexts of the activities where the user has attempts or a key, or graded attempts
+     * The contexts of the activities where the user has attempts, a grade or a key, or graded attempts or users
      *
      * @param int $userid
      * @return contextlist
@@ -79,18 +94,14 @@ class provider implements
         [$scriptsql, $scriptparams] = self::get_key_scripts_sql();
         $params = ['modname' => 'miniapp', 'contextlevel' => CONTEXT_MODULE, 'userid' => $userid] + $scriptparams;
         $contextlist = new contextlist();
-        $contextlist->add_from_sql("SELECT ctx.id
-                                      FROM {miniapp_submission} a
-                                      JOIN {course_modules} cm ON cm.instance = a.miniappid
-                                      JOIN {modules} m ON m.id = cm.module AND m.name = :modname
-                                      JOIN {context} ctx ON ctx.instanceid = cm.id AND ctx.contextlevel = :contextlevel
-                                     WHERE a.userid = :userid", $params);
-        $contextlist->add_from_sql("SELECT ctx.id
-                                      FROM {miniapp_submission} a
-                                      JOIN {course_modules} cm ON cm.instance = a.miniappid
-                                      JOIN {modules} m ON m.id = cm.module AND m.name = :modname
-                                      JOIN {context} ctx ON ctx.instanceid = cm.id AND ctx.contextlevel = :contextlevel
-                                     WHERE a.graderid = :userid", $params);
+        foreach (self::USER_FIELDS as [$table, $field]) {
+            $contextlist->add_from_sql("SELECT ctx.id
+                                          FROM {{$table}} a
+                                          JOIN {course_modules} cm ON cm.instance = a.miniappid
+                                          JOIN {modules} m ON m.id = cm.module AND m.name = :modname
+                                          JOIN {context} ctx ON ctx.instanceid = cm.id AND ctx.contextlevel = :contextlevel
+                                         WHERE a.$field = :userid", $params);
+        }
         $contextlist->add_from_sql("SELECT ctx.id
                                       FROM {user_private_key} k
                                       JOIN {course_modules} cm ON cm.id = k.instance
@@ -101,7 +112,7 @@ class provider implements
     }
 
     /**
-     * The users with attempts or a key in the activity, and the graders of the attempts
+     * The users with attempts, a grade or a key in the activity, and the graders of the attempts and of the users
      *
      * @param userlist $userlist
      */
@@ -110,16 +121,13 @@ class provider implements
             return;
         }
         [$scriptsql, $scriptparams] = self::get_key_scripts_sql();
-        $userlist->add_from_sql(
-            'userid',
-            "SELECT userid FROM {miniapp_submission} WHERE miniappid = :miniappid",
-            ['miniappid' => $cm->instance]
-        );
-        $userlist->add_from_sql(
-            'graderid',
-            "SELECT graderid FROM {miniapp_submission} WHERE miniappid = :miniappid AND graderid > 0",
-            ['miniappid' => $cm->instance]
-        );
+        foreach (self::USER_FIELDS as [$table, $field]) {
+            $userlist->add_from_sql(
+                $field,
+                "SELECT $field FROM {{$table}} WHERE miniappid = :miniappid AND $field > 0",
+                ['miniappid' => $cm->instance]
+            );
+        }
         $userlist->add_from_sql(
             'userid',
             "SELECT userid FROM {user_private_key} WHERE script $scriptsql AND instance = :cmid",
@@ -128,9 +136,11 @@ class provider implements
     }
 
     /**
-     * Exports the attempts of the user, one per subcontext, their key, and the attempts they graded
+     * Exports the attempts of the user, one per subcontext, their grade, their key, and the attempts and the users they
+     * graded
      *
-     * The attempts the user graded are exported with the comment of the user, without the answers of the student.
+     * The attempts the user graded are exported with the comment of the user, without the answers of the student, and
+     * the grades the user gave with the grade and the comment, without the student.
      *
      * @param approved_contextlist $contextlist
      */
@@ -156,7 +166,9 @@ class provider implements
                 'id',
                 'id, attempt, feedback, timegraded'
             );
-            if (!$records && !$keys && !$graded) {
+            $grade = $DB->get_record('miniapp_grade', ['miniappid' => $cm->instance, 'userid' => $user->id]);
+            $given = $DB->get_records('miniapp_grade', ['miniappid' => $cm->instance, 'graderid' => $user->id], 'id');
+            if (!$records && !$keys && !$graded && !$grade && !$given) {
                 continue;
             }
             $writer = writer::with_context($context);
@@ -185,6 +197,12 @@ class provider implements
                     'timegraded' => transform::datetime($record->timegraded),
                 ]);
             }
+            if ($grade) {
+                $writer->export_data([get_string('privacy:grade', 'mod_miniapp')], self::export_grade($grade));
+            }
+            foreach ($given as $record) {
+                $writer->export_data([get_string('privacy:gradesgiven', 'mod_miniapp'), $record->id], self::export_grade($record));
+            }
             if ($keys) {
                 $writer->export_related_data([], 'userkeys', (object)['keys' => array_map(fn($key) => (object)[
                     'script' => $key->script,
@@ -206,7 +224,9 @@ class provider implements
         global $DB;
         if ($cm = self::get_cm($context)) {
             app_files::delete_all($context);
-            $DB->delete_records('miniapp_submission', ['miniappid' => $cm->instance]);
+            foreach (constants::USER_DATA_TABLES as $table) {
+                $DB->delete_records($table, ['miniappid' => $cm->instance]);
+            }
             foreach (self::KEY_SCRIPTS as $script) {
                 \core_userkey\privacy\provider::delete_userkeys($script, null, $cm->id);
             }
@@ -261,15 +281,35 @@ class provider implements
     }
 
     /**
-     * Lets the backend of the activity delete the data of users
+     * Deletes the grades of users, and lets the backend of the activity delete their other data
+     *
+     * The grades and the attempts that the users gave keep them as the graders.
      *
      * @param \stdClass $cm the course module
      * @param int[] $userids
      */
     protected static function delete_user_data(\stdClass $cm, array $userids): void {
         global $DB;
+        [$usersql, $params] = $DB->get_in_or_equal($userids, SQL_PARAMS_NAMED);
+        $DB->delete_records_select('miniapp_grade', "miniappid = :miniappid AND userid $usersql", $params + [
+            'miniappid' => $cm->instance,
+        ]);
         $miniapp = $DB->get_record('miniapp', ['id' => $cm->instance], '*', MUST_EXIST);
         backend::create($miniapp)->delete_user_data(\cm_info::create($cm), $userids);
+    }
+
+    /**
+     * A grade that a teacher gave, as it is exported
+     *
+     * @param \stdClass $record record from the miniapp_grade table
+     * @return \stdClass with grade (a fraction of the maximum grade), feedback and timegraded
+     */
+    protected static function export_grade(\stdClass $record): \stdClass {
+        return (object)[
+            'grade' => (float)$record->grade,
+            'feedback' => $record->feedback,
+            'timegraded' => transform::datetime($record->timegraded),
+        ];
     }
 
     /**

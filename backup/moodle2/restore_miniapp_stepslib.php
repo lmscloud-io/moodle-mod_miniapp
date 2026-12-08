@@ -35,6 +35,7 @@ class restore_miniapp_activity_structure_step extends restore_activity_structure
         $paths[] = new restore_path_element('miniapp', '/activity/miniapp');
         if ($userinfo) {
             $paths[] = new restore_path_element('miniapp_submission', '/activity/miniapp/submissions/submission');
+            $paths[] = new restore_path_element('miniapp_grade', '/activity/miniapp/grades/grade');
         }
 
         // Return the paths wrapped into standard activity structure.
@@ -77,6 +78,25 @@ class restore_miniapp_activity_structure_step extends restore_activity_structure
 
         $newitemid = $DB->insert_record('miniapp_submission', $data);
         $this->set_mapping('miniapp_submission', $oldid, $newitemid, true);
+    }
+
+    /**
+     * Process the restore of a grade that a teacher gave
+     *
+     * @param array $data
+     * @return void
+     */
+    protected function process_miniapp_grade($data) {
+        global $DB;
+
+        $data = (object)$data;
+        $oldid = $data->id;
+        $data->miniappid = $this->get_new_parentid('miniapp');
+        $data->userid = $this->get_mappingid('user', $data->userid);
+        $data->graderid = $this->get_mappingid('user', $data->graderid ?? 0, 0);
+
+        $newitemid = $DB->insert_record('miniapp_grade', $data);
+        $this->set_mapping('miniapp_grade', $oldid, $newitemid);
     }
 
     /**

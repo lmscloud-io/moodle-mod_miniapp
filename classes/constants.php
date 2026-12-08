@@ -105,7 +105,7 @@ class constants {
     public const APP_FILEAREAS = [self::SUBMISSION_FILEAREA => 'miniapp_submission'];
 
     /** @var string[] Tables with user data, with the field miniappid: the backend cannot change while one has records */
-    public const USER_DATA_TABLES = ['miniapp_submission'];
+    public const USER_DATA_TABLES = ['miniapp_submission', 'miniapp_grade'];
 
     /** @var string Script of the user keys that give the content access to the files */
     public const USER_KEY_SCRIPT = 'mod_miniapp';

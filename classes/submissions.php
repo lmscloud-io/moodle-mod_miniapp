@@ -264,18 +264,20 @@ class submissions {
         event\submission_graded::create_from_submission($attempt, $cm)->trigger();
         self::update_user_state($cm, (int)$attempt->userid, null);
         if ($wasneedsgrading && !(int)$attempt->needsgrading) {
-            self::send_graded_message($cm, (int)$attempt->userid);
+            self::send_graded_message($cm, (int)$attempt->userid, 'messageattemptgraded');
         }
         return $attempt;
     }
 
     /**
-     * Tells a student that an attempt was graded
+     * Tells a student that a teacher graded them
      *
      * @param \cm_info $cm
      * @param int $userid
+     * @param string $identifier the prefix of the strings of the message: the strings with the suffixes subject, body
+     *     and html exist in mod_miniapp
      */
-    protected static function send_graded_message(\cm_info $cm, int $userid): void {
+    public static function send_graded_message(\cm_info $cm, int $userid, string $identifier): void {
         $url = new \moodle_url('/mod/miniapp/view.php', ['id' => $cm->id]);
         $a = (object)['name' => $cm->get_formatted_name(), 'url' => $url->out(false)];
         $message = new \core\message\message();
@@ -283,10 +285,10 @@ class submissions {
         $message->name = 'attemptgraded';
         $message->userfrom = \core_user::get_noreply_user();
         $message->userto = $userid;
-        $message->subject = get_string('messageattemptgradedsubject', 'mod_miniapp', $a->name);
-        $message->fullmessage = get_string('messageattemptgradedbody', 'mod_miniapp', $a);
+        $message->subject = get_string($identifier . 'subject', 'mod_miniapp', $a->name);
+        $message->fullmessage = get_string($identifier . 'body', 'mod_miniapp', $a);
         $message->fullmessageformat = FORMAT_PLAIN;
-        $message->fullmessagehtml = \html_writer::tag('p', get_string('messageattemptgradedhtml', 'mod_miniapp', $a));
+        $message->fullmessagehtml = \html_writer::tag('p', get_string($identifier . 'html', 'mod_miniapp', $a));
         $message->smallmessage = $message->subject;
         $message->notification = 1;
         $message->contexturl = $a->url;
@@ -421,6 +423,8 @@ class submissions {
     /**
      * Number of the attempts that need grading, of the active participants that the current user can see
      *
+     * The attempts of a user whom a teacher gave a grade do not count: that grade replaces theirs.
+     *
      * @param \cm_info $cm
      * @return int
      */
@@ -432,9 +436,50 @@ class submissions {
         [$sql, $params] = $users;
         return $DB->count_records_sql(
             "SELECT COUNT(1) FROM {miniapp_submission} a JOIN ($sql) eu ON eu.id = a.userid
-              WHERE a.miniappid = :miniappid AND a.needsgrading > 0",
+              WHERE a.miniappid = :miniappid AND a.needsgrading > 0
+                    AND NOT EXISTS (SELECT 1 FROM {miniapp_grade} g WHERE g.miniappid = a.miniappid AND g.userid = a.userid)",
             $params + ['miniappid' => $cm->instance]
         );
+    }
+
+    /**
+     * The active participants that the current user can see, following the group mode, with their grades
+     *
+     * @param \cm_info $cm
+     * @return array[] each with userid, fullname, and grade (in points), feedback, grader (full name) and timegraded of
+     *     the grade that a teacher gave, or null; sorted by name
+     */
+    public static function get_participants(\cm_info $cm): array {
+        global $DB;
+        if (!$users = self::get_participants_sql($cm)) {
+            return [];
+        }
+        [$sql, $params] = $users;
+        [$sort, $sortparams] = users_order_by_sql('u');
+        $namefields = implode(', ', array_map(fn($field) => "u.$field", \core_user\fields::get_name_fields()));
+        $records = $DB->get_records_sql(
+            "SELECT u.id, $namefields FROM {user} u JOIN ($sql) eu ON eu.id = u.id ORDER BY $sort",
+            $params + $sortparams
+        );
+        $grades = grades::get($cm->instance);
+        $miniapp = $DB->get_record('miniapp', ['id' => $cm->instance], 'id, grade', MUST_EXIST);
+        $graderids = array_diff(array_unique(array_column($grades, 'graderid')), array_keys($records), [0]);
+        $fields = 'id, ' . implode(', ', \core_user\fields::get_name_fields());
+        $graders = $records + ($graderids ? $DB->get_records_list('user', 'id', $graderids, '', $fields) : []);
+        $viewfullnames = has_capability('moodle/site:viewfullnames', $cm->context);
+        $participants = [];
+        foreach ($records as $id => $user) {
+            $grade = $grades[$id] ?? null;
+            $participants[] = [
+                'userid' => (int)$id,
+                'fullname' => fullname($user, $viewfullnames),
+                'grade' => $grade ? grades::to_points($miniapp, (float)$grade->grade) : null,
+                'feedback' => $grade->feedback ?? null,
+                'grader' => isset($graders[$grade->graderid ?? 0]) ? fullname($graders[$grade->graderid], $viewfullnames) : null,
+                'timegraded' => $grade ? (int)$grade->timegraded : null,
+            ];
+        }
+        return $participants;
     }
 
     /**
@@ -589,19 +634,47 @@ class submissions {
     }
 
     /**
-     * Gradebook grades of the users from the scores of their finished attempts
+     * Gradebook grades of the users: the grades that teachers gave, or else from the scores of the finished attempts
      *
      * @param \stdClass $miniapp record from the miniapp table
      * @param int $userid only this user, 0 for all users
-     * @return \stdClass[] userid => grade with userid, rawgrade (null if no finished attempt has a score) and
-     *     datesubmitted, and usermodified and dategraded from the scored attempt that a teacher graded last, for the
-     *     users with finished attempts; empty unless graded in points
+     * @return \stdClass[] userid => grade with userid, rawgrade, feedback and feedbackformat, datesubmitted for users with
+     *     finished attempts, and usermodified and dategraded when a teacher graded; for the users with a grade from a
+     *     teacher or with finished attempts; empty unless graded in points
      */
     public static function get_user_grades(\stdClass $miniapp, int $userid = 0): array {
-        global $DB;
         if ((int)($miniapp->grade ?? 0) <= 0) {
             return [];
         }
+        $grades = self::get_attempt_grades($miniapp, $userid);
+        foreach (grades::get($miniapp->id, $userid ? [$userid] : null) as $id => $record) {
+            $submitted = isset($grades[$id]->datesubmitted) ? ['datesubmitted' => $grades[$id]->datesubmitted] : [];
+            $grades[$id] = (object)([
+                'userid' => $id,
+                'rawgrade' => grades::to_points($miniapp, (float)$record->grade),
+                'feedback' => $record->feedback,
+                'usermodified' => (int)$record->graderid,
+                'dategraded' => (int)$record->timegraded,
+            ] + $submitted);
+        }
+        foreach ($grades as $grade) {
+            $grade->feedback = $grade->feedback ?? null;
+            $grade->feedbackformat = FORMAT_PLAIN;
+        }
+        return $grades;
+    }
+
+    /**
+     * Gradebook grades of the users from the scores of their finished attempts
+     *
+     * @param \stdClass $miniapp record from the miniapp table, graded in points
+     * @param int $userid only this user, 0 for all users
+     * @return \stdClass[] userid => grade with userid, rawgrade (null if no finished attempt has a score) and
+     *     datesubmitted, and usermodified and dategraded from the scored attempt that a teacher graded last, for the
+     *     users with finished attempts
+     */
+    public static function get_attempt_grades(\stdClass $miniapp, int $userid = 0): array {
+        global $DB;
         $params = ['miniappid' => $miniapp->id, 'status' => constants::SUBMISSION_STATUS_FINISHED];
         $where = 'miniappid = :miniappid AND status = :status';
         if ($userid) {

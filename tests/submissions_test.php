@@ -565,6 +565,55 @@ final class submissions_test extends \advanced_testcase {
         $this->assertSame(2, submissions::count_needs_grading($cm));
         $this->setAdminUser();
         $this->assertSame(3, submissions::count_needs_grading($cm));
+
+        // The attempts of a student whom a teacher gave a grade do not count.
+        grades::save($cm, [['userid' => $users['s2']->id, 'grade' => 1.0]]);
+        $this->assertSame(2, submissions::count_needs_grading($cm));
+    }
+
+    /**
+     * The participants that the teacher can see, in the selected group, each with the grade that a teacher gave
+     */
+    public function test_get_participants(): void {
+        $this->resetAfterTest();
+        $generator = $this->getDataGenerator();
+        $course = $generator->create_course(['groupmode' => SEPARATEGROUPS, 'groupmodeforce' => 1]);
+        $miniapp = $generator->create_module('miniapp', ['course' => $course->id, 'grade' => 10]);
+        $cm = get_fast_modinfo($course)->get_cm($miniapp->cmid);
+        $group1 = $generator->create_group(['courseid' => $course->id]);
+        $group2 = $generator->create_group(['courseid' => $course->id]);
+        $users = [];
+        $names = ['s1' => ['Bob', 'Zed'], 's2' => ['Cat', 'Abel'], 's3' => ['Ann', 'Young'], 'teacher' => ['Terry', 'Teacher']];
+        foreach ($names as $name => [$firstname, $lastname]) {
+            $role = $name === 'teacher' ? 'teacher' : 'student';
+            $users[$name] = $generator->create_and_enrol($course, $role, ['firstname' => $firstname, 'lastname' => $lastname]);
+            $generator->create_group_member(['groupid' => $name === 's2' ? $group2->id : $group1->id,
+                'userid' => $users[$name]->id]);
+        }
+        $suspended = $generator->create_and_enrol($course, 'student', null, 'manual', 0, 0, ENROL_USER_SUSPENDED);
+        $generator->create_group_member(['groupid' => $group1->id, 'userid' => $suspended->id]);
+        $this->setUser($users['teacher']);
+        grades::save($cm, [['userid' => $users['s1']->id, 'grade' => 0.8, 'feedback' => 'Good']]);
+
+        $participants = submissions::get_participants($cm);
+        $this->assertSame(['userid', 'fullname', 'grade', 'feedback', 'grader', 'timegraded'], array_keys($participants[1]));
+        $this->assertGreaterThan(0, $participants[1]['timegraded']);
+        $participants[1]['timegraded'] = 1;
+        $this->assertSame([
+            ['userid' => (int)$users['s3']->id, 'fullname' => 'Ann Young', 'grade' => null, 'feedback' => null,
+                'grader' => null, 'timegraded' => null],
+            ['userid' => (int)$users['s1']->id, 'fullname' => 'Bob Zed', 'grade' => 8.0, 'feedback' => 'Good',
+                'grader' => 'Terry Teacher', 'timegraded' => 1],
+        ], $participants);
+
+        // A user who can access all groups sees all of them, and nobody in a group with no participants.
+        $this->setAdminUser();
+        $this->assertSame(['Cat Abel', 'Ann Young', 'Bob Zed'], array_column(submissions::get_participants($cm), 'fullname'));
+        $empty = $generator->create_group(['courseid' => $course->id]);
+        $other = $generator->create_and_enrol($course, 'teacher');
+        $generator->create_group_member(['groupid' => $empty->id, 'userid' => $other->id]);
+        $this->setUser($other);
+        $this->assertSame([], submissions::get_participants($cm));
     }
 
     /**

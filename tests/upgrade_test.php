@@ -28,8 +28,8 @@ namespace mod_miniapp;
  */
 final class upgrade_test extends \advanced_testcase {
     /**
-     * Upgrading adds the fields of teacher grading with their defaults, then renames the table of the attempts to
-     * miniapp_submission and moves their files into its file area
+     * Upgrading adds the fields of teacher grading with their defaults, renames the table of the attempts to
+     * miniapp_submission and moves their files into its file area, then adds the table of the grades
      */
     public function test_upgrade(): void {
         global $CFG, $DB;
@@ -39,6 +39,7 @@ final class upgrade_test extends \advanced_testcase {
         // DDL commits the transaction on MySQL.
         $this->preventResetByRollback();
         $dbman = $DB->get_manager();
+        $dbman->drop_table(new \xmldb_table('miniapp_grade'));
         $dbman->rename_table(new \xmldb_table('miniapp_submission'), 'miniapp_attempt');
         $table = new \xmldb_table('miniapp_attempt');
         $dbman->drop_key($table, new \xmldb_key('graderid', XMLDB_KEY_FOREIGN, ['graderid'], 'user', ['id']));
@@ -73,6 +74,11 @@ final class upgrade_test extends \advanced_testcase {
         $this->assertEquals(0.5, $record->rawgrade);
         $this->assertFalse($fs->get_file($contextid, 'mod_miniapp', 'attempt', $id, '/', 'a.txt'));
         $this->assertSame('a', $fs->get_file($contextid, 'mod_miniapp', 'submission', $id, '/', 'a.txt')->get_content());
-        $this->assertEquals(2026120801, get_config('mod_miniapp', 'version'));
+        $this->assertTrue($dbman->table_exists('miniapp_grade'));
+        $this->assertTrue($dbman->index_exists(
+            new \xmldb_table('miniapp_grade'),
+            new \xmldb_index('miniappid-userid', XMLDB_INDEX_UNIQUE, ['miniappid', 'userid'])
+        ));
+        $this->assertEquals(2026120802, get_config('mod_miniapp', 'version'));
     }
 }
