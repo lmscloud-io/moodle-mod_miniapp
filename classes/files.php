@@ -87,6 +87,35 @@ class files {
     }
 
     /**
+     * Logs in the user of a key of file.php, the guest account included, and checks their access to the activity
+     *
+     * As require_user_key_login(), except for the guest account, which views the activity in a course that allows
+     * guests. require_login() then checks the access to the activity, of guests too.
+     *
+     * @param string $script constants::USER_KEY_SCRIPT or constants::APP_FILES_KEY_SCRIPT
+     * @param int $cmid
+     * @param string $keyvalue
+     * @return \cm_info
+     */
+    public static function require_key_login(string $script, int $cmid, string $keyvalue): \cm_info {
+        global $DB;
+        $key = validate_user_key($keyvalue, $script, $cmid);
+        $user = $DB->get_record('user', ['id' => $key->userid]);
+        if (!$user) {
+            throw new \moodle_exception('invaliduserid');
+        }
+        if (!isguestuser($user)) {
+            \core_user::require_active_user($user, true, true);
+        }
+        enrol_check_plugins($user, false);
+        \core\session\manager::set_user($user);
+        [$course, $cm] = get_course_and_cm_from_cmid($cmid, 'miniapp');
+        require_login($course, false, $cm, false, true);
+        require_capability('mod/miniapp:view', $cm->context);
+        return $cm;
+    }
+
+    /**
      * Deletes the user keys of an activity: of its files and of the files of its app
      *
      * @param int $cmid

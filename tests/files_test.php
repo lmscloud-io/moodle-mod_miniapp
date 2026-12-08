@@ -81,4 +81,46 @@ final class files_test extends \advanced_testcase {
         $this->assertSame(['questions' => [['id' => 'q1', 'image' => $url . '/q1.png', 'max' => 5]], 'none' => null,
             'sound' => $url . '/a.mp3'], $result);
     }
+
+    /**
+     * A key logs in its user, the guest included where the course allows guests, and file.php then needs access to the
+     * activity
+     */
+    public function test_require_key_login(): void {
+        global $DB, $PAGE, $USER;
+        $this->resetAfterTest();
+        $generator = $this->getDataGenerator();
+        $course = $generator->create_course();
+        $student = $generator->create_and_enrol($course, 'student');
+        $suspended = $generator->create_and_enrol($course, 'student');
+        $DB->set_field('user', 'suspended', 1, ['id' => $suspended->id]);
+        $cmid = $generator->create_module('miniapp', ['course' => $course->id])->cmid;
+        $guestid = guest_user()->id;
+        $login = function (string $script, string $key) use ($cmid): ?string {
+            global $PAGE;
+            $PAGE = new \moodle_page();
+            $this->setUser(null);
+            try {
+                $this->assertEquals($cmid, files::require_key_login($script, $cmid, $key)->id);
+                return null;
+            } catch (\moodle_exception $e) {
+                return $e->errorcode;
+            }
+        };
+        $key = fn(\stdClass|int $user, string $script = constants::USER_KEY_SCRIPT) =>
+            create_user_key($script, is_object($user) ? $user->id : $user, $cmid);
+
+        $this->assertNull($login(constants::USER_KEY_SCRIPT, $key($student)));
+        $this->assertEquals($student->id, $USER->id);
+        $this->assertNull($login(constants::APP_FILES_KEY_SCRIPT, $key($student, constants::APP_FILES_KEY_SCRIPT)));
+        $this->assertSame('invalidkey', $login(constants::APP_FILES_KEY_SCRIPT, $key($student)));
+        $this->assertSame('suspended', $login(constants::USER_KEY_SCRIPT, $key($suspended)));
+
+        // The guest needs a course that allows guests.
+        $guestkey = $key($guestid);
+        $this->assertSame('requireloginerror', $login(constants::USER_KEY_SCRIPT, $guestkey));
+        $DB->set_field('enrol', 'status', ENROL_INSTANCE_ENABLED, ['courseid' => $course->id, 'enrol' => 'guest']);
+        $this->assertNull($login(constants::USER_KEY_SCRIPT, $guestkey));
+        $this->assertTrue(isguestuser());
+    }
 }

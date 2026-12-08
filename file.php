@@ -56,12 +56,10 @@ if (count($args) < 3) {
 $prefix = constants::FILEAREA . '/';
 $appfile = !str_starts_with($path, $prefix);
 $script = $appfile ? constants::APP_FILES_KEY_SCRIPT : constants::USER_KEY_SCRIPT;
-require_user_key_login($script, (int)$cmid, clean_param($key, PARAM_ALPHANUM));
-
-[$course, $cm] = get_course_and_cm_from_cmid((int)$cmid, 'miniapp');
-require_login($course, false, $cm, false, true);
-$context = context_module::instance($cm->id);
-require_capability('mod/miniapp:view', $context);
+\core\session\manager::write_close();
+define('USER_KEY_LOGIN', true);
+$cm = files::require_key_login($script, (int)$cmid, clean_param($key, PARAM_ALPHANUM));
+$context = $cm->context;
 
 $file = $appfile ? app_files::get_served_file($cm, $path) : files::get_file($context, substr($path, strlen($prefix)));
 if (!$file) {
