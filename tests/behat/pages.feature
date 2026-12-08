@@ -118,11 +118,11 @@ Feature: Teachers and students open the Mini app pages without errors
   @javascript
   Scenario: The app connects to the page and calls its backend
     Given the following "activities" exist:
-      | activity | name      | course | section | content                                                                                                                                                                                                                                                                                                             |
-      | miniapp  | Call game | C1     | 1       | <p id="out">Waiting</p><script>miniapp.ready().then((data) => Promise.allSettled([1, 2, 3].map((i) => miniapp.call('ping', {i}))).then((r) => { document.getElementById('out').textContent = 'Ready with ' + JSON.stringify(data) + ', ' + r.filter((x) => x.status === 'rejected').length + ' calls failed: ' + r[0].reason.message; }));</script> |
+      | activity | name      | course | section | content                                                                                                                                                                                                                                                                                                                                                                                                                            |
+      | miniapp  | Call game | C1     | 1       | <p id="out">Waiting</p><script>miniapp.ready().then((data) => Promise.allSettled([1, 2, 3].map((i) => miniapp.call('ping', {i}))).then((r) => { document.getElementById('out').textContent = 'Ready with ' + JSON.stringify(data) + ', ' + r.filter((x) => x.status === 'rejected').length + ' calls failed: ' + r[0].reason.message + ', nonce ' + (document.querySelector('[data-nonce]') ? 'visible' : 'hidden'); }));</script> |
     When I am on the "Call game" "miniapp activity" page logged in as "student1"
     And I switch to "mod_miniapp-frame" class iframe
-    Then I should see "Ready with null, 3 calls failed: This mini app has no backend to receive the data."
+    Then I should see "Ready with null, 3 calls failed: This mini app has no backend to receive the data., nonce hidden"
 
   @javascript
   Scenario: A frame with the height auto is as high as the document of the app

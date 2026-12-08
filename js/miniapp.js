@@ -35,6 +35,7 @@
     const script = document.currentScript;
     const origin = script.getAttribute('data-origin');
     const nonce = script.getAttribute('data-nonce');
+    script.removeAttribute('data-nonce');
     const pending = new Map();
     const waiting = [];
     const handlers = new Map();
