@@ -68,14 +68,14 @@ final class app_files_test extends \advanced_testcase {
         $this->resetAfterTest();
         [$cm, $student] = $this->create_activity();
         $this->setUser($student);
-        $attempt = attempts::start($cm, $student->id);
+        $attempt = submissions::start($cm, $student->id);
 
         $draftid = $this->create_draft('photo.jpg', 'one');
         $file = app_files::add_from_draft($cm, $attempt->id, $draftid, 'photo.jpg');
         $this->assertSame('photo.jpg', $file->get_filename());
         $this->assertSame('one', $file->get_content());
         $this->assertSame('mod_miniapp', $file->get_component());
-        $this->assertSame(constants::ATTEMPT_FILEAREA, $file->get_filearea());
+        $this->assertSame(constants::SUBMISSION_FILEAREA, $file->get_filearea());
         $this->assertEquals($attempt->id, $file->get_itemid());
         $this->assertEquals($cm->context->id, $file->get_contextid());
         $this->assertNull(app_files::get_draft_file($draftid, 'photo.jpg'));
@@ -98,7 +98,7 @@ final class app_files_test extends \advanced_testcase {
         $draftid = $this->create_draft('secret.txt');
 
         $this->setUser($student);
-        $attempt = attempts::start($cm, $student->id);
+        $attempt = submissions::start($cm, $student->id);
         $this->assertNull(app_files::get_draft_file($draftid, 'secret.txt'));
         try {
             app_files::add_from_draft($cm, $attempt->id, $draftid, 'secret.txt');
@@ -118,12 +118,12 @@ final class app_files_test extends \advanced_testcase {
         $this->resetAfterTest();
         [$cm, $student] = $this->create_activity();
         $this->setUser($student);
-        $first = attempts::start($cm, $student->id);
+        $first = submissions::start($cm, $student->id);
         foreach (['a.txt', 'b.txt', 'c.txt'] as $filename) {
             app_files::add_from_draft($cm, $first->id, $this->create_draft($filename, $filename), $filename);
         }
-        attempts::finish($cm, $first, null, null);
-        $second = attempts::start($cm, $student->id);
+        submissions::finish($cm, $first, null, null);
+        $second = submissions::start($cm, $student->id);
 
         app_files::copy($cm, $first->id, $second->id, ['a.txt', 'b.txt', 'missing.txt']);
         $files = app_files::get_files($cm, $second->id);
@@ -143,7 +143,7 @@ final class app_files_test extends \advanced_testcase {
         $this->resetAfterTest();
         [$cm, $student] = $this->create_activity();
         $this->setUser($student);
-        $attempt = attempts::start($cm, $student->id);
+        $attempt = submissions::start($cm, $student->id);
         $file = app_files::add_from_draft($cm, $attempt->id, $this->create_draft('my photo.jpg', 'abc'), 'my photo.jpg');
 
         $exported = app_files::export($cm, $file);
@@ -153,7 +153,7 @@ final class app_files_test extends \advanced_testcase {
             'filename' => 'my photo.jpg',
             'filesize' => 3,
             'mimetype' => 'image/jpeg',
-            'url' => "{$base}/attempt/{$attempt->id}/my%20photo.jpg",
+            'url' => "{$base}/submission/{$attempt->id}/my%20photo.jpg",
         ], $exported);
 
         $draftid = $this->create_draft('voice.webm', 'abcd');
@@ -300,19 +300,19 @@ final class app_files_test extends \advanced_testcase {
         $othercm = get_fast_modinfo($course)->get_cm($other->cmid);
 
         $this->setUser($student1);
-        $attempt1 = attempts::start($cm, $student1->id);
+        $attempt1 = submissions::start($cm, $student1->id);
         app_files::add_from_draft($cm, $attempt1->id, $this->create_draft('a.txt', 'a'), 'a.txt');
-        $otherattempt = attempts::start($othercm, $student1->id);
+        $otherattempt = submissions::start($othercm, $student1->id);
         app_files::add_from_draft($othercm, $otherattempt->id, $this->create_draft('c.txt', 'c'), 'c.txt');
         $draftid = $this->create_draft('d.txt', 'd');
         $this->setUser($student2);
-        $attempt2 = attempts::start($cm, $student2->id);
+        $attempt2 = submissions::start($cm, $student2->id);
         app_files::add_from_draft($cm, $attempt2->id, $this->create_draft('b.txt', 'b'), 'b.txt');
 
         $paths = [
-            'a' => "attempt/{$attempt1->id}/a.txt",
-            'b' => "attempt/{$attempt2->id}/b.txt",
-            'c' => "attempt/{$otherattempt->id}/c.txt",
+            'a' => "submission/{$attempt1->id}/a.txt",
+            'b' => "submission/{$attempt2->id}/b.txt",
+            'c' => "submission/{$otherattempt->id}/c.txt",
             'd' => "draft/{$draftid}/d.txt",
         ];
         $served = function () use ($cm, $paths): array {
@@ -335,8 +335,8 @@ final class app_files_test extends \advanced_testcase {
         $this->assertSame(['a', 'b'], $served());
 
         $this->setUser($student1);
-        $invalid = ["files/{$attempt1->id}/a.txt", "attempt/x/a.txt", "attempt/{$attempt1->id}", "attempt/{$attempt1->id}/b.txt",
-            '', "draft/{$draftid}/a.txt"];
+        $invalid = ["files/{$attempt1->id}/a.txt", "attempt/{$attempt1->id}/a.txt", "submission/x/a.txt",
+            "submission/{$attempt1->id}", "submission/{$attempt1->id}/b.txt", '', "draft/{$draftid}/a.txt"];
         foreach ($invalid as $path) {
             $this->assertNull(app_files::get_served_file($cm, $path), $path);
         }
@@ -350,10 +350,10 @@ final class app_files_test extends \advanced_testcase {
         [$cm, $student] = $this->create_activity();
         $other = $this->getDataGenerator()->create_and_enrol($cm->get_course(), 'student');
         $this->setUser($student);
-        $first = attempts::start($cm, $student->id);
+        $first = submissions::start($cm, $student->id);
         app_files::add_from_draft($cm, $first->id, $this->create_draft('a.txt'), 'a.txt');
         $this->setUser($other);
-        $second = attempts::start($cm, $other->id);
+        $second = submissions::start($cm, $other->id);
         app_files::add_from_draft($cm, $second->id, $this->create_draft('b.txt'), 'b.txt');
 
         app_files::delete_for_attempts($cm->context, []);

@@ -17,7 +17,7 @@
 namespace mod_miniapp\output;
 
 use mod_miniapp\app_files;
-use mod_miniapp\attempts;
+use mod_miniapp\submissions;
 use mod_miniapp\backend;
 use mod_miniapp\bridge;
 use mod_miniapp\constants;
@@ -189,7 +189,7 @@ class view implements \core\output\named_templatable, \renderable {
         }
         $capability = get_capability_string('mod/miniapp:submit');
         $teacher = has_capability('mod/miniapp:viewsubmissions', $this->cm->context);
-        if (attempts::can_submit($this->cm)) {
+        if (submissions::can_submit($this->cm)) {
             return $teacher ? get_string('submitnote:allowed', 'mod_miniapp', $capability) : '';
         }
         if (!is_enrolled($this->cm->context, null, '', true)) {

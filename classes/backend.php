@@ -166,7 +166,7 @@ class backend {
      * Whether the backend makes a distinction between the users with and without the capability mod/miniapp:submit
      *
      * With true, the student view tells the user whether they participate or only get a preview,
-     * see attempts::can_submit().
+     * see submissions::can_submit().
      *
      * @return bool
      */
@@ -215,15 +215,15 @@ class backend {
      */
     public function can_view_app_file(\cm_info $cm, string $filearea, int $itemid): bool {
         global $DB, $USER;
-        if ($filearea !== constants::ATTEMPT_FILEAREA) {
+        if ($filearea !== constants::SUBMISSION_FILEAREA) {
             return false;
         }
-        $userid = $DB->get_field('miniapp_attempt', 'userid', ['id' => $itemid, 'miniappid' => $cm->instance]);
+        $userid = $DB->get_field('miniapp_submission', 'userid', ['id' => $itemid, 'miniappid' => $cm->instance]);
         if ($userid === false) {
             return false;
         }
         return (int)$userid === (int)$USER->id
-            || (has_capability('mod/miniapp:viewsubmissions', $cm->context) && attempts::can_see_participant($cm, (int)$userid));
+            || (has_capability('mod/miniapp:viewsubmissions', $cm->context) && submissions::can_see_participant($cm, (int)$userid));
     }
 
     /**
@@ -243,8 +243,8 @@ class backend {
         [$usersql, $params] = $DB->get_in_or_equal($userids, SQL_PARAMS_NAMED);
         $select = "miniappid = :miniappid AND userid $usersql";
         $params['miniappid'] = $cm->instance;
-        app_files::delete_for_attempts($cm->context, $DB->get_fieldset_select('miniapp_attempt', 'id', $select, $params));
-        $DB->delete_records_select('miniapp_attempt', $select, $params);
+        app_files::delete_for_attempts($cm->context, $DB->get_fieldset_select('miniapp_submission', 'id', $select, $params));
+        $DB->delete_records_select('miniapp_submission', $select, $params);
     }
 
     /**

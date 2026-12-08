@@ -46,17 +46,17 @@ final class backend_test extends \advanced_testcase {
         $student1 = $this->getDataGenerator()->create_and_enrol($course, 'student');
         $student2 = $this->getDataGenerator()->create_and_enrol($course, 'student');
         $teacher = $this->getDataGenerator()->create_and_enrol($course, 'teacher');
-        $attempt = attempts::start($cm, $student1->id);
+        $attempt = submissions::start($cm, $student1->id);
         $other = $this->getDataGenerator()->create_module('miniapp', ['course' => $course->id]);
-        $otherattempt = attempts::start(get_fast_modinfo($course)->get_cm($other->cmid), $student1->id);
+        $otherattempt = submissions::start(get_fast_modinfo($course)->get_cm($other->cmid), $student1->id);
         $this->setUser($student1);
-        $this->assertTrue($backend->can_view_app_file($cm, constants::ATTEMPT_FILEAREA, $attempt->id));
-        $this->assertFalse($backend->can_view_app_file($cm, constants::ATTEMPT_FILEAREA, $otherattempt->id));
+        $this->assertTrue($backend->can_view_app_file($cm, constants::SUBMISSION_FILEAREA, $attempt->id));
+        $this->assertFalse($backend->can_view_app_file($cm, constants::SUBMISSION_FILEAREA, $otherattempt->id));
         $this->assertFalse($backend->can_view_app_file($cm, 'board', $attempt->id));
         $this->setUser($student2);
-        $this->assertFalse($backend->can_view_app_file($cm, constants::ATTEMPT_FILEAREA, $attempt->id));
+        $this->assertFalse($backend->can_view_app_file($cm, constants::SUBMISSION_FILEAREA, $attempt->id));
         $this->setUser($teacher);
-        $this->assertTrue($backend->can_view_app_file($cm, constants::ATTEMPT_FILEAREA, $attempt->id));
+        $this->assertTrue($backend->can_view_app_file($cm, constants::SUBMISSION_FILEAREA, $attempt->id));
         $this->assertSame(
             [['error' => get_string('nobackendcalls', 'mod_miniapp')]],
             $backend->handle_calls($cm, constants::VIEW_STUDENT, [['action' => 'ping', 'data' => null]])
@@ -78,17 +78,17 @@ final class backend_test extends \advanced_testcase {
             get_file_storage()->create_file_from_string([
                 'contextid' => $cm->context->id,
                 'component' => 'mod_miniapp',
-                'filearea' => constants::ATTEMPT_FILEAREA,
-                'itemid' => attempts::start($cm, $student->id)->id,
+                'filearea' => constants::SUBMISSION_FILEAREA,
+                'itemid' => submissions::start($cm, $student->id)->id,
                 'filepath' => '/',
                 'filename' => $student->username . '.txt',
             ], 'x');
         }
         $remaining = function () use ($DB, $cm): array {
             $fs = get_file_storage();
-            $files = $fs->get_area_files($cm->context->id, 'mod_miniapp', constants::ATTEMPT_FILEAREA, false, 'filename', false);
+            $files = $fs->get_area_files($cm->context->id, 'mod_miniapp', constants::SUBMISSION_FILEAREA, false, 'filename', false);
             return [
-                array_values($DB->get_fieldset('miniapp_attempt', 'userid', ['miniappid' => $cm->instance])),
+                array_values($DB->get_fieldset('miniapp_submission', 'userid', ['miniappid' => $cm->instance])),
                 array_values(array_map(fn($file) => $file->get_filename(), $files)),
             ];
         };

@@ -147,18 +147,18 @@ final class lib_test extends \advanced_testcase {
             'filename' => 'words.txt',
         ], 'hello');
         $cm = get_fast_modinfo($course)->get_cm($mod->cmid);
-        attempts::finish($cm, attempts::start($cm, $student1->id), ['q1' => 'cat'], 0.5);
-        attempts::start($cm, $student1->id, ['q1' => 'dog']);
-        $graded = attempts::finish($cm, attempts::start($cm, $student2->id), ['q1' => 'fox'], 1.0);
-        attempts::finish($cm, attempts::start($cm, $student2->id), ['q1' => 'owl'], null, true);
+        submissions::finish($cm, submissions::start($cm, $student1->id), ['q1' => 'cat'], 0.5);
+        submissions::start($cm, $student1->id, ['q1' => 'dog']);
+        $graded = submissions::finish($cm, submissions::start($cm, $student2->id), ['q1' => 'fox'], 1.0);
+        submissions::finish($cm, submissions::start($cm, $student2->id), ['q1' => 'owl'], null, true);
         // The grader is not enrolled in the course: the backup includes them because they graded an attempt.
         $grader = $generator->create_user();
-        $DB->update_record('miniapp_attempt', ['id' => $graded->id, 'feedback' => 'Fine', 'graderid' => $grader->id,
+        $DB->update_record('miniapp_submission', ['id' => $graded->id, 'feedback' => 'Fine', 'graderid' => $grader->id,
             'timegraded' => 12345]);
         get_file_storage()->create_file_from_string([
             'contextid' => $cm->context->id,
             'component' => 'mod_miniapp',
-            'filearea' => constants::ATTEMPT_FILEAREA,
+            'filearea' => constants::SUBMISSION_FILEAREA,
             'itemid' => $graded->id,
             'filepath' => '/',
             'filename' => 'fox.jpg',
@@ -207,10 +207,11 @@ final class lib_test extends \advanced_testcase {
             return $names;
         };
         $attempts = function (\cm_info $cm) use ($DB): array {
-            $records = $DB->get_records('miniapp_attempt', ['miniappid' => $cm->instance], 'userid, attempt');
+            $records = $DB->get_records('miniapp_submission', ['miniappid' => $cm->instance], 'userid, attempt');
             return array_values(array_map(fn($a) => [
-                $a->userid, $a->attempt, $a->status, attempts::decode($a->data), $a->rawgrade === null ? null : (float)$a->rawgrade,
-                (bool)$a->timefinished, $a->needsgrading, $a->feedback, $a->graderid, $a->timegraded,
+                $a->userid, $a->attempt, $a->status, submissions::decode($a->data),
+                $a->rawgrade === null ? null : (float)$a->rawgrade, (bool)$a->timefinished,
+                $a->needsgrading, $a->feedback, $a->graderid, $a->timegraded,
             ], $records));
         };
         $grades = function (\cm_info $cm) use ($student1, $student2): array {
@@ -231,7 +232,7 @@ final class lib_test extends \advanced_testcase {
             [$student2->id, 2, constants::ATTEMPT_STATUS_FINISHED, ['q1' => 'owl'], null, true, 1, null, 0, 0],
         ], $attempts($cmusers));
         $this->assertSame([$student1->id => 5.0, $student2->id => 10.0], $grades($cmusers));
-        $restored = attempts::get_attempt($cmusers, $student2->id, 1);
+        $restored = submissions::get_attempt($cmusers, $student2->id, 1);
         $this->assertSame(['fox.jpg'], array_keys(app_files::get_files($cmusers, $restored->id)));
         $this->assertSame([COMPLETION_COMPLETE, COMPLETION_COMPLETE], $completion($cmusers));
 
@@ -239,7 +240,7 @@ final class lib_test extends \advanced_testcase {
         $this->assertSame(['files/words.txt', 'icon/star.svg'], $files($cmnousers));
         $this->assertSame([], $attempts($cmnousers));
         $fs = get_file_storage();
-        $this->assertSame([], $fs->get_area_files($cmnousers->context->id, 'mod_miniapp', constants::ATTEMPT_FILEAREA));
+        $this->assertSame([], $fs->get_area_files($cmnousers->context->id, 'mod_miniapp', constants::SUBMISSION_FILEAREA));
         $this->assertSame([$student1->id => null, $student2->id => null], $grades($cmnousers));
     }
 
@@ -286,7 +287,7 @@ final class lib_test extends \advanced_testcase {
         $update(['backend' => 'questionnaire', 'backendconfig' => '{"questions": []}']);
         $this->assertSame('questionnaire', $stored()->backend);
 
-        attempts::start(get_fast_modinfo($course)->get_cm($mod->cmid), $student->id);
+        submissions::start(get_fast_modinfo($course)->get_cm($mod->cmid), $student->id);
         $update(['backendconfig' => '{"questions":[]}']);
         $this->assertSame('{"questions":[]}', $stored()->backendconfig);
         try {
@@ -353,8 +354,8 @@ final class lib_test extends \advanced_testcase {
         $course = $this->getDataGenerator()->create_course();
         $mform = new \MoodleQuickForm('reset', 'post', '');
         miniapp_reset_course_form_definition($mform);
-        $this->assertTrue($mform->elementExists('reset_miniapp_attempts'));
-        $this->assertSame(['reset_miniapp_attempts' => 1], miniapp_reset_course_form_defaults($course));
+        $this->assertTrue($mform->elementExists('reset_miniapp_submissions'));
+        $this->assertSame(['reset_miniapp_submissions' => 1], miniapp_reset_course_form_defaults($course));
     }
 
     /**
@@ -374,11 +375,11 @@ final class lib_test extends \advanced_testcase {
         $other = $generator->create_module('miniapp', ['course' => $othercourse->id, 'grade' => 10]);
         foreach ([[$course, $miniapp], [$othercourse, $other]] as [$c, $m]) {
             $cm = get_fast_modinfo($c)->get_cm($m->cmid);
-            $attempt = attempts::finish($cm, attempts::start($cm, $user->id), null, 0.5);
+            $attempt = submissions::finish($cm, submissions::start($cm, $user->id), null, 0.5);
             get_file_storage()->create_file_from_string([
                 'contextid' => $cm->context->id,
                 'component' => 'mod_miniapp',
-                'filearea' => constants::ATTEMPT_FILEAREA,
+                'filearea' => constants::SUBMISSION_FILEAREA,
                 'itemid' => $attempt->id,
                 'filepath' => '/',
                 'filename' => 'a.txt',
@@ -387,7 +388,7 @@ final class lib_test extends \advanced_testcase {
         $files = fn(\stdClass $m) => count(get_file_storage()->get_area_files(
             \context_module::instance($m->cmid)->id,
             'mod_miniapp',
-            constants::ATTEMPT_FILEAREA,
+            constants::SUBMISSION_FILEAREA,
             false,
             'id',
             false
@@ -400,16 +401,16 @@ final class lib_test extends \advanced_testcase {
 
         // Nothing is deleted without the option.
         $this->assertSame([], miniapp_reset_userdata((object)['courseid' => $course->id]));
-        $this->assertEquals(2, $DB->count_records('miniapp_attempt'));
+        $this->assertEquals(2, $DB->count_records('miniapp_submission'));
 
-        $status = miniapp_reset_userdata((object)['courseid' => $course->id, 'reset_miniapp_attempts' => 1]);
+        $status = miniapp_reset_userdata((object)['courseid' => $course->id, 'reset_miniapp_submissions' => 1]);
         $this->assertCount(1, $status);
         $this->assertFalse($status[0]['error']);
-        $this->assertEquals(0, $DB->count_records('miniapp_attempt', ['miniappid' => $miniapp->id]));
+        $this->assertEquals(0, $DB->count_records('miniapp_submission', ['miniappid' => $miniapp->id]));
         $this->assertSame(0, $files($miniapp));
         $this->assertSame(1, $files($other));
         $this->assertNull($grade($course, $miniapp));
-        $this->assertEquals(1, $DB->count_records('miniapp_attempt', ['miniappid' => $other->id]));
+        $this->assertEquals(1, $DB->count_records('miniapp_submission', ['miniappid' => $other->id]));
         $this->assertEquals(5, $grade($othercourse, $other));
     }
 }

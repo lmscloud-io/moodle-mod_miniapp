@@ -61,5 +61,39 @@ function xmldb_miniapp_upgrade($oldversion) {
         upgrade_mod_savepoint(true, 2026120800, 'miniapp');
     }
 
+    if ($oldversion < 2026120801) {
+        // Rename the table of the attempts to miniapp_submission.
+        $table = new xmldb_table('miniapp_attempt');
+        if ($dbman->table_exists($table)) {
+            $dbman->rename_table($table, 'miniapp_submission');
+        }
+
+        // Move their files into the file area submission.
+        $files = $DB->get_recordset(
+            'files',
+            ['component' => 'mod_miniapp', 'filearea' => 'attempt'],
+            '',
+            'id, contextid, itemid, filepath, filename'
+        );
+        foreach ($files as $file) {
+            $DB->update_record('files', [
+                'id' => $file->id,
+                'filearea' => 'submission',
+                'pathnamehash' => file_storage::get_pathname_hash(
+                    $file->contextid,
+                    'mod_miniapp',
+                    'submission',
+                    $file->itemid,
+                    $file->filepath,
+                    $file->filename
+                ),
+            ]);
+        }
+        $files->close();
+
+        // Miniapp savepoint reached.
+        upgrade_mod_savepoint(true, 2026120801, 'miniapp');
+    }
+
     return true;
 }

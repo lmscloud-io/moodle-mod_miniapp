@@ -21,7 +21,7 @@ use core_privacy\local\request\approved_contextlist;
 use core_privacy\local\request\approved_userlist;
 use core_privacy\local\request\userlist;
 use core_privacy\local\request\writer;
-use mod_miniapp\attempts;
+use mod_miniapp\submissions;
 use mod_miniapp\constants;
 
 #[\PHPUnit\Framework\Attributes\CoversClass(\mod_miniapp\privacy\provider::class)]
@@ -73,14 +73,15 @@ final class provider_test extends \core_privacy\tests\provider_testcase {
         $this->student3 = $generator->create_and_enrol($this->course, 'student');
         $this->teacher = $generator->create_and_enrol($this->course, 'teacher');
 
-        $attempt = attempts::start($this->cm1, $this->student1->id, ['answers' => ['q1' => 'a']]);
-        $attempt = attempts::finish($this->cm1, $attempt, ['answers' => ['q1' => 'b']], 0.5);
-        $DB->update_record('miniapp_attempt', ['id' => $attempt->id, 'feedback' => 'Good',
+        $attempt = submissions::start($this->cm1, $this->student1->id, ['answers' => ['q1' => 'a']]);
+        $attempt = submissions::finish($this->cm1, $attempt, ['answers' => ['q1' => 'b']], 0.5);
+        $DB->update_record('miniapp_submission', ['id' => $attempt->id, 'feedback' => 'Good',
             'graderid' => $this->teacher->id, 'timegraded' => time()]);
         $this->add_file($this->cm1, $attempt->id, 'one.txt');
-        attempts::start($this->cm1, $this->student1->id, ['answers' => ['q1' => 'c']]);
-        $this->add_file($this->cm2, attempts::start($this->cm2, $this->student1->id)->id, 'three.txt');
-        $this->add_file($this->cm1, attempts::start($this->cm1, $this->student2->id, ['answers' => ['q1' => 'd']])->id, 'two.txt');
+        submissions::start($this->cm1, $this->student1->id, ['answers' => ['q1' => 'c']]);
+        $this->add_file($this->cm2, submissions::start($this->cm2, $this->student1->id)->id, 'three.txt');
+        $two = submissions::start($this->cm1, $this->student2->id, ['answers' => ['q1' => 'd']]);
+        $this->add_file($this->cm1, $two->id, 'two.txt');
         get_user_key(constants::USER_KEY_SCRIPT, $this->student1->id, $this->cm1->id);
         get_user_key(constants::USER_KEY_SCRIPT, $this->student2->id, $this->cm1->id);
         create_user_key(constants::APP_FILES_KEY_SCRIPT, $this->student1->id, $this->cm1->id, null, time() + DAYSECS);
@@ -98,7 +99,7 @@ final class provider_test extends \core_privacy\tests\provider_testcase {
         get_file_storage()->create_file_from_string([
             'contextid' => $cm->context->id,
             'component' => 'mod_miniapp',
-            'filearea' => constants::ATTEMPT_FILEAREA,
+            'filearea' => constants::SUBMISSION_FILEAREA,
             'itemid' => $attemptid,
             'filepath' => '/',
             'filename' => $filename,
@@ -113,7 +114,7 @@ final class provider_test extends \core_privacy\tests\provider_testcase {
      */
     protected function get_filenames(\cm_info $cm): array {
         $fs = get_file_storage();
-        $files = $fs->get_area_files($cm->context->id, 'mod_miniapp', constants::ATTEMPT_FILEAREA, false, 'filename', false);
+        $files = $fs->get_area_files($cm->context->id, 'mod_miniapp', constants::SUBMISSION_FILEAREA, false, 'filename', false);
         return array_values(array_map(fn($file) => $file->get_filename(), $files));
     }
 
@@ -144,7 +145,7 @@ final class provider_test extends \core_privacy\tests\provider_testcase {
             $tables[$item->get_name()] = array_keys($item->get_privacy_fields());
         }
         $this->assertEqualsCanonicalizing(['userid', 'attempt', 'status', 'data', 'rawgrade', 'timecreated',
-            'timemodified', 'timefinished', 'needsgrading', 'feedback', 'graderid', 'timegraded'], $tables['miniapp_attempt']);
+            'timemodified', 'timefinished', 'needsgrading', 'feedback', 'graderid', 'timegraded'], $tables['miniapp_submission']);
         $this->assertArrayHasKey('core_userkey', $tables);
         $this->assertArrayHasKey('core_files', $tables);
     }
@@ -238,7 +239,7 @@ final class provider_test extends \core_privacy\tests\provider_testcase {
         $this->assertEmpty($writer->get_data([$path, 1]));
 
         // The teacher gets the attempts they graded, without the answers.
-        $attempt = attempts::get_attempt($this->cm1, $this->student1->id, 1);
+        $attempt = submissions::get_attempt($this->cm1, $this->student1->id, 1);
         writer::reset();
         $this->export_context_data_for_user($this->teacher->id, $this->cm1->context, 'mod_miniapp');
         $writer = writer::with_context($this->cm1->context);
@@ -254,10 +255,10 @@ final class provider_test extends \core_privacy\tests\provider_testcase {
      * Deleting the data of a grader leaves the grading of the attempts, which belongs to the students
      */
     public function test_delete_grader_keeps_grading(): void {
-        $attempt = attempts::get_attempt($this->cm1, $this->student1->id, 1);
+        $attempt = submissions::get_attempt($this->cm1, $this->student1->id, 1);
         provider::delete_data_for_user(new approved_contextlist($this->teacher, 'mod_miniapp', [$this->cm1->context->id]));
         provider::delete_data_for_users(new approved_userlist($this->cm1->context, 'mod_miniapp', [$this->teacher->id]));
-        $record = attempts::get_attempt($this->cm1, $this->student1->id, 1);
+        $record = submissions::get_attempt($this->cm1, $this->student1->id, 1);
         $this->assertEquals($attempt, $record);
         $this->assertEquals($this->teacher->id, $record->graderid);
         $this->assertSame('Good', $record->feedback);
@@ -269,8 +270,8 @@ final class provider_test extends \core_privacy\tests\provider_testcase {
     public function test_delete_data_for_all_users_in_context(): void {
         global $DB;
         provider::delete_data_for_all_users_in_context($this->cm1->context);
-        $this->assertEquals(0, $DB->count_records('miniapp_attempt', ['miniappid' => $this->cm1->instance]));
-        $this->assertEquals(1, $DB->count_records('miniapp_attempt', ['miniappid' => $this->cm2->instance]));
+        $this->assertEquals(0, $DB->count_records('miniapp_submission', ['miniappid' => $this->cm1->instance]));
+        $this->assertEquals(1, $DB->count_records('miniapp_submission', ['miniappid' => $this->cm2->instance]));
         $this->assertSame([], $this->get_filenames($this->cm1));
         $this->assertSame(['three.txt'], $this->get_filenames($this->cm2));
 
@@ -279,7 +280,7 @@ final class provider_test extends \core_privacy\tests\provider_testcase {
 
         // Another context does nothing.
         provider::delete_data_for_all_users_in_context(\context_course::instance($this->course->id));
-        $this->assertEquals(1, $DB->count_records('miniapp_attempt'));
+        $this->assertEquals(1, $DB->count_records('miniapp_submission'));
         $this->assertEquals(1, $this->count_keys($this->cm2));
     }
 
@@ -291,14 +292,14 @@ final class provider_test extends \core_privacy\tests\provider_testcase {
         $contextlist = new approved_contextlist($this->student1, 'mod_miniapp', [$this->cm1->context->id]);
         provider::delete_data_for_user($contextlist);
         $this->assertEquals(0, $DB->count_records(
-            'miniapp_attempt',
+            'miniapp_submission',
             ['miniappid' => $this->cm1->instance, 'userid' => $this->student1->id]
         ));
         $this->assertEquals(1, $DB->count_records(
-            'miniapp_attempt',
+            'miniapp_submission',
             ['miniappid' => $this->cm2->instance, 'userid' => $this->student1->id]
         ));
-        $this->assertEquals(1, $DB->count_records('miniapp_attempt', ['userid' => $this->student2->id]));
+        $this->assertEquals(1, $DB->count_records('miniapp_submission', ['userid' => $this->student2->id]));
         $this->assertSame(['two.txt'], $this->get_filenames($this->cm1));
         $this->assertSame(['three.txt'], $this->get_filenames($this->cm2));
         $this->assertEquals(0, $this->count_keys($this->cm1, $this->student1));
@@ -314,14 +315,14 @@ final class provider_test extends \core_privacy\tests\provider_testcase {
         $userlist = new approved_userlist($this->cm1->context, 'mod_miniapp', [$this->student1->id]);
         provider::delete_data_for_users($userlist);
         $this->assertEquals(0, $DB->count_records(
-            'miniapp_attempt',
+            'miniapp_submission',
             ['miniappid' => $this->cm1->instance, 'userid' => $this->student1->id]
         ));
         $this->assertEquals(1, $DB->count_records(
-            'miniapp_attempt',
+            'miniapp_submission',
             ['miniappid' => $this->cm2->instance, 'userid' => $this->student1->id]
         ));
-        $this->assertEquals(1, $DB->count_records('miniapp_attempt', ['userid' => $this->student2->id]));
+        $this->assertEquals(1, $DB->count_records('miniapp_submission', ['userid' => $this->student2->id]));
         $this->assertSame(['two.txt'], $this->get_filenames($this->cm1));
         $this->assertSame(['three.txt'], $this->get_filenames($this->cm2));
         $this->assertEquals(0, $this->count_keys($this->cm1, $this->student1));

@@ -19,7 +19,7 @@ namespace mod_miniapp\courseformat;
 use core\output\action_link;
 use core\url;
 use core_courseformat\local\overview\overviewitem;
-use mod_miniapp\attempts;
+use mod_miniapp\submissions;
 use mod_miniapp\backend;
 use mod_miniapp\constants;
 
@@ -64,7 +64,7 @@ class overview extends \core_courseformat\activityoverviewbase {
         if (!backend::create($miniapp)->allows_submissions()) {
             return null;
         }
-        $count = attempts::count_needs_grading($this->cm);
+        $count = submissions::count_needs_grading($this->cm);
         $url = new url('/mod/miniapp/view.php', ['id' => $this->cm->id, 'view' => constants::VIEW_TEACHER]);
         return new overviewitem(
             name: get_string('needsgrading', 'mod_miniapp'),

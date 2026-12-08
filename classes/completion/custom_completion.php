@@ -38,7 +38,7 @@ class custom_completion extends activity_custom_completion {
 
         $this->validate_rule($rule);
 
-        $status = $DB->record_exists('miniapp_attempt', [
+        $status = $DB->record_exists('miniapp_submission', [
             'miniappid' => $this->cm->instance,
             'userid' => $this->userid,
             'status' => constants::ATTEMPT_STATUS_FINISHED,

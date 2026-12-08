@@ -88,8 +88,8 @@ class constants {
     /** @var string File area of the icon of the activity, one SVG file */
     public const ICON_FILEAREA = 'icon';
 
-    /** @var string File area of the files of the attempts, with the id of the attempt as the item id */
-    public const ATTEMPT_FILEAREA = 'attempt';
+    /** @var string File area of the files of the submissions, with the id of the submission as the item id */
+    public const SUBMISSION_FILEAREA = 'submission';
 
     /** @var string[] File areas of the activity, which do not depend on the backend and are not user data */
     public const ACTIVITY_FILEAREAS = ['intro', self::FILEAREA, self::ICON_FILEAREA];
@@ -102,10 +102,10 @@ class constants {
      * maps the ids of the table under the name of the table. file.php serves the files of these areas when
      * backend::can_view_app_file() allows it, and backend::delete_user_data() deletes those of single users.
      */
-    public const APP_FILEAREAS = [self::ATTEMPT_FILEAREA => 'miniapp_attempt'];
+    public const APP_FILEAREAS = [self::SUBMISSION_FILEAREA => 'miniapp_submission'];
 
     /** @var string[] Tables with user data, with the field miniappid: the backend cannot change while one has records */
-    public const USER_DATA_TABLES = ['miniapp_attempt'];
+    public const USER_DATA_TABLES = ['miniapp_submission'];
 
     /** @var string Script of the user keys that give the content access to the files */
     public const USER_KEY_SCRIPT = 'mod_miniapp';

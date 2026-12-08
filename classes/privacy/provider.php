@@ -25,7 +25,7 @@ use core_privacy\local\request\transform;
 use core_privacy\local\request\userlist;
 use core_privacy\local\request\writer;
 use mod_miniapp\app_files;
-use mod_miniapp\attempts;
+use mod_miniapp\submissions;
 use mod_miniapp\backend;
 use mod_miniapp\constants;
 
@@ -50,20 +50,20 @@ class provider implements
      * @return collection
      */
     public static function get_metadata(collection $collection): collection {
-        $collection->add_database_table('miniapp_attempt', [
-            'userid' => 'privacy:metadata:miniapp_attempt:userid',
-            'attempt' => 'privacy:metadata:miniapp_attempt:attempt',
-            'status' => 'privacy:metadata:miniapp_attempt:status',
-            'data' => 'privacy:metadata:miniapp_attempt:data',
-            'rawgrade' => 'privacy:metadata:miniapp_attempt:rawgrade',
-            'timecreated' => 'privacy:metadata:miniapp_attempt:timecreated',
-            'timemodified' => 'privacy:metadata:miniapp_attempt:timemodified',
-            'timefinished' => 'privacy:metadata:miniapp_attempt:timefinished',
-            'needsgrading' => 'privacy:metadata:miniapp_attempt:needsgrading',
-            'feedback' => 'privacy:metadata:miniapp_attempt:feedback',
-            'graderid' => 'privacy:metadata:miniapp_attempt:graderid',
-            'timegraded' => 'privacy:metadata:miniapp_attempt:timegraded',
-        ], 'privacy:metadata:miniapp_attempt');
+        $collection->add_database_table('miniapp_submission', [
+            'userid' => 'privacy:metadata:miniapp_submission:userid',
+            'attempt' => 'privacy:metadata:miniapp_submission:attempt',
+            'status' => 'privacy:metadata:miniapp_submission:status',
+            'data' => 'privacy:metadata:miniapp_submission:data',
+            'rawgrade' => 'privacy:metadata:miniapp_submission:rawgrade',
+            'timecreated' => 'privacy:metadata:miniapp_submission:timecreated',
+            'timemodified' => 'privacy:metadata:miniapp_submission:timemodified',
+            'timefinished' => 'privacy:metadata:miniapp_submission:timefinished',
+            'needsgrading' => 'privacy:metadata:miniapp_submission:needsgrading',
+            'feedback' => 'privacy:metadata:miniapp_submission:feedback',
+            'graderid' => 'privacy:metadata:miniapp_submission:graderid',
+            'timegraded' => 'privacy:metadata:miniapp_submission:timegraded',
+        ], 'privacy:metadata:miniapp_submission');
         $collection->link_subsystem('core_files', 'privacy:metadata:core_files');
         $collection->add_subsystem_link('core_userkey', [], 'privacy:metadata:core_userkey');
         return $collection;
@@ -80,13 +80,13 @@ class provider implements
         $params = ['modname' => 'miniapp', 'contextlevel' => CONTEXT_MODULE, 'userid' => $userid] + $scriptparams;
         $contextlist = new contextlist();
         $contextlist->add_from_sql("SELECT ctx.id
-                                      FROM {miniapp_attempt} a
+                                      FROM {miniapp_submission} a
                                       JOIN {course_modules} cm ON cm.instance = a.miniappid
                                       JOIN {modules} m ON m.id = cm.module AND m.name = :modname
                                       JOIN {context} ctx ON ctx.instanceid = cm.id AND ctx.contextlevel = :contextlevel
                                      WHERE a.userid = :userid", $params);
         $contextlist->add_from_sql("SELECT ctx.id
-                                      FROM {miniapp_attempt} a
+                                      FROM {miniapp_submission} a
                                       JOIN {course_modules} cm ON cm.instance = a.miniappid
                                       JOIN {modules} m ON m.id = cm.module AND m.name = :modname
                                       JOIN {context} ctx ON ctx.instanceid = cm.id AND ctx.contextlevel = :contextlevel
@@ -112,12 +112,12 @@ class provider implements
         [$scriptsql, $scriptparams] = self::get_key_scripts_sql();
         $userlist->add_from_sql(
             'userid',
-            "SELECT userid FROM {miniapp_attempt} WHERE miniappid = :miniappid",
+            "SELECT userid FROM {miniapp_submission} WHERE miniappid = :miniappid",
             ['miniappid' => $cm->instance]
         );
         $userlist->add_from_sql(
             'graderid',
-            "SELECT graderid FROM {miniapp_attempt} WHERE miniappid = :miniappid AND graderid > 0",
+            "SELECT graderid FROM {miniapp_submission} WHERE miniappid = :miniappid AND graderid > 0",
             ['miniappid' => $cm->instance]
         );
         $userlist->add_from_sql(
@@ -142,7 +142,7 @@ class provider implements
             if (!$cm = self::get_cm($context)) {
                 continue;
             }
-            $records = $DB->get_records('miniapp_attempt', ['miniappid' => $cm->instance, 'userid' => $user->id], 'attempt');
+            $records = $DB->get_records('miniapp_submission', ['miniappid' => $cm->instance, 'userid' => $user->id], 'attempt');
             $keys = $DB->get_records_select(
                 'user_private_key',
                 "script $scriptsql AND userid = :userid AND instance = :instance",
@@ -150,7 +150,7 @@ class provider implements
                 'id'
             );
             $graded = $DB->get_records_select(
-                'miniapp_attempt',
+                'miniapp_submission',
                 'miniappid = :miniappid AND graderid = :graderid',
                 ['miniappid' => $cm->instance, 'graderid' => $user->id],
                 'id',
@@ -164,11 +164,11 @@ class provider implements
             helper::export_context_files($context, $user);
             foreach ($records as $record) {
                 $subcontext = [get_string('privacy:attempts', 'mod_miniapp'), $record->attempt];
-                $writer->export_area_files($subcontext, 'mod_miniapp', constants::ATTEMPT_FILEAREA, $record->id);
+                $writer->export_area_files($subcontext, 'mod_miniapp', constants::SUBMISSION_FILEAREA, $record->id);
                 $writer->export_data($subcontext, (object)[
                     'attempt' => (int)$record->attempt,
                     'status' => $record->status,
-                    'data' => attempts::decode($record->data),
+                    'data' => submissions::decode($record->data),
                     'rawgrade' => $record->rawgrade === null ? null : (float)$record->rawgrade,
                     'timecreated' => transform::datetime($record->timecreated),
                     'timemodified' => transform::datetime($record->timemodified),
@@ -206,7 +206,7 @@ class provider implements
         global $DB;
         if ($cm = self::get_cm($context)) {
             app_files::delete_all($context);
-            $DB->delete_records('miniapp_attempt', ['miniappid' => $cm->instance]);
+            $DB->delete_records('miniapp_submission', ['miniappid' => $cm->instance]);
             foreach (self::KEY_SCRIPTS as $script) {
                 \core_userkey\privacy\provider::delete_userkeys($script, null, $cm->id);
             }

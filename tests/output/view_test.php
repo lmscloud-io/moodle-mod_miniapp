@@ -174,7 +174,7 @@ final class view_test extends \advanced_testcase {
         $this->assertStringContainsString(get_string('completiondetail:submit', 'mod_miniapp'), $data['about']);
         $this->assertStringNotContainsString(get_string('done', 'core_completion'), $data['completion']);
         $cm = get_fast_modinfo($course)->get_cm($automatic->cmid);
-        \mod_miniapp\attempts::finish($cm, \mod_miniapp\attempts::start($cm, $student->id), null, null);
+        \mod_miniapp\submissions::finish($cm, \mod_miniapp\submissions::start($cm, $student->id), null, null);
         $this->assertStringContainsString(get_string('done', 'core_completion'), $export($automatic)['completion']);
 
         // Without a description and without completion there is no line.

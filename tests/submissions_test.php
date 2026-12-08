@@ -16,7 +16,7 @@
 
 namespace mod_miniapp;
 
-#[\PHPUnit\Framework\Attributes\CoversClass(\mod_miniapp\attempts::class)]
+#[\PHPUnit\Framework\Attributes\CoversClass(\mod_miniapp\submissions::class)]
 #[\PHPUnit\Framework\Attributes\CoversClass(\mod_miniapp\event\attempt_started::class)]
 #[\PHPUnit\Framework\Attributes\CoversClass(\mod_miniapp\event\attempt_submitted::class)]
 #[\PHPUnit\Framework\Attributes\CoversClass(\mod_miniapp\event\attempt_reopened::class)]
@@ -25,7 +25,7 @@ namespace mod_miniapp;
 /**
  * Tests for the attempts of the users
  *
- * @covers     \mod_miniapp\attempts
+ * @covers     \mod_miniapp\submissions
  * @covers     \mod_miniapp\event\attempt_started
  * @covers     \mod_miniapp\event\attempt_submitted
  * @covers     \mod_miniapp\event\attempt_reopened
@@ -36,7 +36,7 @@ namespace mod_miniapp;
  * @copyright  Marina Glancy
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
-final class attempts_test extends \advanced_testcase {
+final class submissions_test extends \advanced_testcase {
     /**
      * Only active participants make attempts that are stored, administrators only when they are enrolled as students
      */
@@ -50,25 +50,25 @@ final class attempts_test extends \advanced_testcase {
         $admin = get_admin();
 
         $this->setUser($generator->create_and_enrol($course, 'student'));
-        $this->assertTrue(attempts::can_submit($cm));
+        $this->assertTrue(submissions::can_submit($cm));
         $this->setUser($generator->create_and_enrol($course, 'student', null, 'manual', 0, 0, ENROL_USER_SUSPENDED));
-        $this->assertFalse(attempts::can_submit($cm));
+        $this->assertFalse(submissions::can_submit($cm));
         $this->setUser($generator->create_and_enrol($course, 'editingteacher'));
-        $this->assertFalse(attempts::can_submit($cm));
+        $this->assertFalse(submissions::can_submit($cm));
 
         // A student role outside the course is not an enrolment.
         $user = $generator->create_user();
         $studentrole = $DB->get_field('role', 'id', ['shortname' => 'student']);
         role_assign($studentrole, $user->id, \context_coursecat::instance($course->category)->id);
         $this->setUser($user);
-        $this->assertFalse(attempts::can_submit($cm));
+        $this->assertFalse(submissions::can_submit($cm));
 
         $this->setUser($admin);
-        $this->assertFalse(attempts::can_submit($cm));
+        $this->assertFalse(submissions::can_submit($cm));
         $generator->enrol_user($admin->id, $course->id, 'editingteacher');
-        $this->assertFalse(attempts::can_submit($cm));
+        $this->assertFalse(submissions::can_submit($cm));
         $generator->enrol_user($admin->id, $course->id, 'student');
-        $this->assertTrue(attempts::can_submit($cm));
+        $this->assertTrue(submissions::can_submit($cm));
     }
 
     /**
@@ -86,44 +86,44 @@ final class attempts_test extends \advanced_testcase {
         $completion = new \completion_info($course);
         $sink = $this->redirectEvents();
 
-        $attempt = attempts::start($cm, $user->id, ['answers' => []]);
+        $attempt = submissions::start($cm, $user->id, ['answers' => []]);
         $this->assertEquals(1, $attempt->attempt);
         $this->assertSame(constants::ATTEMPT_STATUS_INPROGRESS, $attempt->status);
-        $this->assertEquals($attempt->id, attempts::get_current($cm, $user->id)->id);
+        $this->assertEquals($attempt->id, submissions::get_current($cm, $user->id)->id);
         $events = array_values(array_filter($sink->get_events(), fn($e) => $e instanceof event\attempt_started));
         $this->assertCount(1, $events);
         $this->assertEquals($user->id, $events[0]->relateduserid);
         $this->assertEquals($attempt->id, $events[0]->objectid);
 
-        attempts::save($attempt, ['answers' => ['q1' => 'a']]);
-        $this->assertSame(['answers' => ['q1' => 'a']], attempts::export(attempts::get_last($cm, $user->id))['data']);
+        submissions::save($attempt, ['answers' => ['q1' => 'a']]);
+        $this->assertSame(['answers' => ['q1' => 'a']], submissions::export(submissions::get_last($cm, $user->id))['data']);
         $this->assertEquals(COMPLETION_INCOMPLETE, $completion->get_data($cm, false, $user->id)->completionstate);
 
         $sink->clear();
-        attempts::finish($cm, $attempt, ['answers' => ['q1' => 'b']], 1.5);
-        $exported = attempts::export(attempts::get_last($cm, $user->id));
+        submissions::finish($cm, $attempt, ['answers' => ['q1' => 'b']], 1.5);
+        $exported = submissions::export(submissions::get_last($cm, $user->id));
         $this->assertSame(constants::ATTEMPT_STATUS_FINISHED, $exported['status']);
         $this->assertSame(['answers' => ['q1' => 'b']], $exported['data']);
         $this->assertSame(1.0, $exported['rawgrade']);
         $this->assertGreaterThan(0, $exported['timefinished']);
-        $this->assertNull(attempts::get_current($cm, $user->id));
+        $this->assertNull(submissions::get_current($cm, $user->id));
         $events = array_values(array_filter($sink->get_events(), fn($e) => $e instanceof event\attempt_submitted));
         $this->assertCount(1, $events);
         $this->assertEquals(COMPLETION_COMPLETE, $completion->get_data($cm, false, $user->id)->completionstate);
 
         // A finished attempt cannot change, and the next attempt gets the next number.
         try {
-            attempts::save($attempt, null);
+            submissions::save($attempt, null);
             $this->fail('Exception expected');
         } catch (\moodle_exception $e) {
             $this->assertSame('attemptfinished', $e->errorcode);
         }
-        $second = attempts::start($cm, $user->id);
+        $second = submissions::start($cm, $user->id);
         $this->assertEquals(2, $second->attempt);
-        $this->assertNull(attempts::export($second)['data']);
-        $this->assertCount(2, attempts::get_user_attempts($cm, $user->id));
+        $this->assertNull(submissions::export($second)['data']);
+        $this->assertCount(2, submissions::get_user_attempts($cm, $user->id));
         $this->expectException(\coding_exception::class);
-        attempts::start($cm, $user->id);
+        submissions::start($cm, $user->id);
     }
 
     /**
@@ -143,13 +143,13 @@ final class attempts_test extends \advanced_testcase {
         };
 
         foreach ([0.5, 0.8, 0.6] as $score) {
-            attempts::finish($cm, attempts::start($cm, $user->id), null, $score);
+            submissions::finish($cm, submissions::start($cm, $user->id), null, $score);
         }
         $this->assertEquals(8.0, $grade());
 
         // An attempt without a score and an attempt in progress do not count.
-        attempts::finish($cm, attempts::start($cm, $user->id), null, null);
-        attempts::start($cm, $user->id);
+        submissions::finish($cm, submissions::start($cm, $user->id), null, null);
+        submissions::start($cm, $user->id);
         $this->assertEquals(8.0, $grade());
 
         // A new maximum grade applies to the scores.
@@ -160,7 +160,7 @@ final class attempts_test extends \advanced_testcase {
 
         // With a scale, the scores do not go to the gradebook.
         $record->grade = -$this->getDataGenerator()->create_scale()->id;
-        $this->assertSame([], attempts::get_user_grades($record));
+        $this->assertSame([], submissions::get_user_grades($record));
     }
 
     /**
@@ -168,10 +168,10 @@ final class attempts_test extends \advanced_testcase {
      */
     public function test_aggregate_scores(): void {
         $scores = [0.5, 0.8, 0.6];
-        $this->assertEquals(0.8, attempts::aggregate_scores($scores, constants::GRADE_HIGHEST));
-        $this->assertEquals(0.5, attempts::aggregate_scores($scores, constants::GRADE_FIRST));
-        $this->assertEquals(0.6, attempts::aggregate_scores($scores, constants::GRADE_LAST));
-        $this->assertEqualsWithDelta(0.63333, attempts::aggregate_scores($scores, constants::GRADE_AVERAGE), 0.00001);
+        $this->assertEquals(0.8, submissions::aggregate_scores($scores, constants::GRADE_HIGHEST));
+        $this->assertEquals(0.5, submissions::aggregate_scores($scores, constants::GRADE_FIRST));
+        $this->assertEquals(0.6, submissions::aggregate_scores($scores, constants::GRADE_LAST));
+        $this->assertEqualsWithDelta(0.63333, submissions::aggregate_scores($scores, constants::GRADE_AVERAGE), 0.00001);
     }
 
     /**
@@ -194,33 +194,33 @@ final class attempts_test extends \advanced_testcase {
             $generator->create_group_member(['groupid' => $group->id, 'userid' => $users[$name]->id]);
         }
         foreach ([[$users['s1'], 0.9], [$users['s1'], 0.4], [$users['s2'], 0.7], [$users['suspended'], 1]] as [$user, $score]) {
-            attempts::finish($cm, attempts::start($cm, $user->id), ['score' => $score], $score);
+            submissions::finish($cm, submissions::start($cm, $user->id), ['score' => $score], $score);
         }
-        attempts::start($cm, $users['s1']->id);
+        submissions::start($cm, $users['s1']->id);
 
         // The teacher sees only the first group.
         $this->setUser($users['teacher']);
-        $this->assertSame(2, attempts::count_participants($cm));
-        $last = attempts::get_for_teacher($cm, constants::ATTEMPTS_LAST);
+        $this->assertSame(2, submissions::count_participants($cm));
+        $last = submissions::get_for_teacher($cm, constants::ATTEMPTS_LAST);
         $this->assertSame([2, 3], array_column($last, 'attempt'));
         $statuses = [constants::ATTEMPT_STATUS_FINISHED, constants::ATTEMPT_STATUS_INPROGRESS];
         $this->assertSame($statuses, array_column($last, 'status'));
         $this->assertSame('s1 ' . $users['s1']->lastname, $last[0]['fullname']);
         $this->assertSame(['score' => 0.4], $last[0]['data']);
-        $best = attempts::get_for_teacher($cm, constants::ATTEMPTS_BEST);
+        $best = submissions::get_for_teacher($cm, constants::ATTEMPTS_BEST);
         $this->assertSame([1], array_column($best, 'attempt'));
         $this->assertSame(0.9, $best[0]['rawgrade']);
-        $this->assertCount(3, attempts::get_for_teacher($cm, constants::ATTEMPTS_ALL));
+        $this->assertCount(3, submissions::get_for_teacher($cm, constants::ATTEMPTS_ALL));
 
         // A teacher without a group sees nobody.
         groups_remove_member($group1->id, $users['teacher']->id);
-        $this->assertSame(0, attempts::count_participants($cm));
-        $this->assertSame([], attempts::get_for_teacher($cm, constants::ATTEMPTS_ALL));
+        $this->assertSame(0, submissions::count_participants($cm));
+        $this->assertSame([], submissions::get_for_teacher($cm, constants::ATTEMPTS_ALL));
 
         // The administrator sees all groups.
         $this->setAdminUser();
-        $this->assertSame(3, attempts::count_participants($cm));
-        $all = attempts::get_for_teacher($cm, constants::ATTEMPTS_ALL);
+        $this->assertSame(3, submissions::count_participants($cm));
+        $all = submissions::get_for_teacher($cm, constants::ATTEMPTS_ALL);
         $this->assertEqualsCanonicalizing(
             [$users['s1']->id, $users['s1']->id, $users['s1']->id, $users['s2']->id],
             array_column($all, 'userid')
@@ -245,27 +245,27 @@ final class attempts_test extends \advanced_testcase {
                 $generator->create_group_member(['groupid' => $group->id, 'userid' => $users[$name]->id]);
             }
         }
-        attempts::finish($cm, attempts::start($cm, $users['a']->id, ['n' => 1]), ['n' => 1], null);
-        attempts::finish($cm, attempts::start($cm, $users['a']->id, ['n' => 2]), ['n' => 2], null);
-        attempts::start($cm, $users['a']->id, ['n' => 3]);
-        attempts::start($cm, $users['b']->id);
-        attempts::finish($cm, attempts::start($cm, $users['c']->id), ['n' => 1], null);
+        submissions::finish($cm, submissions::start($cm, $users['a']->id, ['n' => 1]), ['n' => 1], null);
+        submissions::finish($cm, submissions::start($cm, $users['a']->id, ['n' => 2]), ['n' => 2], null);
+        submissions::start($cm, $users['a']->id, ['n' => 3]);
+        submissions::start($cm, $users['b']->id);
+        submissions::finish($cm, submissions::start($cm, $users['c']->id), ['n' => 1], null);
 
         // The teacher and the student of the first group get only the second attempt of A.
         $this->setUser($users['teacher']);
-        $last = attempts::get_last_finished($cm);
+        $last = submissions::get_last_finished($cm);
         $this->assertSame([(int)$users['a']->id], array_keys($last));
         $this->assertSame(2, $last[$users['a']->id]['attempt']);
         $this->assertSame(['n' => 2], $last[$users['a']->id]['data']);
         $this->assertArrayNotHasKey('fullname', $last[$users['a']->id]);
         $this->setUser($users['a']);
-        $this->assertSame([(int)$users['a']->id], array_keys(attempts::get_last_finished($cm)));
+        $this->assertSame([(int)$users['a']->id], array_keys(submissions::get_last_finished($cm)));
 
         // The administrator sees all groups, and a student without a group sees nobody.
         $this->setAdminUser();
-        $this->assertEqualsCanonicalizing([$users['a']->id, $users['c']->id], array_keys(attempts::get_last_finished($cm)));
+        $this->assertEqualsCanonicalizing([$users['a']->id, $users['c']->id], array_keys(submissions::get_last_finished($cm)));
         $this->setUser($users['nogroup']);
-        $this->assertSame([], attempts::get_last_finished($cm));
+        $this->assertSame([], submissions::get_last_finished($cm));
     }
 
     /**
@@ -324,11 +324,11 @@ final class attempts_test extends \advanced_testcase {
         $this->resetAfterTest();
         [$course, $cm, $student] = $this->create_graded_activity();
 
-        attempts::finish($cm, attempts::start($cm, $student->id), ['answers' => []], 0.8, true);
-        $record = attempts::get_last($cm, $student->id);
+        submissions::finish($cm, submissions::start($cm, $student->id), ['answers' => []], 0.8, true);
+        $record = submissions::get_last($cm, $student->id);
         $this->assertEquals(1, $record->needsgrading);
         $this->assertNull($record->rawgrade);
-        $exported = attempts::export($record);
+        $exported = submissions::export($record);
         $this->assertTrue($exported['needsgrading']);
         $this->assertSame(0, $exported['timegraded']);
         $this->assertNull(self::get_grade($cm, $student->id));
@@ -344,18 +344,18 @@ final class attempts_test extends \advanced_testcase {
         $this->resetAfterTest();
         [$course, $cm, $student, $teacher] = $this->create_graded_activity();
         $completion = new \completion_info($course);
-        $attempt = attempts::start($cm, $student->id, ['answers' => ['q1' => 'a']]);
-        $attempt = attempts::finish($cm, $attempt, ['answers' => ['q1' => 'b']], null, true);
+        $attempt = submissions::start($cm, $student->id, ['answers' => ['q1' => 'a']]);
+        $attempt = submissions::finish($cm, $attempt, ['answers' => ['q1' => 'b']], null, true);
 
         $sink = $this->redirectEvents();
-        $reopened = attempts::reopen($cm, $attempt);
-        $record = attempts::get_last($cm, $student->id);
+        $reopened = submissions::reopen($cm, $attempt);
+        $record = submissions::get_last($cm, $student->id);
         $this->assertEquals($record, $reopened);
         $this->assertSame(constants::ATTEMPT_STATUS_INPROGRESS, $record->status);
         $this->assertEquals(0, $record->needsgrading);
         $this->assertEquals(0, $record->timefinished);
         $this->assertEquals(1, $record->attempt);
-        $this->assertSame(['answers' => ['q1' => 'b']], attempts::decode($record->data));
+        $this->assertSame(['answers' => ['q1' => 'b']], submissions::decode($record->data));
         $events = array_values(array_filter($sink->get_events(), fn($e) => $e instanceof event\attempt_reopened));
         $this->assertCount(1, $events);
         $this->assertEquals($student->id, $events[0]->relateduserid);
@@ -363,24 +363,24 @@ final class attempts_test extends \advanced_testcase {
         $this->assertEquals(COMPLETION_INCOMPLETE, $completion->get_data($cm, false, $student->id)->completionstate);
 
         // An attempt in progress stays as it is.
-        $this->assertEquals($record, attempts::reopen($cm, $record));
+        $this->assertEquals($record, submissions::reopen($cm, $record));
 
         // Once a teacher has started grading it, the attempt cannot be reopened.
-        $attempt = attempts::finish($cm, $record, ['answers' => ['q1' => 'b']], null, true);
-        $DB->set_field('miniapp_attempt', 'graderid', $teacher->id, ['id' => $attempt->id]);
-        $this->assert_error('gradingstarted', fn() => attempts::reopen($cm, $attempt));
+        $attempt = submissions::finish($cm, $record, ['answers' => ['q1' => 'b']], null, true);
+        $DB->set_field('miniapp_submission', 'graderid', $teacher->id, ['id' => $attempt->id]);
+        $this->assert_error('gradingstarted', fn() => submissions::reopen($cm, $attempt));
 
         // An attempt that does not need grading cannot be reopened.
-        $second = attempts::finish($cm, attempts::start($cm, $student->id), null, 0.5);
-        $this->assert_error('attemptfinished', fn() => attempts::reopen($cm, $second));
+        $second = submissions::finish($cm, submissions::start($cm, $student->id), null, 0.5);
+        $this->assert_error('attemptfinished', fn() => submissions::reopen($cm, $second));
 
         // Nor can an attempt that waits for grading because the configuration changed.
-        $DB->set_field('miniapp_attempt', 'needsgrading', constants::NEEDSGRADING_LOCKED, ['id' => $second->id]);
-        $this->assert_error('attemptfinished', fn() => attempts::reopen($cm, $second));
+        $DB->set_field('miniapp_submission', 'needsgrading', constants::NEEDSGRADING_LOCKED, ['id' => $second->id]);
+        $this->assert_error('attemptfinished', fn() => submissions::reopen($cm, $second));
 
         // With another finished attempt, the submission stays complete.
-        $third = attempts::finish($cm, attempts::start($cm, $student->id), null, null, true);
-        attempts::reopen($cm, $third);
+        $third = submissions::finish($cm, submissions::start($cm, $student->id), null, null, true);
+        submissions::reopen($cm, $third);
         $this->assertEquals(COMPLETION_COMPLETE, $completion->get_data($cm, false, $student->id)->completionstate);
     }
 
@@ -390,28 +390,28 @@ final class attempts_test extends \advanced_testcase {
     public function test_methods_read_the_record_again(): void {
         $this->resetAfterTest();
         [, $cm, $student] = $this->create_graded_activity();
-        $stale = attempts::start($cm, $student->id);
-        attempts::finish($cm, attempts::get_last($cm, $student->id), null, 1.0);
+        $stale = submissions::start($cm, $student->id);
+        submissions::finish($cm, submissions::get_last($cm, $student->id), null, 1.0);
         $this->assertSame(constants::ATTEMPT_STATUS_INPROGRESS, $stale->status);
 
-        $this->assert_error('attemptfinished', fn() => attempts::save($stale, ['n' => 1]));
-        $this->assert_error('attemptfinished', fn() => attempts::finish($cm, $stale, ['n' => 1], 0.5));
-        $record = attempts::get_last($cm, $student->id);
+        $this->assert_error('attemptfinished', fn() => submissions::save($stale, ['n' => 1]));
+        $this->assert_error('attemptfinished', fn() => submissions::finish($cm, $stale, ['n' => 1], 0.5));
+        $record = submissions::get_last($cm, $student->id);
         $this->assertEquals(1.0, (float)$record->rawgrade);
-        $this->assertNull(attempts::decode($record->data));
+        $this->assertNull(submissions::decode($record->data));
 
         // Grading checks the status of the stored attempt, here reopened by the student.
-        $waiting = attempts::finish($cm, attempts::start($cm, $student->id), null, null, true);
-        attempts::reopen($cm, $waiting);
-        $timemodified = (int)attempts::get_last($cm, $student->id)->timemodified;
+        $waiting = submissions::finish($cm, submissions::start($cm, $student->id), null, null, true);
+        submissions::reopen($cm, $waiting);
+        $timemodified = (int)submissions::get_last($cm, $student->id)->timemodified;
         $called = false;
         $update = function () use (&$called): array {
             $called = true;
             return ['data' => null, 'rawgrade' => 1.0, 'needsgrading' => false, 'feedback' => null];
         };
-        $this->assert_error('attemptnotfinished', fn() => attempts::grade($cm, $waiting, $timemodified, $update));
+        $this->assert_error('attemptnotfinished', fn() => submissions::grade($cm, $waiting, $timemodified, $update));
         $this->assertFalse($called);
-        $this->assertSame(constants::ATTEMPT_STATUS_INPROGRESS, attempts::get_last($cm, $student->id)->status);
+        $this->assertSame(constants::ATTEMPT_STATUS_INPROGRESS, submissions::get_last($cm, $student->id)->status);
     }
 
     /**
@@ -421,7 +421,7 @@ final class attempts_test extends \advanced_testcase {
         global $DB;
         $this->resetAfterTest();
         [, $cm, $student, $teacher] = $this->create_graded_activity();
-        $attempt = attempts::finish($cm, attempts::start($cm, $student->id), ['answers' => []], null, true);
+        $attempt = submissions::finish($cm, submissions::start($cm, $student->id), ['answers' => []], null, true);
         $timemodified = (int)$attempt->timemodified;
         $this->setUser($teacher);
         $messages = $this->redirectMessages();
@@ -433,10 +433,10 @@ final class attempts_test extends \advanced_testcase {
             'feedback' => 'Good',
         ];
 
-        $graded = attempts::grade($cm, $attempt, $timemodified, $update);
-        $record = attempts::get_last($cm, $student->id);
+        $graded = submissions::grade($cm, $attempt, $timemodified, $update);
+        $record = submissions::get_last($cm, $student->id);
         $this->assertEquals($record, $graded);
-        $this->assertSame(['answers' => [], 'grading' => ['q1' => ['mark' => 1]]], attempts::decode($record->data));
+        $this->assertSame(['answers' => [], 'grading' => ['q1' => ['mark' => 1]]], submissions::decode($record->data));
         $this->assertEquals(0.5, (float)$record->rawgrade);
         $this->assertEquals(0, $record->needsgrading);
         $this->assertSame('Good', $record->feedback);
@@ -461,19 +461,19 @@ final class attempts_test extends \advanced_testcase {
 
         // Grading the attempt again sends no message.
         $messages->clear();
-        attempts::grade($cm, $record, $timemodified, $update);
+        submissions::grade($cm, $record, $timemodified, $update);
         $this->assertCount(0, $messages->get_messages());
 
         // An attempt that still needs grading after the teacher's change sends none either.
-        $second = attempts::finish($cm, attempts::start($cm, $student->id), null, null, true);
-        attempts::grade($cm, $second, (int)$second->timemodified, fn(\stdClass $fresh): array => [
+        $second = submissions::finish($cm, submissions::start($cm, $student->id), null, null, true);
+        submissions::grade($cm, $second, (int)$second->timemodified, fn(\stdClass $fresh): array => [
             'data' => null,
             'rawgrade' => null,
             'needsgrading' => true,
             'feedback' => null,
         ]);
         $this->assertCount(0, $messages->get_messages());
-        $this->assertEquals($teacher->id, attempts::get_last($cm, $student->id)->graderid);
+        $this->assertEquals($teacher->id, submissions::get_last($cm, $student->id)->graderid);
     }
 
     /**
@@ -482,7 +482,7 @@ final class attempts_test extends \advanced_testcase {
     public function test_grade_checks(): void {
         $this->resetAfterTest();
         [, $cm, $student, $teacher] = $this->create_graded_activity();
-        $attempt = attempts::finish($cm, attempts::start($cm, $student->id), null, null, true);
+        $attempt = submissions::finish($cm, submissions::start($cm, $student->id), null, null, true);
         $this->setUser($teacher);
         $called = false;
         $update = function (\stdClass $fresh) use (&$called): array {
@@ -490,11 +490,11 @@ final class attempts_test extends \advanced_testcase {
             return ['data' => null, 'rawgrade' => 1.0, 'needsgrading' => false, 'feedback' => null];
         };
 
-        $this->assert_error('attemptchanged', fn() => attempts::grade($cm, $attempt, (int)$attempt->timemodified - 1, $update));
-        $inprogress = attempts::reopen($cm, $attempt);
+        $this->assert_error('attemptchanged', fn() => submissions::grade($cm, $attempt, (int)$attempt->timemodified - 1, $update));
+        $inprogress = submissions::reopen($cm, $attempt);
         $this->assert_error(
             'attemptnotfinished',
-            fn() => attempts::grade($cm, $inprogress, (int)$inprogress->timemodified, $update)
+            fn() => submissions::grade($cm, $inprogress, (int)$inprogress->timemodified, $update)
         );
         $this->assertFalse($called);
     }
@@ -506,23 +506,23 @@ final class attempts_test extends \advanced_testcase {
         $this->resetAfterTest();
         [$course, $cm, $student, $teacher] = $this->create_graded_activity();
         $other = $this->getDataGenerator()->create_and_enrol($course, 'student');
-        attempts::finish($cm, attempts::start($cm, $student->id), null, 1.0);
-        attempts::finish($cm, attempts::start($cm, $student->id), null, null, true);
+        submissions::finish($cm, submissions::start($cm, $student->id), null, 1.0);
+        submissions::finish($cm, submissions::start($cm, $student->id), null, null, true);
         // Both attempts of the other student wait, as after a manual question was added.
-        attempts::finish($cm, attempts::start($cm, $other->id), null, null, true);
-        attempts::finish($cm, attempts::start($cm, $other->id), null, null, true);
+        submissions::finish($cm, submissions::start($cm, $other->id), null, null, true);
+        submissions::finish($cm, submissions::start($cm, $other->id), null, null, true);
         $this->setUser($teacher);
-        $first = attempts::get_attempt($cm, $student->id, 1);
-        attempts::grade($cm, $first, (int)$first->timemodified, fn(\stdClass $fresh): array => [
+        $first = submissions::get_attempt($cm, $student->id, 1);
+        submissions::grade($cm, $first, (int)$first->timemodified, fn(\stdClass $fresh): array => [
             'data' => null,
             'rawgrade' => 1.0,
             'needsgrading' => false,
             'feedback' => 'Good',
         ]);
-        $this->assertNull(attempts::get_attempt($cm, $student->id, 3));
+        $this->assertNull(submissions::get_attempt($cm, $student->id, 3));
         $keys = fn(array $attempts): array => array_map(fn($a) => [$a['userid'], $a['attempt']], $attempts);
 
-        $best = attempts::get_for_teacher($cm, constants::ATTEMPTS_BEST);
+        $best = submissions::get_for_teacher($cm, constants::ATTEMPTS_BEST);
         $this->assertSame(
             [[(int)$student->id, 1], [(int)$student->id, 2], [(int)$other->id, 1], [(int)$other->id, 2]],
             $keys($best)
@@ -533,9 +533,9 @@ final class attempts_test extends \advanced_testcase {
         $this->assertNull($best[1]['feedback']);
         $this->assertNull($best[1]['grader']);
         $this->assertTrue($best[1]['needsgrading']);
-        $last = attempts::get_for_teacher($cm, constants::ATTEMPTS_LAST);
+        $last = submissions::get_for_teacher($cm, constants::ATTEMPTS_LAST);
         $this->assertSame([[(int)$student->id, 2], [(int)$other->id, 1], [(int)$other->id, 2]], $keys($last));
-        $this->assertCount(4, attempts::get_for_teacher($cm, constants::ATTEMPTS_ALL));
+        $this->assertCount(4, submissions::get_for_teacher($cm, constants::ATTEMPTS_ALL));
     }
 
     /**
@@ -555,16 +555,16 @@ final class attempts_test extends \advanced_testcase {
             $generator->create_group_member(['groupid' => $group->id, 'userid' => $users[$name]->id]);
         }
         global $DB;
-        attempts::finish($cm, attempts::start($cm, $users['s1']->id), null, null, true);
-        $locked = attempts::finish($cm, attempts::start($cm, $users['s1']->id), null, null, true);
-        $DB->set_field('miniapp_attempt', 'needsgrading', constants::NEEDSGRADING_LOCKED, ['id' => $locked->id]);
-        attempts::finish($cm, attempts::start($cm, $users['s1']->id), null, 0.5);
-        attempts::finish($cm, attempts::start($cm, $users['s2']->id), null, null, true);
+        submissions::finish($cm, submissions::start($cm, $users['s1']->id), null, null, true);
+        $locked = submissions::finish($cm, submissions::start($cm, $users['s1']->id), null, null, true);
+        $DB->set_field('miniapp_submission', 'needsgrading', constants::NEEDSGRADING_LOCKED, ['id' => $locked->id]);
+        submissions::finish($cm, submissions::start($cm, $users['s1']->id), null, 0.5);
+        submissions::finish($cm, submissions::start($cm, $users['s2']->id), null, null, true);
 
         $this->setUser($users['teacher']);
-        $this->assertSame(2, attempts::count_needs_grading($cm));
+        $this->assertSame(2, submissions::count_needs_grading($cm));
         $this->setAdminUser();
-        $this->assertSame(3, attempts::count_needs_grading($cm));
+        $this->assertSame(3, submissions::count_needs_grading($cm));
     }
 
     /**
@@ -587,11 +587,11 @@ final class attempts_test extends \advanced_testcase {
         }
 
         $this->setUser($users['teacher']);
-        $this->assertTrue(attempts::can_see_participant($cm, $users['s1']->id));
-        $this->assertFalse(attempts::can_see_participant($cm, $users['s2']->id));
-        $this->assertFalse(attempts::can_see_participant($cm, $users['editor']->id));
+        $this->assertTrue(submissions::can_see_participant($cm, $users['s1']->id));
+        $this->assertFalse(submissions::can_see_participant($cm, $users['s2']->id));
+        $this->assertFalse(submissions::can_see_participant($cm, $users['editor']->id));
         // A teacher who can access all groups sees the second group too.
         $this->setUser($users['editor']);
-        $this->assertTrue(attempts::can_see_participant($cm, $users['s2']->id));
+        $this->assertTrue(submissions::can_see_participant($cm, $users['s2']->id));
     }
 }

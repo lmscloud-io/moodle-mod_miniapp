@@ -17,7 +17,7 @@
 namespace miniappbackend_questionnaire;
 
 use mod_miniapp\app_files;
-use mod_miniapp\attempts;
+use mod_miniapp\submissions;
 use mod_miniapp\constants;
 
 /**
@@ -264,7 +264,7 @@ MD;
         } catch (\moodle_exception $e) {
             return false;
         }
-        return $stats === config::STATS_ALWAYS || ($stats === config::STATS_AFTERSUBMISSION && attempts::can_submit($cm));
+        return $stats === config::STATS_ALWAYS || ($stats === config::STATS_AFTERSUBMISSION && submissions::can_submit($cm));
     }
 
     #[\Override]
@@ -347,9 +347,9 @@ MD;
             return;
         }
         $params = ['miniappid' => $this->miniapp->id, 'status' => constants::ATTEMPT_STATUS_FINISHED];
-        $records = $DB->get_recordset('miniapp_attempt', $params, '', 'id, data, rawgrade, needsgrading');
+        $records = $DB->get_recordset('miniapp_submission', $params, '', 'id, data, rawgrade, needsgrading');
         foreach ($records as $record) {
-            $data = attempts::decode($record->data);
+            $data = submissions::decode($record->data);
             $answers = $this->get_answers($config, ['data' => $data]);
             $grading = grader::get_grading($data);
             $cleaned = grader::clean_grading($config, $grading);
@@ -372,7 +372,7 @@ MD;
                 $update['needsgrading'] = $needsgrading;
             }
             if ($update) {
-                $DB->update_record('miniapp_attempt', (object)(['id' => $record->id] + $update));
+                $DB->update_record('miniapp_submission', (object)(['id' => $record->id] + $update));
             }
         }
         $records->close();
@@ -388,7 +388,7 @@ MD;
      *     preview
      */
     protected function get_student_state(\cm_info $cm, config $config): array {
-        $preview = !attempts::can_submit($cm);
+        $preview = !submissions::can_submit($cm);
         $last = $this->get_last_attempt($cm, $preview);
         $used = $last ? $last['attempt'] : 0;
         $inprogress = $last && $last['status'] === constants::ATTEMPT_STATUS_INPROGRESS;
@@ -414,7 +414,7 @@ MD;
      *     the current user can grade the attempts)
      */
     protected function get_results(\cm_info $cm, config $config): array {
-        $attempts = attempts::get_for_teacher($cm, $config->teacherattempts);
+        $attempts = submissions::get_for_teacher($cm, $config->teacherattempts);
         $stats = $this->get_stats($cm, $config);
         return [
             'participants' => $stats['participants'],
@@ -441,7 +441,7 @@ MD;
             if ($config->stats !== config::STATS_AFTERSUBMISSION) {
                 return null;
             }
-            $last = $state ? $state['attempt'] : $this->get_last_attempt($cm, !attempts::can_submit($cm));
+            $last = $state ? $state['attempt'] : $this->get_last_attempt($cm, !submissions::can_submit($cm));
             if (!$last || ($last['status'] !== constants::ATTEMPT_STATUS_FINISHED && $last['attempt'] <= 1)) {
                 return null;
             }
@@ -462,11 +462,11 @@ MD;
      */
     protected function get_stats(\cm_info $cm, config $config): array {
         $answersets = [];
-        foreach (attempts::get_last_finished($cm) as $attempt) {
+        foreach (submissions::get_last_finished($cm) as $attempt) {
             $answersets[] = $this->get_answers($config, $attempt);
         }
         return [
-            'participants' => attempts::count_participants($cm),
+            'participants' => submissions::count_participants($cm),
             'respondents' => count($answersets),
             'questions' => stats::count($config, $answersets),
         ];
@@ -480,7 +480,7 @@ MD;
      * @return array the state, as get_student_state() returns it
      */
     protected function start(\cm_info $cm, config $config): array {
-        $this->get_attempt_in_progress($cm, $config, !attempts::can_submit($cm));
+        $this->get_attempt_in_progress($cm, $config, !submissions::can_submit($cm));
         return $this->get_student_state($cm, $config);
     }
 
@@ -507,7 +507,7 @@ MD;
                 $this->set_preview($cm, ['status' => constants::ATTEMPT_STATUS_INPROGRESS, 'needsgrading' => false,
                     'timefinished' => 0, 'timemodified' => time()] + $last);
             } else {
-                attempts::reopen($cm, $last['record']);
+                submissions::reopen($cm, $last['record']);
             }
             return $this->get_last_attempt($cm, $preview);
         }
@@ -522,7 +522,7 @@ MD;
                 'data' => ['answers' => $answers], 'rawgrade' => null, 'timecreated' => $now, 'timemodified' => $now,
                 'timefinished' => 0]);
         } else {
-            $record = attempts::start($cm, $USER->id, ['answers' => (object)$answers]);
+            $record = submissions::start($cm, $USER->id, ['answers' => (object)$answers]);
             if ($answers) {
                 app_files::copy($cm, $last['id'], (int)$record->id, self::get_filenames($config, $answers));
             }
@@ -544,7 +544,7 @@ MD;
         if (!is_array($newanswers) || !is_bool($finish)) {
             throw new \moodle_exception('invaliddata', 'miniappbackend_questionnaire');
         }
-        $preview = !attempts::can_submit($cm);
+        $preview = !submissions::can_submit($cm);
         $attempt = $this->get_attempt_in_progress($cm, $config, $preview);
 
         $answers = $this->get_answers($config, $attempt);
@@ -599,9 +599,9 @@ MD;
         }
         $data = ['answers' => (object)$answers] + ($grading ? ['grading' => (object)grader::export_grading($grading)] : []);
         if ($finish) {
-            attempts::finish($cm, $attempt['record'], $data, $rawgrade, $needsgrading);
+            submissions::finish($cm, $attempt['record'], $data, $rawgrade, $needsgrading);
         } else {
-            attempts::save($attempt['record'], $data);
+            submissions::save($attempt['record'], $data);
         }
         return $this->get_state_after_save($cm, $config, $finish);
     }
@@ -622,16 +622,16 @@ MD;
     protected function grade(\cm_info $cm, config $config, mixed $data): array {
         require_capability('mod/miniapp:grade', $cm->context);
         $changes = self::parse_grade_data($config, $data);
-        $record = attempts::can_see_participant($cm, $data['userid'])
-            ? attempts::get_attempt($cm, $data['userid'], $data['attempt']) : null;
+        $record = submissions::can_see_participant($cm, $data['userid'])
+            ? submissions::get_attempt($cm, $data['userid'], $data['attempt']) : null;
         if (!$record) {
             throw new \moodle_exception('gradeunknownattempt', 'miniappbackend_questionnaire');
         }
         if ($record->status !== constants::ATTEMPT_STATUS_FINISHED) {
             throw new \moodle_exception('attemptnotfinished', 'mod_miniapp');
         }
-        $record = attempts::grade($cm, $record, $data['timemodified'], function (\stdClass $fresh) use ($config, $changes): array {
-            $stored = attempts::decode($fresh->data);
+        $update = function (\stdClass $fresh) use ($config, $changes): array {
+            $stored = submissions::decode($fresh->data);
             $stored = is_array($stored) ? $stored : [];
             $grading = grader::get_grading($stored);
             foreach ($changes['marks'] as $id => $change) {
@@ -648,8 +648,9 @@ MD;
                 'needsgrading' => grader::needs_grading($marks),
                 'feedback' => array_key_exists('comment', $changes) ? $changes['comment'] : $fresh->feedback,
             ];
-        });
-        return $this->export_teacher_attempt($cm, $config, attempts::export_for_teacher($cm, [$record])[0]);
+        };
+        $record = submissions::grade($cm, $record, $data['timemodified'], $update);
+        return $this->export_teacher_attempt($cm, $config, submissions::export_for_teacher($cm, [$record])[0]);
     }
 
     /**
@@ -736,22 +737,22 @@ MD;
      *
      * @param \cm_info $cm
      * @param bool $preview whether the attempts of the user are previews, kept in the session
-     * @return array|null as attempts::export() returns it, with record for a stored attempt
+     * @return array|null as submissions::export() returns it, with record for a stored attempt
      */
     protected function get_last_attempt(\cm_info $cm, bool $preview): ?array {
         global $SESSION, $USER;
         if ($preview) {
             return $SESSION->miniappbackend_questionnaire_preview[$cm->id] ?? null;
         }
-        $record = attempts::get_last($cm, $USER->id);
-        return $record ? ['record' => $record] + attempts::export($record) : null;
+        $record = submissions::get_last($cm, $USER->id);
+        return $record ? ['record' => $record] + submissions::export($record) : null;
     }
 
     /**
      * Keeps the preview attempt in the session
      *
      * @param \cm_info $cm
-     * @param array $attempt as attempts::export() returns it
+     * @param array $attempt as submissions::export() returns it
      */
     protected function set_preview(\cm_info $cm, array $attempt): void {
         global $SESSION;
@@ -762,7 +763,7 @@ MD;
      * The answers of an attempt that are valid for the current questions
      *
      * @param config $config
-     * @param array $attempt with data as attempts::export() returns it
+     * @param array $attempt with data as submissions::export() returns it
      * @return array question id => answer, in the order of the questions
      */
     protected function get_answers(config $config, array $attempt): array {
@@ -1091,7 +1092,7 @@ MD;
     /**
      * Whether an attempt is finished and waits for a teacher to grade it
      *
-     * @param array $attempt as attempts::export() returns it, or a preview
+     * @param array $attempt as submissions::export() returns it, or a preview
      * @return bool
      */
     protected static function is_waiting(array $attempt): bool {
@@ -1155,7 +1156,7 @@ MD;
      *
      * @param \cm_info $cm
      * @param config $config
-     * @param array $attempt as attempts::export_for_teacher() returns it
+     * @param array $attempt as submissions::export_for_teacher() returns it
      * @return array with userid and fullname, and as export_attempt() with the review "answers", plus needsgrading,
      *     comment, grader and timegraded for a finished attempt
      */
@@ -1178,7 +1179,7 @@ MD;
      *
      * @param \cm_info $cm
      * @param config $config
-     * @param array $attempt as attempts::export() returns it
+     * @param array $attempt as submissions::export() returns it
      * @return array with attempt, status, answers, timecreated, timemodified and timefinished
      */
     protected function export_answers(\cm_info $cm, config $config, array $attempt): array {
@@ -1197,7 +1198,7 @@ MD;
      * The review of a finished attempt
      *
      * @param config $config
-     * @param array $attempt as attempts::export() returns it
+     * @param array $attempt as submissions::export() returns it
      * @param string $review config::REVIEW_GRADE, config::REVIEW_MARKS or config::REVIEW_ANSWERS
      * @return array with score (null while a question has no mark) and maxscore if questions are graded, marks from
      *     the review "marks", and correctanswers and feedback with the review "answers"

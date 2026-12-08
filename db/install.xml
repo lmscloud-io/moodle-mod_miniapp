@@ -28,7 +28,7 @@
         <INDEX NAME="course" UNIQUE="false" FIELDS="course"/>
       </INDEXES>
     </TABLE>
-    <TABLE NAME="miniapp_attempt" COMMENT="Attempts of users in mini apps">
+    <TABLE NAME="miniapp_submission" COMMENT="Submissions of users in mini apps, each with the number of the attempt">
       <FIELDS>
         <FIELD NAME="id" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="true"/>
         <FIELD NAME="miniappid" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="false"/>

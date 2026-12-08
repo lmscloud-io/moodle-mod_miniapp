@@ -39,9 +39,9 @@ class backup_miniapp_activity_structure_step extends backup_activity_structure_s
             ]
         );
 
-        $attempts = new backup_nested_element('attempts');
-        $attempt = new backup_nested_element(
-            'attempt',
+        $submissions = new backup_nested_element('submissions');
+        $submission = new backup_nested_element(
+            'submission',
             ['id'],
             [
                 'userid', 'attempt', 'status', 'data', 'rawgrade',
@@ -50,24 +50,24 @@ class backup_miniapp_activity_structure_step extends backup_activity_structure_s
         );
 
         // Build the tree.
-        $miniapp->add_child($attempts);
-        $attempts->add_child($attempt);
+        $miniapp->add_child($submissions);
+        $submissions->add_child($submission);
 
         // Define sources.
         $miniapp->set_source_table('miniapp', ['id' => backup::VAR_ACTIVITYID]);
         if ($userinfo) {
-            $attempt->set_source_table('miniapp_attempt', ['miniappid' => backup::VAR_PARENTID], 'id ASC');
+            $submission->set_source_table('miniapp_submission', ['miniappid' => backup::VAR_PARENTID], 'id ASC');
         }
 
         // Define id annotations.
-        $attempt->annotate_ids('user', 'userid');
-        $attempt->annotate_ids('user', 'graderid');
+        $submission->annotate_ids('user', 'userid');
+        $submission->annotate_ids('user', 'graderid');
 
         // Define file annotations.
         $miniapp->annotate_files('mod_miniapp', 'intro', null);
         $miniapp->annotate_files('mod_miniapp', \mod_miniapp\constants::FILEAREA, null);
         $miniapp->annotate_files('mod_miniapp', \mod_miniapp\constants::ICON_FILEAREA, null);
-        $attempt->annotate_files('mod_miniapp', \mod_miniapp\constants::ATTEMPT_FILEAREA, 'id');
+        $submission->annotate_files('mod_miniapp', \mod_miniapp\constants::SUBMISSION_FILEAREA, 'id');
 
         // Return the root element (miniapp), wrapped into standard activity structure.
         return $this->prepare_activity_structure($miniapp);

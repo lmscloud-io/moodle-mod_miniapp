@@ -69,7 +69,7 @@ function miniappbackend_questionnaire_strip_text_tags(): void {
             $DB->set_field('miniapp', 'backendconfig', $json, ['id' => $miniapp->id]);
         }
 
-        $attempts = $DB->get_recordset('miniapp_attempt', ['miniappid' => $miniapp->id], 'id', 'id, data');
+        $attempts = $DB->get_recordset('miniapp_submission', ['miniappid' => $miniapp->id], 'id', 'id, data');
         foreach ($attempts as $attempt) {
             $data = json_decode((string)$attempt->data, true);
             if (!is_array($data['answers'] ?? null)) {
@@ -87,7 +87,7 @@ function miniappbackend_questionnaire_strip_text_tags(): void {
                 if (isset($data['grading'])) {
                     $data['grading'] = (object)$data['grading'];
                 }
-                $DB->set_field('miniapp_attempt', 'data', json_encode($data), ['id' => $attempt->id]);
+                $DB->set_field('miniapp_submission', 'data', json_encode($data), ['id' => $attempt->id]);
             }
         }
         $attempts->close();

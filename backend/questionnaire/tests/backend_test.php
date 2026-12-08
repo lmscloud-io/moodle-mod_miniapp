@@ -18,7 +18,7 @@ namespace miniappbackend_questionnaire;
 
 use core_external\external_api;
 use mod_miniapp\app_files;
-use mod_miniapp\attempts;
+use mod_miniapp\submissions;
 
 #[\PHPUnit\Framework\Attributes\CoversClass(\miniappbackend_questionnaire\backend::class)]
 /**
@@ -222,7 +222,7 @@ final class backend_test extends \advanced_testcase {
         $this->assertEquals(0, $state['attempt']['score']);
         $this->assertTrue($state['canstart']);
         $this->assertSame(2, self::call($miniapp, $cm, 'student', 'start')['attempt']['attempt']);
-        $this->assertSame(0, $DB->count_records('miniapp_attempt'));
+        $this->assertSame(0, $DB->count_records('miniapp_submission'));
     }
 
     /**
@@ -273,7 +273,7 @@ final class backend_test extends \advanced_testcase {
         // Html: scripts and event attributes are removed, and "&" is encoded.
         $answers = $save(['rich' => '<p onclick="steal()">Tom & Jerry</p><script>alert(1)</script>']);
         $this->assertSame('<p>Tom &amp; Jerry</p>', $answers['rich']);
-        $data = json_decode($DB->get_field('miniapp_attempt', 'data', ['miniappid' => $miniapp->id]), true);
+        $data = json_decode($DB->get_field('miniapp_submission', 'data', ['miniappid' => $miniapp->id]), true);
         $this->assertSame('<p>Tom &amp; Jerry</p>', $data['answers']['rich']);
         // An answer with no text and no image is no answer.
         $this->assertArrayNotHasKey('rich', $save(['rich' => '<p><br></p>']));
@@ -595,7 +595,7 @@ final class backend_test extends \advanced_testcase {
         $this->setUser($student);
         self::call($miniapp, $cm, 'student', 'start');
         self::call($miniapp, $cm, 'student', 'save', ['answers' => ['fruit' => 'c'], 'finish' => true]);
-        $this->assertEquals(0, (float)attempts::get_last($cm, $student->id)->rawgrade);
+        $this->assertEquals(0, (float)submissions::get_last($cm, $student->id)->rawgrade);
 
         $this->setAdminUser();
         $config = json_decode($miniapp->backendconfig, true);
@@ -606,7 +606,7 @@ final class backend_test extends \advanced_testcase {
         $data->backendconfig = json_encode($config);
         miniapp_update_instance($data);
 
-        $this->assertEquals(1, (float)attempts::get_last($cm, $student->id)->rawgrade);
+        $this->assertEquals(1, (float)submissions::get_last($cm, $student->id)->rawgrade);
         $grades = grade_get_grades($course->id, 'mod', 'miniapp', $miniapp->id, $student->id);
         $this->assertEquals(10, $grades->items[0]->grades[$student->id]->grade);
 
@@ -614,17 +614,17 @@ final class backend_test extends \advanced_testcase {
         unset($config['questions'][0]['grading']);
         $data->backendconfig = json_encode($config);
         miniapp_update_instance($data);
-        $this->assertNull(attempts::get_last($cm, $student->id)->rawgrade);
+        $this->assertNull(submissions::get_last($cm, $student->id)->rawgrade);
         $grades = grade_get_grades($course->id, 'mod', 'miniapp', $miniapp->id, $student->id);
         $this->assertNull($grades->items[0]->grades[$student->id]->grade);
-        $this->assertSame(1, $DB->count_records('miniapp_attempt'));
+        $this->assertSame(1, $DB->count_records('miniapp_submission'));
     }
 
     /**
      * Grades an attempt as a teacher with the marks of the test
      *
      * @param \cm_info $cm
-     * @param \stdClass $attempt record from the miniapp_attempt table
+     * @param \stdClass $attempt record from the miniapp_submission table
      * @param array $grading question id => mark and comment, as stored
      * @param float|null $rawgrade
      * @param bool $needsgrading
@@ -636,8 +636,8 @@ final class backend_test extends \advanced_testcase {
         ?float $rawgrade,
         bool $needsgrading
     ): void {
-        attempts::grade($cm, $attempt, (int)$attempt->timemodified, fn(\stdClass $fresh): array => [
-            'data' => ['answers' => (object)attempts::decode($fresh->data)['answers'], 'grading' => (object)$grading],
+        submissions::grade($cm, $attempt, (int)$attempt->timemodified, fn(\stdClass $fresh): array => [
+            'data' => ['answers' => (object)submissions::decode($fresh->data)['answers'], 'grading' => (object)$grading],
             'rawgrade' => $rawgrade,
             'needsgrading' => $needsgrading,
             'feedback' => null,
@@ -659,7 +659,7 @@ final class backend_test extends \advanced_testcase {
         self::call($miniapp, $cm, 'student', 'start');
         self::call($miniapp, $cm, 'student', 'save', ['answers' => ['fruit' => 'c'], 'finish' => true]);
         $this->setUser($teacher);
-        self::grade_attempt($cm, attempts::get_last($cm, $student->id), ['fruit' => ['mark' => 2]], 1.0, false);
+        self::grade_attempt($cm, submissions::get_last($cm, $student->id), ['fruit' => ['mark' => 2]], 1.0, false);
         $grade = function () use ($course, $miniapp, $student): ?float {
             $grades = grade_get_grades($course->id, 'mod', 'miniapp', $miniapp->id, $student->id);
             return $grades->items[0]->grades[$student->id]->grade === null ? null
@@ -676,11 +676,11 @@ final class backend_test extends \advanced_testcase {
         $data->coursemodule = $cm->id;
         $data->backendconfig = json_encode($config);
         miniapp_update_instance($data);
-        $record = attempts::get_last($cm, $student->id);
+        $record = submissions::get_last($cm, $student->id);
         $this->assertEquals(\mod_miniapp\constants::NEEDSGRADING_LOCKED, $record->needsgrading);
         $this->assertNull($record->rawgrade);
         $this->assertNull($grade());
-        $this->assertEquals(['fruit' => ['mark' => 2]], attempts::decode($record->data)['grading']);
+        $this->assertEquals(['fruit' => ['mark' => 2]], submissions::decode($record->data)['grading']);
 
         $this->setUser($teacher);
         self::grade_attempt($cm, $record, ['fruit' => ['mark' => 2], 'essay' => ['mark' => 3, 'comment' => 'Good']], 5 / 6, false);
@@ -688,14 +688,14 @@ final class backend_test extends \advanced_testcase {
         $config['questions'][2]['grading']['maxgrade'] = 2;
         $data->backendconfig = json_encode($config);
         miniapp_update_instance($data);
-        $record = attempts::get_last($cm, $student->id);
+        $record = submissions::get_last($cm, $student->id);
         $this->assertEquals(\mod_miniapp\constants::NEEDSGRADING_LOCKED, $record->needsgrading);
         $this->assertNull($record->rawgrade);
         $this->assertEquals(
             ['fruit' => ['mark' => 2], 'essay' => ['comment' => 'Good']],
-            attempts::decode($record->data)['grading']
+            submissions::decode($record->data)['grading']
         );
-        $this->assertSame(['fruit' => 'c'], attempts::decode($record->data)['answers']);
+        $this->assertSame(['fruit' => 'c'], submissions::decode($record->data)['answers']);
     }
 
     /**
@@ -741,7 +741,7 @@ final class backend_test extends \advanced_testcase {
      * @return array the attempt as the teacher view gets it
      */
     private static function grade_essay(\stdClass $miniapp, \cm_info $cm, int $userid, int $attempt, ?float $mark): array {
-        $record = attempts::get_attempt($cm, $userid, $attempt);
+        $record = submissions::get_attempt($cm, $userid, $attempt);
         return self::call($miniapp, $cm, 'teacher', 'grade', ['userid' => $userid, 'attempt' => $attempt,
             'timemodified' => (int)$record->timemodified, 'marks' => ['essay' => ['mark' => $mark]]]);
     }
@@ -836,7 +836,7 @@ final class backend_test extends \advanced_testcase {
         $state = self::call($miniapp, $cm, 'student', 'start');
         $this->assertSame(3, $state['attempt']['attempt']);
         $this->assertSame('inprogress', $state['attempt']['status']);
-        $first = attempts::get_attempt($cm, $student->id, 1);
+        $first = submissions::get_attempt($cm, $student->id, 1);
         $this->assertSame('finished', $first->status);
         $this->assertEquals(\mod_miniapp\constants::NEEDSGRADING_LOCKED, $first->needsgrading);
     }
@@ -879,14 +879,15 @@ final class backend_test extends \advanced_testcase {
         $config = json_decode($miniapp->backendconfig, true);
         $config['questions'][2]['grading']['maxgrade'] = 3;
         $miniapp = self::update_config($cm, $miniapp, $config);
-        $this->assertEquals(\mod_miniapp\constants::NEEDSGRADING_LOCKED, attempts::get_attempt($cm, $student->id, 1)->needsgrading);
-        $this->assertEquals(1, attempts::get_attempt($cm, $student->id, 2)->needsgrading);
+        $locked = \mod_miniapp\constants::NEEDSGRADING_LOCKED;
+        $this->assertEquals($locked, submissions::get_attempt($cm, $student->id, 1)->needsgrading);
+        $this->assertEquals(1, submissions::get_attempt($cm, $student->id, 2)->needsgrading);
 
         // Teachers get both.
         $this->setUser($teacher);
         $attempts = self::init($miniapp, $cm, 'teacher')['attempts'];
         $this->assertSame([[1, true], [2, true]], array_map(fn($a) => [$a['attempt'], $a['needsgrading']], $attempts));
-        $this->assertSame(2, attempts::count_needs_grading($cm));
+        $this->assertSame(2, submissions::count_needs_grading($cm));
 
         // With no attempt left, the student can neither change the locked attempt nor start another.
         [$cm, $miniapp] = $this->create_questionnaire($course);
@@ -899,7 +900,7 @@ final class backend_test extends \advanced_testcase {
         $this->assertFalse(self::init($miniapp, $cm, 'student')['canstart']);
         $this->assert_error('noattemptsleft', fn() => self::call($miniapp, $cm, 'student', 'start'));
         $this->assert_error('noattemptsleft', fn() => self::call($miniapp, $cm, 'student', 'save', ['answers' => []]));
-        $this->assertSame('finished', attempts::get_last($cm, $student->id)->status);
+        $this->assertSame('finished', submissions::get_last($cm, $student->id)->status);
     }
 
     /**
@@ -926,7 +927,7 @@ final class backend_test extends \advanced_testcase {
         $result = self::grade_essay($miniapp, $cm, $student->id, 1, 0.1 + 0.2);
         $this->assertTrue($result['marks']['essay']['correct']);
         $this->assertFalse($result['needsgrading']);
-        $this->assertEquals(1.0, (float)attempts::get_last($cm, $student->id)->rawgrade);
+        $this->assertEquals(1.0, (float)submissions::get_last($cm, $student->id)->rawgrade);
     }
 
     /**
@@ -1004,9 +1005,9 @@ final class backend_test extends \advanced_testcase {
 
         // Once a teacher has started grading it, the student can neither change it nor start another attempt.
         $this->setUser($teacher);
-        $record = attempts::get_last($cm, $student->id);
-        attempts::grade($cm, $record, (int)$record->timemodified, fn(\stdClass $fresh): array => [
-            'data' => attempts::decode($fresh->data),
+        $record = submissions::get_last($cm, $student->id);
+        submissions::grade($cm, $record, (int)$record->timemodified, fn(\stdClass $fresh): array => [
+            'data' => submissions::decode($fresh->data),
             'rawgrade' => null,
             'needsgrading' => true,
             'feedback' => 'Reading it',
@@ -1033,9 +1034,9 @@ final class backend_test extends \advanced_testcase {
         $this->setUser($student);
         self::call($miniapp, $cm, 'student', 'save', ['answers' => ['fruit' => 'c', 'essay' => 'Because'], 'finish' => true]);
         $this->setUser($teacher);
-        $record = attempts::get_last($cm, $student->id);
-        attempts::grade($cm, $record, (int)$record->timemodified, fn(\stdClass $fresh): array => [
-            'data' => attempts::decode($fresh->data) + ['grading' => [
+        $record = submissions::get_last($cm, $student->id);
+        submissions::grade($cm, $record, (int)$record->timemodified, fn(\stdClass $fresh): array => [
+            'data' => submissions::decode($fresh->data) + ['grading' => [
                 'fruit' => ['comment' => 'Look again'],
                 'essay' => ['mark' => 1.5, 'comment' => 'Short'],
             ]],
@@ -1119,7 +1120,7 @@ final class backend_test extends \advanced_testcase {
         [$cm, $miniapp] = $this->create_essay($course);
         $this->setUser($student);
         self::call($miniapp, $cm, 'student', 'save', ['answers' => ['fruit' => 'a', 'essay' => 'Because'], 'finish' => true]);
-        $record = attempts::get_last($cm, $student->id);
+        $record = submissions::get_last($cm, $student->id);
         $this->setUser($teacher);
         $messages = $this->redirectMessages();
         $grade = fn(array $data): array => self::call($miniapp, $cm, 'teacher', 'grade', [
@@ -1138,7 +1139,7 @@ final class backend_test extends \advanced_testcase {
             ['mark' => 1, 'maxmark' => 2, 'correct' => false, 'manual' => true, 'teacher' => true, 'comment' => 'Short'],
             $result['marks']['essay']
         );
-        $this->assertEquals(0.75, (float)attempts::get_last($cm, $student->id)->rawgrade);
+        $this->assertEquals(0.75, (float)submissions::get_last($cm, $student->id)->rawgrade);
         $grades = grade_get_grades($course->id, 'mod', 'miniapp', $miniapp->id, $student->id);
         $this->assertEquals(7.5, $grades->items[0]->grades[$student->id]->grade);
         $this->assertCount(1, $messages->get_messages());
@@ -1155,7 +1156,7 @@ final class backend_test extends \advanced_testcase {
         $this->assertSame('Short', $result['marks']['essay']['comment']);
         $this->assertTrue($result['needsgrading']);
         $this->assertNull($result['score']);
-        $this->assertNull(attempts::get_last($cm, $student->id)->rawgrade);
+        $this->assertNull(submissions::get_last($cm, $student->id)->rawgrade);
 
         // A teacher mark overrides an automatic mark until it is cleared.
         $result = $grade(['marks' => ['essay' => ['mark' => 2], 'fruit' => ['mark' => 1]]]);
@@ -1171,7 +1172,8 @@ final class backend_test extends \advanced_testcase {
         $result = $grade(['comment' => '  ', 'marks' => ['essay' => ['comment' => '']]]);
         $this->assertNull($result['comment']);
         $this->assertNull($result['marks']['essay']['comment']);
-        $this->assertEquals(['essay' => ['mark' => 2]], attempts::decode(attempts::get_last($cm, $student->id)->data)['grading']);
+        $data = submissions::decode(submissions::get_last($cm, $student->id)->data);
+        $this->assertEquals(['essay' => ['mark' => 2]], $data['grading']);
     }
 
     /**
@@ -1195,7 +1197,7 @@ final class backend_test extends \advanced_testcase {
             $this->setUser($user);
             self::call($miniapp, $cm, 'student', 'save', ['answers' => ['fruit' => 'a', 'essay' => 'Because'], 'finish' => true]);
         }
-        $record = attempts::get_last($cm, $student->id);
+        $record = submissions::get_last($cm, $student->id);
         $base = ['userid' => (int)$student->id, 'attempt' => 1, 'timemodified' => (int)$record->timemodified];
         $grade = fn(mixed $data): mixed => self::call($miniapp, $cm, 'teacher', 'grade', $data);
         $this->setUser($teacher);
@@ -1215,7 +1217,7 @@ final class backend_test extends \advanced_testcase {
         $this->assert_error('gradecomment', fn() => $grade($base + ['comment' => str_repeat('a', 5001)]));
         $this->assert_error('gradecomment', fn() => $grade($base + ['marks' => ['essay' => ['comment' => 5]]]));
         $this->assert_error('backendactionnotsupported', fn() => self::call($miniapp, $cm, 'student', 'grade', $base));
-        $this->assertSame([], grader::get_grading(attempts::decode(attempts::get_last($cm, $student->id)->data)));
+        $this->assertSame([], grader::get_grading(submissions::decode(submissions::get_last($cm, $student->id)->data)));
         // A comment of 5000 characters is accepted.
         $this->assertSame(5000, \core_text::strlen($grade($base + ['comment' => str_repeat('é', 5000)])['comment']));
 
@@ -1223,7 +1225,7 @@ final class backend_test extends \advanced_testcase {
         $this->setUser($other);
         self::call($miniapp, $cm, 'student', 'start');
         $this->setAdminUser();
-        $record = attempts::get_last($cm, $other->id);
+        $record = submissions::get_last($cm, $other->id);
         $this->assert_error('attemptnotfinished', fn() => $grade(['userid' => (int)$other->id,
             'timemodified' => (int)$record->timemodified] + $base + ['comment' => 'x']));
 
@@ -1306,20 +1308,20 @@ final class backend_test extends \advanced_testcase {
 
         $draftid = self::create_draft('cat.jpg', 'meow');
         $answers = self::save_photo($miniapp, $cm, [['draftid' => $draftid, 'filename' => 'cat.jpg', 'url' => 'ignored']]);
-        $record = attempts::get_last($cm, $student->id);
+        $record = submissions::get_last($cm, $student->id);
         $this->assertSame(['photo'], array_keys($answers));
         $this->assertSame(['filename', 'filesize', 'mimetype', 'url'], array_keys($answers['photo'][0]));
         $this->assertSame(['cat.jpg', 4, 'image/jpeg'], array_slice(array_values($answers['photo'][0]), 0, 3));
-        $this->assertStringContainsString("/attempt/{$record->id}/cat.jpg", $answers['photo'][0]['url']);
+        $this->assertStringContainsString("/submission/{$record->id}/cat.jpg", $answers['photo'][0]['url']);
         $this->assertNull(app_files::get_draft_file($draftid, 'cat.jpg'));
-        $this->assertSame(['photo' => [['filename' => 'cat.jpg']]], attempts::decode($record->data)['answers']);
+        $this->assertSame(['photo' => [['filename' => 'cat.jpg']]], submissions::decode($record->data)['answers']);
         $this->assertSame(['cat.jpg'], array_keys(app_files::get_files($cm, $record->id)));
 
         // Finished, the attempt waits for the teacher to grade the photo.
         $state = self::call($miniapp, $cm, 'student', 'save', ['answers' => [], 'finish' => true]);
         $this->assertTrue($state['attempt']['needsgrading']);
         $this->assertSame('cat.jpg', $state['attempt']['answers']['photo'][0]['filename']);
-        $this->assertTrue($DB->record_exists('miniapp_attempt', ['id' => $record->id, 'status' => 'finished']));
+        $this->assertTrue($DB->record_exists('miniapp_submission', ['id' => $record->id, 'status' => 'finished']));
     }
 
     /**
@@ -1336,7 +1338,7 @@ final class backend_test extends \advanced_testcase {
         $answers = self::save_photo($miniapp, $cm, [$answers['photo'][0], ['draftid' => self::create_draft('cat.jpg', 'two'),
             'filename' => 'cat.jpg']]);
         $this->assertSame(['cat.jpg', 'cat (1).jpg'], array_column($answers['photo'], 'filename'));
-        $attemptid = (int)attempts::get_last($cm, $student->id)->id;
+        $attemptid = (int)submissions::get_last($cm, $student->id)->id;
         $this->assertSame('two', app_files::get_files($cm, $attemptid)['cat (1).jpg']->get_content());
 
         // Another question keeps its files when the photo changes.
@@ -1386,7 +1388,7 @@ final class backend_test extends \advanced_testcase {
                 $this->assertSame('invalidanswer', $e->errorcode, $name);
             }
         }
-        $attemptid = (int)attempts::get_last($cm, $student->id)->id;
+        $attemptid = (int)submissions::get_last($cm, $student->id)->id;
         $this->assertSame(['cat.jpg'], array_keys(app_files::get_files($cm, $attemptid)));
         $this->assertNotNull(app_files::get_draft_file($text, 'notes.txt'));
         $this->setUser($other);
@@ -1410,7 +1412,7 @@ final class backend_test extends \advanced_testcase {
             $this->assertSame('answersmissing', $e->errorcode);
         }
         $this->assertNotNull(app_files::get_draft_file($docs[0]['draftid'], 'essay.pdf'));
-        $attemptid = (int)attempts::get_last($cm, $student->id)->id;
+        $attemptid = (int)submissions::get_last($cm, $student->id)->id;
         $this->assertSame([], app_files::get_files($cm, $attemptid));
 
         $state = self::call($miniapp, $cm, 'student', 'save', ['answers' => ['docs' => $docs], 'finish' => false]);
@@ -1437,7 +1439,7 @@ final class backend_test extends \advanced_testcase {
 
         $state = self::call($miniapp, $cm, 'student', 'save', ['answers' => ['photo' => $answers['photo']], 'finish' => true]);
         $this->assertSame('cat.jpg', $state['attempt']['answers']['photo'][0]['filename']);
-        $this->assertFalse($DB->record_exists('miniapp_attempt', []));
+        $this->assertFalse($DB->record_exists('miniapp_submission', []));
         $this->assert_error('invalidanswer', fn() => self::save_photo($miniapp, $cm, [['filename' => 'cat.jpg']]));
     }
 
@@ -1452,11 +1454,11 @@ final class backend_test extends \advanced_testcase {
         $this->setUser($student);
 
         self::save_photo($miniapp, $cm, [['draftid' => self::create_draft('cat.jpg', 'meow'), 'filename' => 'cat.jpg']], true);
-        $first = attempts::get_last($cm, $student->id);
+        $first = submissions::get_last($cm, $student->id);
         $state = self::call($miniapp, $cm, 'student', 'start');
-        $second = attempts::get_last($cm, $student->id);
+        $second = submissions::get_last($cm, $student->id);
         $this->assertNotEquals($first->id, $second->id);
-        $this->assertStringContainsString("/attempt/{$second->id}/cat.jpg", $state['attempt']['answers']['photo'][0]['url']);
+        $this->assertStringContainsString("/submission/{$second->id}/cat.jpg", $state['attempt']['answers']['photo'][0]['url']);
         self::save_photo($miniapp, $cm, []);
         $this->assertSame([], app_files::get_files($cm, $second->id));
         $this->assertSame('meow', app_files::get_files($cm, $first->id)['cat.jpg']->get_content());
@@ -1474,15 +1476,15 @@ final class backend_test extends \advanced_testcase {
         [$cm, $miniapp] = $this->create_file_questionnaire($course);
         $this->setUser($student);
         self::save_photo($miniapp, $cm, [['draftid' => self::create_draft('cat.jpg'), 'filename' => 'cat.jpg']], true);
-        $attemptid = attempts::get_last($cm, $student->id)->id;
+        $attemptid = submissions::get_last($cm, $student->id)->id;
 
         $this->setUser($teacher);
         $results = self::call($miniapp, $cm, 'teacher', 'results');
         $file = $results['attempts'][0]['answers']['photo'][0];
         $this->assertSame('cat.jpg', $file['filename']);
         $key = $DB->get_field('user_private_key', 'value', ['userid' => $teacher->id, 'instance' => $cm->id]);
-        $this->assertStringContainsString("/{$cm->id}/{$key}/attempt/{$attemptid}/cat.jpg", $file['url']);
-        $this->assertSame('cat.jpg', app_files::get_served_file($cm, "attempt/{$attemptid}/cat.jpg")->get_filename());
+        $this->assertStringContainsString("/{$cm->id}/{$key}/submission/{$attemptid}/cat.jpg", $file['url']);
+        $this->assertSame('cat.jpg', app_files::get_served_file($cm, "submission/{$attemptid}/cat.jpg")->get_filename());
     }
 
     /**

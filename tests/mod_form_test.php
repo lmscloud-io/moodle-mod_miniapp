@@ -59,7 +59,7 @@ final class mod_form_test extends \advanced_testcase {
         $this->assertFalse($mform->elementExists('backendlocked'));
         $this->assertNull($form('')->getElementError('backend'));
 
-        attempts::start(get_fast_modinfo($course)->get_cm($mod->cmid), $student->id);
+        submissions::start(get_fast_modinfo($course)->get_cm($mod->cmid), $student->id);
         $mform = $form(null);
         $this->assertTrue($mform->getElement('backend')->isFrozen());
         $this->assertTrue($mform->elementExists('backendlocked'));

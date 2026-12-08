@@ -60,7 +60,7 @@ final class file_areas_test extends \advanced_testcase {
         [$cm, $student1, $student2] = $this->create_activity();
 
         $this->assertSame($this->expected_files([$student1, $student2]), $this->get_files($cm));
-        miniapp_reset_userdata((object)['courseid' => $cm->course, 'reset_miniapp_attempts' => 1]);
+        miniapp_reset_userdata((object)['courseid' => $cm->course, 'reset_miniapp_submissions' => 1]);
         $this->assertSame($this->expected_files([]), $this->get_files($cm));
     }
 
@@ -161,7 +161,7 @@ final class file_areas_test extends \advanced_testcase {
      */
     private function add_app_files(\cm_info $cm, \stdClass $user): void {
         $itemids = [
-            constants::ATTEMPT_FILEAREA => attempts::start($cm, $user->id)->id,
+            constants::SUBMISSION_FILEAREA => submissions::start($cm, $user->id)->id,
         ];
         $this->assertEqualsCanonicalizing(
             array_keys(constants::APP_FILEAREAS),

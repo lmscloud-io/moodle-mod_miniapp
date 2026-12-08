@@ -17,17 +17,18 @@
 namespace mod_miniapp;
 
 /**
- * Attempts of the users in a mini app, for the backends that keep them
+ * Submissions of the users in a mini app, for the backends that keep them
  *
- * An attempt holds the backend's data as JSON and, once finished, its score as a fraction from 0 to 1.
- * Finishing an attempt triggers the event, updates the gradebook and the completion. The methods do not
- * check capabilities: the backend decides who can make attempts, usually with can_submit().
+ * A submission is an attempt with its number, and a backend can keep one for each user. It holds the backend's data
+ * as JSON and, once finished, its score as a fraction from 0 to 1. Finishing an attempt triggers the event, updates
+ * the gradebook and the completion. The methods do not check capabilities: the backend decides who can make
+ * attempts, usually with can_submit().
  *
  * @package    mod_miniapp
  * @copyright  Marina Glancy
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
-class attempts {
+class submissions {
     /** @var int seconds to wait for the lock of an attempt */
     protected const LOCK_TIMEOUT = 5;
 
@@ -50,11 +51,11 @@ class attempts {
      *
      * @param \cm_info $cm
      * @param int $userid
-     * @return \stdClass[] records from the miniapp_attempt table
+     * @return \stdClass[] records from the miniapp_submission table
      */
     public static function get_user_attempts(\cm_info $cm, int $userid): array {
         global $DB;
-        return array_values($DB->get_records('miniapp_attempt', ['miniappid' => $cm->instance, 'userid' => $userid], 'attempt'));
+        return array_values($DB->get_records('miniapp_submission', ['miniappid' => $cm->instance, 'userid' => $userid], 'attempt'));
     }
 
     /**
@@ -62,12 +63,12 @@ class attempts {
      *
      * @param \cm_info $cm
      * @param int $userid
-     * @return \stdClass|null record from the miniapp_attempt table
+     * @return \stdClass|null record from the miniapp_submission table
      */
     public static function get_last(\cm_info $cm, int $userid): ?\stdClass {
         global $DB;
         $params = ['miniappid' => $cm->instance, 'userid' => $userid];
-        $records = $DB->get_records('miniapp_attempt', $params, 'attempt DESC', '*', 0, 1);
+        $records = $DB->get_records('miniapp_submission', $params, 'attempt DESC', '*', 0, 1);
         return $records ? reset($records) : null;
     }
 
@@ -76,7 +77,7 @@ class attempts {
      *
      * @param \cm_info $cm
      * @param int $userid
-     * @return \stdClass|null record from the miniapp_attempt table
+     * @return \stdClass|null record from the miniapp_submission table
      */
     public static function get_current(\cm_info $cm, int $userid): ?\stdClass {
         $attempt = self::get_last($cm, $userid);
@@ -89,7 +90,7 @@ class attempts {
      * @param \cm_info $cm
      * @param int $userid
      * @param mixed $data data of the backend that JSON can encode
-     * @return \stdClass record from the miniapp_attempt table
+     * @return \stdClass record from the miniapp_submission table
      */
     public static function start(\cm_info $cm, int $userid, mixed $data = null): \stdClass {
         global $DB;
@@ -113,7 +114,7 @@ class attempts {
             'graderid' => 0,
             'timegraded' => 0,
         ];
-        $attempt->id = $DB->insert_record('miniapp_attempt', $attempt);
+        $attempt->id = $DB->insert_record('miniapp_submission', $attempt);
         event\attempt_started::create_from_attempt($attempt, $cm)->trigger();
         return $attempt;
     }
@@ -121,7 +122,7 @@ class attempts {
     /**
      * Saves the data of an attempt in progress
      *
-     * @param \stdClass $attempt record from the miniapp_attempt table
+     * @param \stdClass $attempt record from the miniapp_submission table
      * @param mixed $data data of the backend that JSON can encode
      * @return \stdClass the updated record
      */
@@ -133,7 +134,7 @@ class attempts {
             }
             $attempt->data = self::encode($data);
             $attempt->timemodified = time();
-            $DB->update_record('miniapp_attempt', $attempt);
+            $DB->update_record('miniapp_submission', $attempt);
             return $attempt;
         });
     }
@@ -142,7 +143,7 @@ class attempts {
      * Finishes an attempt, and updates the gradebook and the completion
      *
      * @param \cm_info $cm
-     * @param \stdClass $attempt record from the miniapp_attempt table
+     * @param \stdClass $attempt record from the miniapp_submission table
      * @param mixed $data data of the backend that JSON can encode
      * @param float|null $rawgrade score from 0 to 1, null if the attempt has no score
      * @param bool $needsgrading whether the attempt waits for a teacher to grade it; it then has no score
@@ -169,7 +170,7 @@ class attempts {
                 $attempt->needsgrading = (int)$needsgrading;
                 $attempt->timemodified = $now;
                 $attempt->timefinished = $now;
-                $DB->update_record('miniapp_attempt', $attempt);
+                $DB->update_record('miniapp_submission', $attempt);
                 return $attempt;
             }
         );
@@ -185,7 +186,7 @@ class attempts {
      * as it is.
      *
      * @param \cm_info $cm
-     * @param \stdClass $attempt record from the miniapp_attempt table
+     * @param \stdClass $attempt record from the miniapp_submission table
      * @return \stdClass the updated record
      * @throws \moodle_exception gradingstarted if a teacher has graded the attempt, attemptfinished if it does not
      *     need grading or waits locked (constants::NEEDSGRADING_LOCKED)
@@ -207,7 +208,7 @@ class attempts {
             $attempt->needsgrading = 0;
             $attempt->timefinished = 0;
             $attempt->timemodified = time();
-            $DB->update_record('miniapp_attempt', $attempt);
+            $DB->update_record('miniapp_submission', $attempt);
             $reopened = true;
             return $attempt;
         });
@@ -226,7 +227,7 @@ class attempts {
      * student gets a message.
      *
      * @param \cm_info $cm
-     * @param \stdClass $attempt record from the miniapp_attempt table
+     * @param \stdClass $attempt record from the miniapp_submission table
      * @param int $timemodified the timemodified of the attempt as the teacher saw it
      * @param callable $update receives the stored record and returns an array with data (of the backend, that JSON
      *     can encode), rawgrade (score from 0 to 1, or null), needsgrading (bool) and feedback (the comment of the
@@ -256,7 +257,7 @@ class attempts {
                 $attempt->feedback = $change['feedback'];
                 $attempt->graderid = $USER->id;
                 $attempt->timegraded = time();
-                $DB->update_record('miniapp_attempt', $attempt);
+                $DB->update_record('miniapp_submission', $attempt);
                 return $attempt;
             }
         );
@@ -298,7 +299,7 @@ class attempts {
      * Runs a change of an attempt with its lock held, on the attempt as it is stored
      *
      * @param int $attemptid
-     * @param callable $callback receives the record from the miniapp_attempt table and returns it updated
+     * @param callable $callback receives the record from the miniapp_submission table and returns it updated
      * @return \stdClass what the callback returns
      * @throws \moodle_exception attemptlocked if the lock is not released in time
      */
@@ -309,7 +310,7 @@ class attempts {
             throw new \moodle_exception('attemptlocked', 'mod_miniapp');
         }
         try {
-            return $callback($DB->get_record('miniapp_attempt', ['id' => $attemptid], '*', MUST_EXIST));
+            return $callback($DB->get_record('miniapp_submission', ['id' => $attemptid], '*', MUST_EXIST));
         } finally {
             $lock->release();
         }
@@ -341,7 +342,7 @@ class attempts {
     /**
      * The attempt as the app receives it
      *
-     * @param \stdClass $attempt record from the miniapp_attempt table
+     * @param \stdClass $attempt record from the miniapp_submission table
      * @return array with id, attempt, status, data (decoded), rawgrade, timecreated, timemodified, timefinished,
      *     needsgrading (bool) and timegraded
      */
@@ -430,7 +431,7 @@ class attempts {
         }
         [$sql, $params] = $users;
         return $DB->count_records_sql(
-            "SELECT COUNT(1) FROM {miniapp_attempt} a JOIN ($sql) eu ON eu.id = a.userid
+            "SELECT COUNT(1) FROM {miniapp_submission} a JOIN ($sql) eu ON eu.id = a.userid
               WHERE a.miniappid = :miniappid AND a.needsgrading > 0",
             $params + ['miniappid' => $cm->instance]
         );
@@ -467,12 +468,12 @@ class attempts {
      * @param \cm_info $cm
      * @param int $userid
      * @param int $attempt the attempt number
-     * @return \stdClass|null record from the miniapp_attempt table
+     * @return \stdClass|null record from the miniapp_submission table
      */
     public static function get_attempt(\cm_info $cm, int $userid, int $attempt): ?\stdClass {
         global $DB;
         $params = ['miniappid' => $cm->instance, 'userid' => $userid, 'attempt' => $attempt];
-        return $DB->get_record('miniapp_attempt', $params) ?: null;
+        return $DB->get_record('miniapp_submission', $params) ?: null;
     }
 
     /**
@@ -493,7 +494,7 @@ class attempts {
         }
         [$sql, $params] = $users;
         $records = $DB->get_records_sql(
-            "SELECT a.* FROM {miniapp_attempt} a JOIN ($sql) eu ON eu.id = a.userid
+            "SELECT a.* FROM {miniapp_submission} a JOIN ($sql) eu ON eu.id = a.userid
               WHERE a.miniappid = :miniappid ORDER BY a.userid, a.attempt",
             $params + ['miniappid' => $cm->instance]
         );
@@ -534,7 +535,7 @@ class attempts {
      * Attempts as the teacher view receives them
      *
      * @param \cm_info $cm
-     * @param \stdClass[] $records records from the miniapp_attempt table
+     * @param \stdClass[] $records records from the miniapp_submission table
      * @return array[] each as export() returns it, with userid, fullname, feedback (the comment of the teacher, or
      *     null) and grader (the full name of the last user who graded it, or null)
      */
@@ -568,9 +569,9 @@ class attempts {
         }
         [$sql, $params] = $users;
         $records = $DB->get_records_sql(
-            "SELECT a.* FROM {miniapp_attempt} a
+            "SELECT a.* FROM {miniapp_submission} a
                JOIN ($sql) eu ON eu.id = a.userid
-               JOIN (SELECT userid, MAX(attempt) AS attempt FROM {miniapp_attempt}
+               JOIN (SELECT userid, MAX(attempt) AS attempt FROM {miniapp_submission}
                       WHERE miniappid = :lastminiappid AND status = :finished GROUP BY userid) l
                     ON l.userid = a.userid AND l.attempt = a.attempt
               WHERE a.miniappid = :miniappid",
@@ -608,7 +609,7 @@ class attempts {
             $params['userid'] = $userid;
         }
         $fields = 'id, userid, attempt, rawgrade, timefinished, graderid, timegraded';
-        $records = $DB->get_records_select('miniapp_attempt', $where, $params, 'userid, attempt', $fields);
+        $records = $DB->get_records_select('miniapp_submission', $where, $params, 'userid, attempt', $fields);
         $byuser = [];
         foreach ($records as $record) {
             $byuser[$record->userid][] = $record;

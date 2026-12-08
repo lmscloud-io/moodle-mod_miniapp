@@ -53,22 +53,22 @@ final class upgradelib_test extends \advanced_testcase {
         $config['questions'][0]['grading']['correct'] = ['<i>Paris</i>', 'x < 5'];
         $DB->set_field('miniapp', 'backendconfig', json_encode($config), ['id' => $miniapp->id]);
         $answers = ['city' => '<b>Paris</b>', 'rich' => '<b>bold</b>'];
-        $attemptid = $DB->insert_record('miniapp_attempt', ['miniappid' => $miniapp->id, 'userid' => $student->id,
+        $attemptid = $DB->insert_record('miniapp_submission', ['miniappid' => $miniapp->id, 'userid' => $student->id,
             'status' => 'finished', 'data' => json_encode(['answers' => $answers]), 'rawgrade' => 0]);
-        $otherid = $DB->insert_record('miniapp_attempt', ['miniappid' => $other->id, 'userid' => $student->id,
+        $otherid = $DB->insert_record('miniapp_submission', ['miniappid' => $other->id, 'userid' => $student->id,
             'status' => 'finished', 'data' => json_encode(['answers' => ['city' => '<b>Paris</b>']])]);
 
         miniappbackend_questionnaire_strip_text_tags();
 
         $config = json_decode($DB->get_field('miniapp', 'backendconfig', ['id' => $miniapp->id]), true);
         $this->assertSame(['Paris', 'x < 5'], $config['questions'][0]['grading']['correct']);
-        $attempt = $DB->get_record('miniapp_attempt', ['id' => $attemptid]);
+        $attempt = $DB->get_record('miniapp_submission', ['id' => $attemptid]);
         $this->assertSame(['city' => 'Paris', 'rich' => '<b>bold</b>'], json_decode($attempt->data, true)['answers']);
         $this->assertEquals(1, $attempt->rawgrade);
         $grades = grade_get_grades($course->id, 'mod', 'miniapp', $miniapp->id, $student->id);
         $this->assertEquals(10, $grades->items[0]->grades[$student->id]->grade);
         // Other backends keep their data.
-        $data = json_decode($DB->get_field('miniapp_attempt', 'data', ['id' => $otherid]), true);
+        $data = json_decode($DB->get_field('miniapp_submission', 'data', ['id' => $otherid]), true);
         $this->assertSame('<b>Paris</b>', $data['answers']['city']);
     }
 }

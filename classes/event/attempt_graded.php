@@ -30,13 +30,13 @@ class attempt_graded extends \core\event\base {
     protected function init() {
         $this->data['crud'] = 'u';
         $this->data['edulevel'] = self::LEVEL_TEACHING;
-        $this->data['objecttable'] = 'miniapp_attempt';
+        $this->data['objecttable'] = 'miniapp_submission';
     }
 
     /**
      * Creates an instance of the event
      *
-     * @param \stdClass $attempt record from the miniapp_attempt table
+     * @param \stdClass $attempt record from the miniapp_submission table
      * @param \cm_info $cm
      * @return attempt_graded
      */
@@ -48,7 +48,7 @@ class attempt_graded extends \core\event\base {
             'context' => $cm->context,
             'other' => ['attempt' => (int)$attempt->attempt],
         ]);
-        $event->add_record_snapshot('miniapp_attempt', $attempt);
+        $event->add_record_snapshot('miniapp_submission', $attempt);
         return $event;
     }
 
@@ -86,7 +86,7 @@ class attempt_graded extends \core\event\base {
      * @return array
      */
     public static function get_objectid_mapping() {
-        return ['db' => 'miniapp_attempt', 'restore' => \core\event\base::NOT_MAPPED];
+        return ['db' => 'miniapp_submission', 'restore' => \core\event\base::NOT_MAPPED];
     }
 
     /**

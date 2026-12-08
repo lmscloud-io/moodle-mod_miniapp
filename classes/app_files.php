@@ -40,7 +40,7 @@ class app_files {
         $files = get_file_storage()->get_area_files(
             $cm->context->id,
             'mod_miniapp',
-            constants::ATTEMPT_FILEAREA,
+            constants::SUBMISSION_FILEAREA,
             $attemptid,
             'filename',
             false
@@ -300,7 +300,7 @@ class app_files {
         get_file_storage()->delete_area_files_select(
             $context->id,
             'mod_miniapp',
-            constants::ATTEMPT_FILEAREA,
+            constants::SUBMISSION_FILEAREA,
             $sql,
             $params
         );
@@ -317,7 +317,7 @@ class app_files {
         return [
             'contextid' => $cm->context->id,
             'component' => 'mod_miniapp',
-            'filearea' => constants::ATTEMPT_FILEAREA,
+            'filearea' => constants::SUBMISSION_FILEAREA,
             'itemid' => $attemptid,
             'filepath' => '/',
         ];

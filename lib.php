@@ -223,7 +223,7 @@ function miniapp_delete_instance($id) {
 
     // Delete the grade item, the attempts and the instance.
     miniapp_grade_item_delete($record);
-    $DB->delete_records('miniapp_attempt', ['miniappid' => $id]);
+    $DB->delete_records('miniapp_submission', ['miniappid' => $id]);
     $DB->delete_records('miniapp', ['id' => $id]);
 
     return true;
@@ -324,7 +324,7 @@ function miniapp_grade_item_delete($miniapp) {
  * @param bool $nullifnone if a single user is specified and $nullifnone is true a grade item with a null rawgrade will be inserted
  */
 function miniapp_update_grades($miniapp, $userid = 0, $nullifnone = true) {
-    if ($grades = \mod_miniapp\attempts::get_user_grades($miniapp, (int)$userid)) {
+    if ($grades = \mod_miniapp\submissions::get_user_grades($miniapp, (int)$userid)) {
         miniapp_grade_item_update($miniapp, $grades);
     } else if ($userid && $nullifnone && (int)($miniapp->grade ?? 0) > 0) {
         miniapp_grade_item_update($miniapp, [$userid => (object)['userid' => $userid, 'rawgrade' => null]]);
@@ -363,7 +363,7 @@ function miniapp_scale_used_anywhere($scaleid) {
  */
 function miniapp_reset_course_form_definition(&$mform) {
     $mform->addElement('header', 'miniappheader', get_string('modulenameplural', 'mod_miniapp'));
-    $mform->addElement('advcheckbox', 'reset_miniapp_attempts', get_string('resetattempts', 'mod_miniapp'));
+    $mform->addElement('advcheckbox', 'reset_miniapp_submissions', get_string('resetattempts', 'mod_miniapp'));
 }
 
 /**
@@ -373,7 +373,7 @@ function miniapp_reset_course_form_definition(&$mform) {
  * @return array
  */
 function miniapp_reset_course_form_defaults($course) {
-    return ['reset_miniapp_attempts' => 1];
+    return ['reset_miniapp_submissions' => 1];
 }
 
 /**
@@ -384,14 +384,14 @@ function miniapp_reset_course_form_defaults($course) {
  */
 function miniapp_reset_userdata($data) {
     global $DB;
-    if (empty($data->reset_miniapp_attempts)) {
+    if (empty($data->reset_miniapp_submissions)) {
         return [];
     }
     foreach (get_fast_modinfo($data->courseid)->get_instances_of('miniapp') as $cm) {
         \mod_miniapp\app_files::delete_all($cm->context);
     }
     $DB->delete_records_select(
-        'miniapp_attempt',
+        'miniapp_submission',
         'miniappid IN (SELECT id FROM {miniapp} WHERE course = :courseid)',
         ['courseid' => $data->courseid]
     );

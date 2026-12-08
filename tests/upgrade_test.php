@@ -28,9 +28,10 @@ namespace mod_miniapp;
  */
 final class upgrade_test extends \advanced_testcase {
     /**
-     * The fields of teacher grading are added to the attempts that exist, with their defaults
+     * Upgrading adds the fields of teacher grading with their defaults, then renames the table of the attempts to
+     * miniapp_submission and moves their files into its file area
      */
-    public function test_upgrade_adds_grading_fields(): void {
+    public function test_upgrade(): void {
         global $CFG, $DB;
         require_once($CFG->libdir . '/upgradelib.php');
         require_once($CFG->dirroot . '/mod/miniapp/db/upgrade.php');
@@ -38,6 +39,7 @@ final class upgrade_test extends \advanced_testcase {
         // DDL commits the transaction on MySQL.
         $this->preventResetByRollback();
         $dbman = $DB->get_manager();
+        $dbman->rename_table(new \xmldb_table('miniapp_submission'), 'miniapp_attempt');
         $table = new \xmldb_table('miniapp_attempt');
         $dbman->drop_key($table, new \xmldb_key('graderid', XMLDB_KEY_FOREIGN, ['graderid'], 'user', ['id']));
         foreach (['needsgrading', 'feedback', 'graderid', 'timegraded'] as $name) {
@@ -54,16 +56,23 @@ final class upgrade_test extends \advanced_testcase {
             'timemodified' => 2,
             'timefinished' => 2,
         ]);
+        $fs = get_file_storage();
+        $contextid = \context_system::instance()->id;
+        $fs->create_file_from_string(['contextid' => $contextid, 'component' => 'mod_miniapp', 'filearea' => 'attempt',
+            'itemid' => $id, 'filepath' => '/', 'filename' => 'a.txt'], 'a');
         // The savepoint refuses a version that is not newer than the installed one.
         set_config('version', 2026120608, 'mod_miniapp');
 
         $this->assertTrue(xmldb_miniapp_upgrade(2026120608));
-        $record = $DB->get_record('miniapp_attempt', ['id' => $id]);
+        $this->assertFalse($dbman->table_exists('miniapp_attempt'));
+        $record = $DB->get_record('miniapp_submission', ['id' => $id]);
         $this->assertEquals(0, $record->needsgrading);
         $this->assertNull($record->feedback);
         $this->assertEquals(0, $record->graderid);
         $this->assertEquals(0, $record->timegraded);
         $this->assertEquals(0.5, $record->rawgrade);
-        $this->assertEquals(2026120800, get_config('mod_miniapp', 'version'));
+        $this->assertFalse($fs->get_file($contextid, 'mod_miniapp', 'attempt', $id, '/', 'a.txt'));
+        $this->assertSame('a', $fs->get_file($contextid, 'mod_miniapp', 'submission', $id, '/', 'a.txt')->get_content());
+        $this->assertEquals(2026120801, get_config('mod_miniapp', 'version'));
     }
 }

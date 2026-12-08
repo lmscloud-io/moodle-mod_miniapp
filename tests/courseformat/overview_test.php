@@ -16,7 +16,7 @@
 
 namespace mod_miniapp\courseformat;
 
-use mod_miniapp\attempts;
+use mod_miniapp\submissions;
 
 #[\PHPUnit\Framework\Attributes\CoversClass(\mod_miniapp\courseformat\overview::class)]
 /**
@@ -43,7 +43,7 @@ final class overview_test extends \advanced_testcase {
         $miniapp = $this->getDataGenerator()->create_module('miniapp', ['course' => $course->id,
             'backend' => 'questionnaire', 'backendconfig' => '{"questions": []}']);
         $cm = get_fast_modinfo($course)->get_cm($miniapp->cmid);
-        attempts::finish($cm, attempts::start($cm, $student->id), null, null, true);
+        submissions::finish($cm, submissions::start($cm, $student->id), null, null, true);
 
         $this->setUser($teacher);
         $overview = \core_courseformat\local\overview\overviewfactory::create($cm);

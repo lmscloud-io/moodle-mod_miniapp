@@ -38,7 +38,7 @@ final class user_data_test extends \advanced_testcase {
         $other = $this->getDataGenerator()->create_module('miniapp', ['course' => $course->id]);
 
         $this->assertFalse(user_data::exists($miniapp->id));
-        attempts::start(get_fast_modinfo($course)->get_cm($miniapp->cmid), $student->id);
+        submissions::start(get_fast_modinfo($course)->get_cm($miniapp->cmid), $student->id);
         $this->assertTrue(user_data::exists($miniapp->id));
         $this->assertFalse(user_data::exists($other->id));
     }
