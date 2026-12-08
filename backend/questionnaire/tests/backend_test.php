@@ -99,7 +99,7 @@ final class backend_test extends \advanced_testcase {
         $this->assertSame(['id', 'type', 'display', 'options'], array_keys($init['questions'][0]));
         $this->assertSame(['id', 'type', 'optional', 'display', 'limit'], array_keys($init['questions'][1]));
         $this->assertSame(['attempt' => null, 'attemptsused' => 0, 'maxattempts' => 1, 'canstart' => true,
-            'preview' => false, 'stats' => null], array_diff_key($init, ['questions' => 1]));
+            'preview' => false, 'overallgrade' => null, 'stats' => null], array_diff_key($init, ['questions' => 1]));
 
         // The app starts the attempt through the web service, and the answers are an object even when empty.
         $_POST['sesskey'] = sesskey();
@@ -1234,6 +1234,134 @@ final class backend_test extends \advanced_testcase {
         $roleid = $DB->get_field('role', 'id', ['shortname' => 'teacher']);
         assign_capability('mod/miniapp:grade', CAP_PROHIBIT, $roleid, $cm->context->id);
         $this->assert_error('nopermissions', fn() => $grade($base + ['comment' => 'x']));
+    }
+
+    /**
+     * Teachers see every student of the group with the grade they gave, set grades in points with a comment, change and
+     * clear them; students see their grade and the comment as the review allows
+     */
+    public function test_overall_grades(): void {
+        global $CFG;
+        require_once($CFG->libdir . '/gradelib.php');
+        $this->resetAfterTest();
+        $generator = $this->getDataGenerator();
+        $course = $generator->create_course();
+        $student = $generator->create_and_enrol($course, 'student', ['firstname' => 'Sam', 'lastname' => 'Student']);
+        $other = $generator->create_and_enrol($course, 'student', ['firstname' => 'Olly', 'lastname' => 'Other']);
+        $teacher = $generator->create_and_enrol($course, 'teacher', ['firstname' => 'Terry', 'lastname' => 'Teacher']);
+        [$cm, $miniapp] = $this->create_questionnaire($course);
+        $this->setUser($student);
+        self::call($miniapp, $cm, 'student', 'save', ['answers' => ['fruit' => 'a'], 'finish' => true]);
+        $this->assertNull(self::init($miniapp, $cm, 'student')['overallgrade']);
+
+        $this->setUser($teacher);
+        $init = self::init($miniapp, $cm, 'teacher');
+        $this->assertSame(10, $init['maxgrade']);
+        $this->assertSame([
+            ['userid' => (int)$other->id, 'fullname' => 'Olly Other', 'grade' => null, 'comment' => null, 'grader' => null,
+                'timegraded' => null, 'attemptsgrade' => null],
+            ['userid' => (int)$student->id, 'fullname' => 'Sam Student', 'grade' => null, 'comment' => null,
+                'grader' => null, 'timegraded' => null, 'attemptsgrade' => 10],
+        ], $init['students']);
+        $this->assertSame(['students' => $init['students'], 'maxgrade' => 10], array_intersect_key(
+            self::call($miniapp, $cm, 'teacher', 'results'),
+            ['students' => 1, 'maxgrade' => 1]
+        ));
+
+        $result = self::call($miniapp, $cm, 'teacher', 'setgrades', ['grades' => [
+            ['userid' => (int)$other->id, 'grade' => 7, 'comment' => ' Good work '],
+            ['userid' => (int)$student->id, 'grade' => 8.5],
+        ]]);
+        $this->assertSame(['students'], array_keys($result));
+        [$first, $second] = $result['students'];
+        $this->assertSame([7, 'Good work', 'Terry Teacher'], [$first['grade'], $first['comment'], $first['grader']]);
+        $this->assertGreaterThan(0, $first['timegraded']);
+        $this->assertSame([8.5, null, 10], [$second['grade'], $second['comment'], $second['attemptsgrade']]);
+        $this->assertSame($result['students'], self::init($miniapp, $cm, 'teacher')['students']);
+        $this->assertEquals(8.5, self::get_grade($miniapp, $student->id));
+        $this->assertEquals(7, self::get_grade($miniapp, $other->id));
+
+        // Without a comment, a grade keeps its comment; null clears a grade and its comment.
+        $result = self::call($miniapp, $cm, 'teacher', 'setgrades', ['grades' => [
+            ['userid' => (int)$other->id, 'grade' => 6],
+            ['userid' => (int)$student->id, 'grade' => null],
+        ]]);
+        $this->assertSame([6, 'Good work'], [$result['students'][0]['grade'], $result['students'][0]['comment']]);
+        $this->assertSame([null, null], [$result['students'][1]['grade'], $result['students'][1]['grader']]);
+        $this->assertEquals(10, self::get_grade($miniapp, $student->id));
+
+        // Students see their grade and the comment, unless the review shows them nothing.
+        $this->setUser($other);
+        $expected = ['grade' => 6, 'maxgrade' => 10, 'comment' => 'Good work'];
+        $this->assertSame($expected, self::init($miniapp, $cm, 'student')['overallgrade']);
+        $this->assertSame($expected, self::call($miniapp, $cm, 'student', 'start')['overallgrade']);
+        $this->setUser($student);
+        $this->assertNull(self::init($miniapp, $cm, 'student')['overallgrade']);
+        $miniapp = self::update_config($cm, $miniapp, ['review' => 'none'] + json_decode($miniapp->backendconfig, true));
+        $this->setUser($other);
+        $this->assertNull(self::init($miniapp, $cm, 'student')['overallgrade']);
+    }
+
+    /**
+     * The call "setgrades" checks its data, the points, the participants and the capability, and saves nothing on
+     * an error
+     */
+    public function test_setgrades_checks(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $generator = $this->getDataGenerator();
+        $course = $generator->create_course(['groupmode' => SEPARATEGROUPS, 'groupmodeforce' => 1]);
+        $group1 = $generator->create_group(['courseid' => $course->id]);
+        $group2 = $generator->create_group(['courseid' => $course->id]);
+        $student = $generator->create_and_enrol($course, 'student');
+        $other = $generator->create_and_enrol($course, 'student');
+        $teacher = $generator->create_and_enrol($course, 'teacher');
+        $generator->create_group_member(['groupid' => $group1->id, 'userid' => $student->id]);
+        $generator->create_group_member(['groupid' => $group1->id, 'userid' => $teacher->id]);
+        $generator->create_group_member(['groupid' => $group2->id, 'userid' => $other->id]);
+        [$cm, $miniapp] = $this->create_questionnaire($course);
+        $set = fn(mixed $data): mixed => self::call($miniapp, $cm, 'teacher', 'setgrades', $data);
+        $valid = ['userid' => (int)$student->id, 'grade' => 5];
+        $this->setUser($teacher);
+
+        $invalid = [
+            'x',
+            [],
+            ['grades' => []],
+            ['grades' => $valid],
+            ['grades' => [$valid], 'more' => 1],
+            ['grades' => [['userid' => (int)$student->id]]],
+            ['grades' => [['userid' => (string)$student->id, 'grade' => 5]]],
+            ['grades' => [$valid + ['mark' => 1]]],
+            ['grades' => [$valid, $valid]],
+            ['grades' => ['x']],
+        ];
+        foreach ($invalid as $data) {
+            $this->assert_error('invalidgradesdata', fn() => $set($data));
+        }
+        foreach ([11, -1, '5', true] as $grade) {
+            $this->assert_error('gradeoutofrange', fn() => $set(['grades' => [['grade' => $grade] + $valid]]));
+        }
+        $this->assert_error('gradecomment', fn() => $set(['grades' => [$valid + ['comment' => str_repeat('a', 5001)]]]));
+        $this->assert_error('gradeunknownuser', fn() => $set(['grades' => [$valid, ['userid' => (int)$other->id, 'grade' => 5]]]));
+        $this->assert_error(
+            'backendactionnotsupported',
+            fn() => self::call($miniapp, $cm, 'student', 'setgrades', ['grades' => [$valid]])
+        );
+        $this->assertFalse($DB->record_exists('miniapp_grade', []));
+
+        // Without the capability.
+        $roleid = $DB->get_field('role', 'id', ['shortname' => 'teacher']);
+        assign_capability('mod/miniapp:grade', CAP_PROHIBIT, $roleid, $cm->context->id);
+        $this->assert_error('nopermissions', fn() => $set(['grades' => [$valid]]));
+
+        // An activity graded with a scale has no grades in points.
+        $scale = $generator->create_scale();
+        $DB->set_field('miniapp', 'grade', -$scale->id, ['id' => $miniapp->id]);
+        $miniapp->grade = -$scale->id;
+        $this->setAdminUser();
+        $this->assert_error('gradenotpoints', fn() => $set(['grades' => [$valid]]));
+        $this->assertSame(0, self::init($miniapp, $cm, 'teacher')['maxgrade']);
     }
 
     /**

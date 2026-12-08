@@ -17,6 +17,7 @@
 namespace miniappbackend_questionnaire;
 
 use mod_miniapp\app_files;
+use mod_miniapp\grades;
 use mod_miniapp\submissions;
 use mod_miniapp\constants;
 
@@ -155,12 +156,14 @@ get the group selector too.
 - Refresh the statistics on a user action, or at most every 30 seconds.
 
 **Student view.** `miniapp.ready()` gives `{"questions", "attempt", "attemptsused", "maxattempts", "canstart",
-"preview", "stats"}`: the questions without `grading`, `feedback` and `teacheronly`, the student's last attempt or
-null, and the answer statistics or null while `stats` does not release them. `preview` is true for a user who
-cannot submit, such as a teacher who tries the student view or a guest: the attempts work, but nothing is stored,
-and the preview does not count in the statistics. When the attempts are limited, as they are by default, the
-previews of users who cannot view the submissions, such as guests, get no score, marks or correct answers: show such
-a finished attempt without them.
+"preview", "stats", "overallgrade"}`: the questions without `grading`, `feedback` and `teacheronly`, the student's last
+attempt or null, the answer statistics or null while `stats` does not release them, and the grade that a teacher gave
+with `setgrades`, `{"grade", "maxgrade", "comment"}`, or null. That grade replaces the grade of the attempts: show it
+with its comment above the attempt. It is null with the review "none". `preview` is true for a user who cannot submit,
+such as a teacher who tries the student view or a guest: the attempts work, but nothing is stored, and the preview
+does not count in the statistics. When the attempts are limited, as they are by default, the previews of users who
+cannot view the submissions, such as guests, get no score, marks or correct answers: show such a finished attempt
+without them.
 
 - `miniapp.call("start")` starts an attempt, or returns the attempt in progress. Call it with a button or right
   away. It fails when no attempt is left, which `canstart` tells beforehand. `save` starts one too when none is in
@@ -199,16 +202,20 @@ a finished attempt without them.
   question id fails the call with a message.
 - `miniapp.call("stats")` returns the answer statistics, or null.
 
-**Teacher view.** `miniapp.ready()` gives `{"questions", "participants", "attempts", "stats", "cangrade"}`: the
-questions without `grading`, the number of students in the group selected above the frame, the attempts that
-`teacherattempts` selects and every attempt that needs grading, the answer statistics, whatever the setting, and
-whether the user can grade. Each attempt has `userid`, `fullname` and the full review (score, marks, correct answers
-and feedback), and a finished one `needsgrading`, `comment`, `grader` (the full name of the last teacher who graded
-it, or null) and `timegraded`. File answers come as in the student view: show them the same way. An attempt that needs
-grading and has a `grader` is being graded: the student can no longer change it. `miniapp.call("results")` returns
-`{"participants", "attempts", "stats", "cangrade"}` again, for example for a refresh button, but not the questions:
-merge it into the data that `ready()` gave, with `Object.assign()`, rather than replacing that data.
-`miniapp.call("stats")` returns the statistics only.
+**Teacher view.** `miniapp.ready()` gives `{"questions", "participants", "students", "attempts", "stats", "cangrade",
+"maxgrade"}`: the questions without `grading`, the number of students in the group selected above the frame, these
+students, the attempts that `teacherattempts` selects and every attempt that needs grading, the answer statistics,
+whatever the setting, whether the user can grade, and the maximum grade of the activity in points (0 when it is not
+graded in points). Each student, with or without attempts, has `userid`, `fullname`, `attemptsgrade` (the grade in
+points from the scores of the attempts, or null) and the grade that a teacher gave with `setgrades`: `grade`,
+`comment`, `grader` and `timegraded`, null without one. A teacher's `grade` replaces `attemptsgrade` in the
+gradebook: show both, and which one counts. Each attempt has `userid`, `fullname` and the full review (score, marks,
+correct answers and feedback), and a finished one `needsgrading`, `comment`, `grader` (the full name of the last
+teacher who graded it, or null) and `timegraded`. File answers come as in the student view: show them the same way.
+An attempt that needs grading and has a `grader` is being graded: the student can no longer change it.
+`miniapp.call("results")` returns `{"participants", "students", "attempts", "stats", "cangrade", "maxgrade"}` again,
+for example for a refresh button, but not the questions: merge it into the data that `ready()` gave, with
+`Object.assign()`, rather than replacing that data. `miniapp.call("stats")` returns the statistics only.
 
 - `miniapp.call("grade", {"userid": 7, "attempt": 2, "timemodified": 1765432100, "marks": {"q3": {"mark": 4,
   "comment": "Clear"}, "q5": {"mark": null}}, "comment": "Well done"})` grades a finished attempt, with `userid`,
@@ -218,6 +225,12 @@ merge it into the data that `ready()` gave, with `Object.assign()`, rather than 
   `maxmark`; a comment is plain text of at most 5000 characters. It returns the attempt as `attempts` has it:
   replace it in the list. When the student changed the attempt since, the call fails with a message: show it, and
   load the new answers with `results`. Offer grading only with `cangrade`.
+- `miniapp.call("setgrades", {"grades": [{"userid": 7, "grade": 8.5, "comment": "Well done"}]})` gives students a
+  grade in points from 0 to `maxgrade`, with or without attempts, for example for work done on paper. It replaces the
+  grade of their attempts in the gradebook, with the comment as the feedback, and the student gets a notification;
+  their attempts that need grading no longer count as waiting. Without `comment`, a grade keeps its comment;
+  `"grade": null` clears the grade and its comment, and the attempts count again. Students left out keep their
+  grades. It returns `{"students"}`: replace the list. Offer it with `cangrade` and a `maxgrade` above 0.
 - Show the comments, like the answers, with `textContent`.
 
 **Settings to recommend**: for a quiz, the grade type "Point" and the completion "Receive a grade" or "Make a
@@ -332,6 +345,8 @@ MD;
             return $this->get_results($cm, $this->get_config());
         } else if (!$student && $action === 'grade') {
             return $this->grade($cm, $this->get_config(), $data);
+        } else if (!$student && $action === 'setgrades') {
+            return $this->set_grades($cm, $data);
         } else if ($action === 'stats') {
             return $this->get_released_stats($cm, $this->get_config(), $view);
         }
@@ -384,8 +399,8 @@ MD;
      * @param \cm_info $cm
      * @param config $config
      * @return array with attempt (the last one), attemptsused, maxattempts, canstart (true while the last attempt is in
-     *     progress or can be reopened, or another attempt is left, false while a teacher grades the last attempt) and
-     *     preview
+     *     progress or can be reopened, or another attempt is left, false while a teacher grades the last attempt),
+     *     preview and overallgrade (as get_overall_grade() returns it, unless the review is "none")
      */
     protected function get_student_state(\cm_info $cm, config $config): array {
         $preview = !submissions::can_submit($cm);
@@ -402,7 +417,24 @@ MD;
             'maxattempts' => $config->maxattempts,
             'canstart' => $canstart,
             'preview' => $preview,
+            'overallgrade' => $preview || $review === config::REVIEW_NONE ? null : $this->get_overall_grade($cm),
         ];
+    }
+
+    /**
+     * The grade that a teacher gave to the current user, which replaces the grade of the attempts
+     *
+     * @param \cm_info $cm
+     * @return array|null with grade (in points), maxgrade and comment, null without a grade in points
+     */
+    protected function get_overall_grade(\cm_info $cm): ?array {
+        global $USER;
+        $record = grades::get($cm->instance, [(int)$USER->id])[(int)$USER->id] ?? null;
+        $points = $record ? grades::to_points($this->miniapp, (float)$record->grade) : null;
+        if ($points === null) {
+            return null;
+        }
+        return ['grade' => $points, 'maxgrade' => (int)$this->miniapp->grade, 'comment' => $record->feedback];
     }
 
     /**
@@ -410,18 +442,45 @@ MD;
      *
      * @param \cm_info $cm
      * @param config $config
-     * @return array with participants (their number in the selected group), attempts, stats and cangrade (whether
-     *     the current user can grade the attempts)
+     * @return array with participants (their number in the selected group), students (as get_students() returns them),
+     *     attempts, stats, cangrade (whether the current user can grade the attempts) and maxgrade (the maximum grade
+     *     in points, 0 when the activity is not graded in points)
      */
     protected function get_results(\cm_info $cm, config $config): array {
         $attempts = submissions::get_for_teacher($cm, $config->teacherattempts);
         $stats = $this->get_stats($cm, $config);
         return [
             'participants' => $stats['participants'],
+            'students' => $this->get_students($cm),
             'attempts' => array_map(fn($attempt) => $this->export_teacher_attempt($cm, $config, $attempt), $attempts),
             'stats' => $stats,
             'cangrade' => has_capability('mod/miniapp:grade', $cm->context),
+            'maxgrade' => max(0, (int)$this->miniapp->grade),
         ];
+    }
+
+    /**
+     * The students in the selected group, for the teacher view
+     *
+     * @param \cm_info $cm
+     * @return array[] each with userid, fullname, grade (in points), comment, grader (full name) and timegraded of the
+     *     grade that a teacher gave, or null, and attemptsgrade, the grade in points from the scores of the finished
+     *     attempts, which the grade from the teacher replaces, or null
+     */
+    protected function get_students(\cm_info $cm): array {
+        $attemptgrades = (int)$this->miniapp->grade > 0 ? submissions::get_attempt_grades($this->miniapp) : [];
+        return array_map(function (array $participant) use ($attemptgrades): array {
+            $attemptsgrade = $attemptgrades[$participant['userid']]->rawgrade ?? null;
+            return [
+                'userid' => $participant['userid'],
+                'fullname' => $participant['fullname'],
+                'grade' => $participant['grade'],
+                'comment' => $participant['feedback'],
+                'grader' => $participant['grader'],
+                'timegraded' => $participant['timegraded'],
+                'attemptsgrade' => $attemptsgrade === null ? null : round((float)$attemptsgrade, 5),
+            ];
+        }, submissions::get_participants($cm));
     }
 
     /**
@@ -651,6 +710,41 @@ MD;
         };
         $record = submissions::grade($cm, $record, $data['timemodified'], $update);
         return $this->export_teacher_attempt($cm, $config, submissions::export_for_teacher($cm, [$record])[0]);
+    }
+
+    /**
+     * Action "setgrades" of the teacher view: sets, changes or clears the grades that replace the grades of the attempts
+     *
+     * @param \cm_info $cm
+     * @param mixed $data with grades, a list of objects with userid, grade (in points, or null to clear the grade and
+     *     its comment) and optionally comment (left out, the grade keeps its comment)
+     * @return array with students, as get_students() returns them
+     */
+    protected function set_grades(\cm_info $cm, mixed $data): array {
+        require_capability('mod/miniapp:grade', $cm->context);
+        $entries = is_array($data) && array_keys($data) === ['grades'] ? $data['grades'] : null;
+        $valid = is_array($entries) && $entries && array_is_list($entries);
+        foreach ($valid ? $entries : [] as $entry) {
+            $valid = $valid && is_array($entry) && is_int($entry['userid'] ?? null) && array_key_exists('grade', $entry)
+                && !array_diff(array_keys($entry), ['userid', 'grade', 'comment']);
+        }
+        if (!$valid || count(array_unique(array_column($entries, 'userid'))) !== count($entries)) {
+            throw new \moodle_exception('invalidgradesdata', 'miniappbackend_questionnaire');
+        }
+
+        $grades = [];
+        foreach ($entries as $entry) {
+            $grade = [
+                'userid' => $entry['userid'],
+                'grade' => $entry['grade'] === null ? null : grades::from_points($this->miniapp, $entry['grade']),
+            ];
+            if (array_key_exists('comment', $entry)) {
+                $grade['feedback'] = self::clean_comment($entry['comment']);
+            }
+            $grades[] = $grade;
+        }
+        grades::save($cm, $grades);
+        return ['students' => $this->get_students($cm)];
     }
 
     /**
