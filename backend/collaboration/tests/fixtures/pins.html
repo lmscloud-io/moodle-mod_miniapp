@@ -32,6 +32,7 @@ main { max-width: 40rem; margin: 0 auto; }
   <p><label for="photo">Photo</label> <input id="photo" type="file" accept="image/*"></p>
   <p><button>Add pin</button> <span id="progress"></span></p>
 </form>
+<p id="count" aria-live="polite"></p>
 <p id="error" role="alert"></p>
 <ul id="pins"></ul>
 </main>
@@ -97,6 +98,7 @@ const render = () => {
         }
         list.append(li);
     });
+    $('count').textContent = pins.size === 1 ? '1 pin' : pins.size + ' pins';
     $('add').hidden = !data || data.noboard || data.locked || !data.can.write.includes(COLLECTION);
 };
 

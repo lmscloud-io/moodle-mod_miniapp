@@ -30,6 +30,7 @@ Feature: Students work together on the board of a mini app, and teachers moderat
   Scenario: Two students chat, and a message reaches the open page of the other student
     When I am on the "Chat" "miniapp activity" page logged in as "student1"
     And I switch to "mod_miniapp-frame" class iframe
+    And I should see "No grade yet"
     And I set the field "Message" to "Hello from Sam"
     And I press "Send"
     Then I should see "Sam Student: Hello from Sam"
@@ -37,10 +38,13 @@ Feature: Students work together on the board of a mini app, and teachers moderat
       | text | Hello from Sue |
     And I wait until "Sue Second: Hello from Sue" "text" exists
     And I switch to the main frame
+    And I log out
     And I am on the "Chat" "miniapp activity" page logged in as "student2"
     And I switch to "mod_miniapp-frame" class iframe
     And I should see "Sam Student: Hello from Sam"
     And I should see "Sue Second: Hello from Sue"
+    And I switch to the main frame
+    And I log out
 
   @javascript
   Scenario: A teacher hides a message and shows it again
@@ -53,11 +57,13 @@ Feature: Students work together on the board of a mini app, and teachers moderat
     And I click on "Hide" "button" in the "Spam message" "list_item"
     Then I should see "Sam Student: Spam message (hidden)"
     And I switch to the main frame
+    And I log out
     And I am on the "Chat" "miniapp activity" page logged in as "student2"
     And I switch to "mod_miniapp-frame" class iframe
     And I should see "Sue Second: A good question"
     And I should not see "Spam message"
     And I switch to the main frame
+    And I log out
     # The teacher reads the hidden message after a reload too.
     And I am on the "Chat" "miniapp activity" page logged in as "teacher1"
     And I switch to "mod_miniapp-frame" class iframe
@@ -65,9 +71,12 @@ Feature: Students work together on the board of a mini app, and teachers moderat
     And I click on "Show" "button" in the "Spam message" "list_item"
     And I should not see "(hidden)"
     And I switch to the main frame
+    And I log out
     And I am on the "Chat" "miniapp activity" page logged in as "student2"
     And I switch to "mod_miniapp-frame" class iframe
     And I should see "Sam Student: Spam message"
+    And I switch to the main frame
+    And I log out
 
   @javascript
   Scenario: A teacher clears a pixel board after confirming in the dialog of the page
@@ -76,6 +85,7 @@ Feature: Students work together on the board of a mini app, and teachers moderat
       | miniapp  | Pixels | C1     | 1       | collaboration | {"collections": [{"id": "pixels", "key": ["x", "y"], "fields": {"x": {"type": "int", "min": 0, "max": 7}, "y": {"type": "int", "min": 0, "max": 7}, "colour": {"type": "choice", "options": ["red", "blue", "green"]}}, "edit": "any", "ratelimit": {"count": 10, "seconds": 10}, "maxitems": 64, "preload": 64, "visible": ["x", "y", "colour"]}]} | mod/miniapp/backend/collaboration/tests/fixtures/pixels.html | mod/miniapp/backend/collaboration/tests/fixtures/pixels.html |
     When I am on the "Pixels" "miniapp activity" page logged in as "student1"
     And I switch to "mod_miniapp-frame" class iframe
+    And I should see "0 pixels painted"
     And I click on "Pixel 2, 3" "button"
     And I should see "1 pixel painted"
     # Painting a pixel again replaces it.
@@ -84,6 +94,7 @@ Feature: Students work together on the board of a mini app, and teachers moderat
     And I click on "Pixel 4, 4" "button"
     And I should see "2 pixels painted"
     And I switch to the main frame
+    And I log out
     And I am on the "Pixels" "miniapp activity" page logged in as "teacher1"
     And I switch to "mod_miniapp-frame" class iframe
     And I should see "2 pixels painted"
@@ -100,9 +111,12 @@ Feature: Students work together on the board of a mini app, and teachers moderat
     And I switch to "mod_miniapp-frame" class iframe
     Then I should see "0 pixels painted"
     And I switch to the main frame
+    And I log out
     And I am on the "Pixels" "miniapp activity" page logged in as "student1"
     And I switch to "mod_miniapp-frame" class iframe
     And I should see "0 pixels painted"
+    And I switch to the main frame
+    And I log out
 
   @javascript @_file_upload
   Scenario: A student pins a photo on the map, and another student sees it
@@ -111,16 +125,20 @@ Feature: Students work together on the board of a mini app, and teachers moderat
       | miniapp  | Map  | C1     | 1       | collaboration | {"collections": [{"id": "pins", "fields": {"x": {"type": "number", "min": 0, "max": 100}, "y": {"type": "number", "min": 0, "max": 100}, "label": {"type": "text", "limit": 100}, "photo": {"type": "file", "accept": ["web_image"]}}, "ratelimit": {"count": 10, "seconds": 60}, "maxitems": 200, "visible": ["x", "y", "label", "photo", "author"]}], "userquota": 10485760} | mod/miniapp/backend/collaboration/tests/fixtures/pins.html |
     When I am on the "Map" "miniapp activity" page logged in as "student1"
     And I switch to "mod_miniapp-frame" class iframe
+    And I should see "0 pins"
     And I set the field "Label" to "Old oak"
     And I attach "mod/miniapp/backend/collaboration/tests/fixtures/oak.png" to the file input "Photo"
     And I press "Add pin"
     Then I should see "Old oak by Sam Student (photo shown)"
     And "Delete" "button" should exist
     And I switch to the main frame
+    And I log out
     And I am on the "Map" "miniapp activity" page logged in as "student2"
     And I switch to "mod_miniapp-frame" class iframe
     And I should see "Old oak by Sam Student (photo shown)"
     And "Delete" "button" should not exist
+    And I switch to the main frame
+    And I log out
 
   @javascript
   Scenario: A teacher grades a student, and the student sees the grade and the comment once they are released
@@ -134,19 +152,24 @@ Feature: Students work together on the board of a mini app, and teachers moderat
     And I click on "Save" "button" in the "Sam Student" "table_row"
     Then I should see "Draft" in the "Sam Student" "table_row"
     And I switch to the main frame
+    And I log out
     And I am on the "Chat" "miniapp activity" page logged in as "student1"
     And I switch to "mod_miniapp-frame" class iframe
     And I should see "No grade yet"
     And I should not see "Well done"
     And I switch to the main frame
+    And I log out
     And I am on the "Chat" "miniapp activity" page logged in as "teacher1"
     And I switch to "mod_miniapp-frame" class iframe
     And I click on "Release" "button" in the "Sam Student" "table_row"
     And I should see "Released" in the "Sam Student" "table_row"
     And I switch to the main frame
+    And I log out
     And I am on the "Chat" "miniapp activity" page logged in as "student1"
     And I switch to "mod_miniapp-frame" class iframe
     And I should see "Your grade: 8 of 10. Well done"
+    And I switch to the main frame
+    And I log out
 
   @javascript
   Scenario: The dialog of the page shows the collection that the app sends as text
@@ -163,3 +186,5 @@ Feature: Students work together on the board of a mini app, and teachers moderat
     And I click on "Cancel" "button" in the "Clear the collection" "dialogue"
     And I switch to "mod_miniapp-frame" class iframe
     And I should see "Cancelled by the user."
+    And I switch to the main frame
+    And I log out
