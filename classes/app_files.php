@@ -22,7 +22,7 @@ namespace mod_miniapp;
  * The file areas are listed in constants::APP_FILEAREAS. The app uploads a file into a new draft area of the user
  * (upload.php). The backend moves it into a file area, for example of the attempt when it saves the attempt, and its
  * data keeps the filename: filenames are unique in an item. The app gets the files with a URL of file.php, with the
- * key of the files of the app.
+ * key from get_key().
  *
  * @package    mod_miniapp
  * @copyright  Marina Glancy
@@ -201,7 +201,7 @@ class app_files {
     }
 
     /**
-     * The key of the current user in the URLs of the files of the app, see file.php
+     * The key of the current user in the URLs of file.php: of the files of the activity and of the app
      *
      * The key is valid until the end of the next day (UTC), so a page that stays open overnight keeps its files, and
      * the user gets the same key all day. Creating a key deletes the expired ones. The key is read once in a request.
@@ -217,15 +217,15 @@ class app_files {
         if ($key = $cache->get($cachekey)) {
             return $key;
         }
-        $params = ['script' => constants::APP_FILES_KEY_SCRIPT, 'userid' => $USER->id, 'instance' => $cm->id,
+        $params = ['script' => constants::FILES_KEY_SCRIPT, 'userid' => $USER->id, 'instance' => $cm->id,
             'iprestriction' => null, 'validuntil' => $validuntil];
         if (!$key = $DB->get_field('user_private_key', 'value', $params)) {
             $DB->delete_records_select(
                 'user_private_key',
                 'script = :script AND validuntil < :now',
-                ['script' => constants::APP_FILES_KEY_SCRIPT, 'now' => time()]
+                ['script' => constants::FILES_KEY_SCRIPT, 'now' => time()]
             );
-            $key = create_user_key(constants::APP_FILES_KEY_SCRIPT, $USER->id, $cm->id, null, $validuntil);
+            $key = create_user_key(constants::FILES_KEY_SCRIPT, $USER->id, $cm->id, null, $validuntil);
         }
         $cache->set($cachekey, $key);
         return $key;

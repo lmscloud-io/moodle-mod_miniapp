@@ -229,5 +229,13 @@ function xmldb_miniapp_upgrade($oldversion) {
         upgrade_mod_savepoint(true, 2026120900, 'miniapp');
     }
 
+    if ($oldversion < 2026120902) {
+        // Delete the keys of file.php that do not expire.
+        $DB->delete_records('user_private_key', ['script' => 'mod_miniapp']);
+
+        // Miniapp savepoint reached.
+        upgrade_mod_savepoint(true, 2026120902, 'miniapp');
+    }
+
     return true;
 }

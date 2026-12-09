@@ -82,10 +82,10 @@ final class provider_test extends \core_privacy\tests\provider_testcase {
         $this->add_file($this->cm2, submissions::start($this->cm2, $this->student1->id)->id, 'three.txt');
         $two = submissions::start($this->cm1, $this->student2->id, ['answers' => ['q1' => 'd']]);
         $this->add_file($this->cm1, $two->id, 'two.txt');
-        get_user_key(constants::USER_KEY_SCRIPT, $this->student1->id, $this->cm1->id);
-        get_user_key(constants::USER_KEY_SCRIPT, $this->student2->id, $this->cm1->id);
-        create_user_key(constants::APP_FILES_KEY_SCRIPT, $this->student1->id, $this->cm1->id, null, time() + DAYSECS);
-        create_user_key(constants::APP_FILES_KEY_SCRIPT, $this->student3->id, $this->cm2->id, null, time() + DAYSECS);
+        create_user_key(constants::FILES_KEY_SCRIPT, $this->student1->id, $this->cm1->id, null, time() + DAYSECS);
+        create_user_key(constants::FILES_KEY_SCRIPT, $this->student1->id, $this->cm1->id, null, time() + 2 * DAYSECS);
+        create_user_key(constants::FILES_KEY_SCRIPT, $this->student2->id, $this->cm1->id, null, time() + DAYSECS);
+        create_user_key(constants::FILES_KEY_SCRIPT, $this->student3->id, $this->cm2->id, null, time() + DAYSECS);
     }
 
     /**
@@ -119,7 +119,7 @@ final class provider_test extends \core_privacy\tests\provider_testcase {
     }
 
     /**
-     * Number of the keys of the files of an activity, and of the files of its app
+     * Number of the keys of file.php in an activity
      *
      * @param \cm_info $cm
      * @param \stdClass|null $user only the keys of this user
@@ -127,12 +127,8 @@ final class provider_test extends \core_privacy\tests\provider_testcase {
      */
     protected function count_keys(\cm_info $cm, ?\stdClass $user = null): int {
         global $DB;
-        $count = 0;
-        foreach ([constants::USER_KEY_SCRIPT, constants::APP_FILES_KEY_SCRIPT] as $script) {
-            $params = ['script' => $script, 'instance' => $cm->id];
-            $count += $DB->count_records('user_private_key', $params + ($user ? ['userid' => $user->id] : []));
-        }
-        return $count;
+        $params = ['script' => constants::FILES_KEY_SCRIPT, 'instance' => $cm->id];
+        return $DB->count_records('user_private_key', $params + ($user ? ['userid' => $user->id] : []));
     }
 
     /**
@@ -194,7 +190,7 @@ final class provider_test extends \core_privacy\tests\provider_testcase {
     public function test_export_user_data(): void {
         // The export runs as another user, who has a key too.
         $this->setAdminUser();
-        get_user_key(constants::USER_KEY_SCRIPT, get_admin()->id, $this->cm1->id);
+        create_user_key(constants::FILES_KEY_SCRIPT, get_admin()->id, $this->cm1->id, null, time() + DAYSECS);
         $this->export_context_data_for_user($this->student1->id, $this->cm1->context, 'mod_miniapp');
         $writer = writer::with_context($this->cm1->context);
         $this->assertTrue($writer->has_any_data());
@@ -228,7 +224,7 @@ final class provider_test extends \core_privacy\tests\provider_testcase {
 
         $keys = $writer->get_related_data([], 'userkeys')->keys;
         $this->assertEqualsCanonicalizing(
-            [constants::USER_KEY_SCRIPT, constants::APP_FILES_KEY_SCRIPT],
+            [constants::FILES_KEY_SCRIPT, constants::FILES_KEY_SCRIPT],
             array_column($keys, 'script')
         );
         $this->assertEquals([$this->cm1->id, $this->cm1->id], array_column($keys, 'instance'));

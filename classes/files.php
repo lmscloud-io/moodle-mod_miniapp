@@ -20,8 +20,7 @@ namespace mod_miniapp;
  * Files that the content of a mini app can use
  *
  * The content runs in a sandboxed frame that has no access to the Moodle session, so the files are served by
- * file.php with a user key that is valid only for the files of one activity. The files of the app, see app_files,
- * have another key, which expires.
+ * file.php with a user key that is valid only for the files of one activity and expires, see app_files::get_key().
  *
  * @package    mod_miniapp
  * @copyright  Marina Glancy
@@ -80,9 +79,7 @@ class files {
      * @return string
      */
     protected static function get_base_url(\cm_info $cm): string {
-        global $USER;
-        $key = get_user_key(constants::USER_KEY_SCRIPT, $USER->id, $cm->id);
-        $path = '/' . $cm->id . '/' . $key . '/' . constants::FILEAREA;
+        $path = '/' . $cm->id . '/' . app_files::get_key($cm) . '/' . constants::FILEAREA;
         return \moodle_url::make_file_url('/mod/miniapp/file.php', $path)->out(false);
     }
 
@@ -92,14 +89,13 @@ class files {
      * As require_user_key_login(), except for the guest account, which views the activity in a course that allows
      * guests. require_login() then checks the access to the activity, of guests too.
      *
-     * @param string $script constants::USER_KEY_SCRIPT or constants::APP_FILES_KEY_SCRIPT
      * @param int $cmid
      * @param string $keyvalue
      * @return \cm_info
      */
-    public static function require_key_login(string $script, int $cmid, string $keyvalue): \cm_info {
+    public static function require_key_login(int $cmid, string $keyvalue): \cm_info {
         global $DB;
-        $key = validate_user_key($keyvalue, $script, $cmid);
+        $key = validate_user_key($keyvalue, constants::FILES_KEY_SCRIPT, $cmid);
         $user = $DB->get_record('user', ['id' => $key->userid]);
         if (!$user) {
             throw new \moodle_exception('invaliduserid');
@@ -116,15 +112,13 @@ class files {
     }
 
     /**
-     * Deletes the user keys of an activity: of its files and of the files of its app
+     * Deletes the user keys of file.php in an activity
      *
      * @param int $cmid
      */
     public static function delete_user_keys(int $cmid): void {
         global $DB;
-        foreach ([constants::USER_KEY_SCRIPT, constants::APP_FILES_KEY_SCRIPT] as $script) {
-            $DB->delete_records('user_private_key', ['script' => $script, 'instance' => $cmid]);
-        }
+        $DB->delete_records('user_private_key', ['script' => constants::FILES_KEY_SCRIPT, 'instance' => $cmid]);
     }
 
     /**

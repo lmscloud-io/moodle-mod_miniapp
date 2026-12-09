@@ -17,13 +17,12 @@
 /**
  * Serves the files of a mini app to its content, which runs in a sandboxed frame without the Moodle session
  *
- * URLs, where KEY is a user key valid for this activity only:
- * - /mod/miniapp/file.php/CMID/KEY/files/path/to/file.ext for a file of the activity, with the key from
- *   files::rewrite_urls();
+ * URLs, where KEY is the key of the user from app_files::get_key(), valid for this activity only, which expires:
+ * - /mod/miniapp/file.php/CMID/KEY/files/path/to/file.ext for a file of the activity, see files::rewrite_urls();
  * - /mod/miniapp/file.php/CMID/KEY/AREA/ITEMID/FILENAME for a file of the app, in one of constants::APP_FILEAREAS,
  *   for example submission/SUBMISSIONID/FILENAME, and /mod/miniapp/file.php/CMID/KEY/draft/DRAFTID/FILENAME for a file that
- *   the user uploaded and that is not saved yet, with the key from app_files::get_key(), which expires. Of these,
- *   images, audio and video are sent inline, other files as attachments.
+ *   the user uploaded and that is not saved yet. Of these, images, audio and video are sent inline, other files as
+ *   attachments.
  *
  * @package    mod_miniapp
  * @copyright  Marina Glancy
@@ -55,10 +54,9 @@ if (count($args) < 3) {
 [$cmid, $key, $path] = $args;
 $prefix = constants::FILEAREA . '/';
 $appfile = !str_starts_with($path, $prefix);
-$script = $appfile ? constants::APP_FILES_KEY_SCRIPT : constants::USER_KEY_SCRIPT;
 \core\session\manager::write_close();
 define('USER_KEY_LOGIN', true);
-$cm = files::require_key_login($script, (int)$cmid, clean_param($key, PARAM_ALPHANUM));
+$cm = files::require_key_login((int)$cmid, clean_param($key, PARAM_ALPHANUM));
 $context = $cm->context;
 
 if ($appfile && str_starts_with($path, 'user/')) {

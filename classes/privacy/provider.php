@@ -41,9 +41,6 @@ class provider implements
     \core_privacy\local\metadata\provider,
     \core_privacy\local\request\core_userlist_provider,
     \core_privacy\local\request\plugin\provider {
-    /** @var string[] Scripts of the user keys of an activity: of its files and of the files of its app */
-    protected const KEY_SCRIPTS = [constants::USER_KEY_SCRIPT, constants::APP_FILES_KEY_SCRIPT];
-
     /** @var array[] The tables with the field miniappid and their fields with the ids of users: [table, field] */
     protected const USER_FIELDS = [
         ['miniapp_submission', 'userid'],
@@ -123,8 +120,8 @@ class provider implements
      * @return contextlist
      */
     public static function get_contexts_for_userid(int $userid): contextlist {
-        [$scriptsql, $scriptparams] = self::get_key_scripts_sql();
-        $params = ['modname' => 'miniapp', 'contextlevel' => CONTEXT_MODULE, 'userid' => $userid] + $scriptparams;
+        $params = ['modname' => 'miniapp', 'contextlevel' => CONTEXT_MODULE, 'userid' => $userid,
+            'script' => constants::FILES_KEY_SCRIPT];
         $contextlist = new contextlist();
         foreach (self::USER_FIELDS as [$table, $field]) {
             $contextlist->add_from_sql("SELECT ctx.id
@@ -139,7 +136,7 @@ class provider implements
                                       JOIN {course_modules} cm ON cm.id = k.instance
                                       JOIN {modules} m ON m.id = cm.module AND m.name = :modname
                                       JOIN {context} ctx ON ctx.instanceid = cm.id AND ctx.contextlevel = :contextlevel
-                                     WHERE k.script $scriptsql AND k.userid = :userid", $params);
+                                     WHERE k.script = :script AND k.userid = :userid", $params);
         return $contextlist;
     }
 
@@ -152,7 +149,6 @@ class provider implements
         if (!$cm = self::get_cm($userlist->get_context())) {
             return;
         }
-        [$scriptsql, $scriptparams] = self::get_key_scripts_sql();
         foreach (self::USER_FIELDS as [$table, $field]) {
             $userlist->add_from_sql(
                 $field,
@@ -162,8 +158,8 @@ class provider implements
         }
         $userlist->add_from_sql(
             'userid',
-            "SELECT userid FROM {user_private_key} WHERE script $scriptsql AND instance = :cmid",
-            $scriptparams + ['cmid' => $cm->id]
+            "SELECT userid FROM {user_private_key} WHERE script = :script AND instance = :cmid",
+            ['script' => constants::FILES_KEY_SCRIPT, 'cmid' => $cm->id]
         );
     }
 
@@ -179,16 +175,14 @@ class provider implements
     public static function export_user_data(approved_contextlist $contextlist) {
         global $DB;
         $user = $contextlist->get_user();
-        [$scriptsql, $scriptparams] = self::get_key_scripts_sql();
         foreach ($contextlist->get_contexts() as $context) {
             if (!$cm = self::get_cm($context)) {
                 continue;
             }
             $records = $DB->get_records('miniapp_submission', ['miniappid' => $cm->instance, 'userid' => $user->id], 'attempt');
-            $keys = $DB->get_records_select(
+            $keys = $DB->get_records(
                 'user_private_key',
-                "script $scriptsql AND userid = :userid AND instance = :instance",
-                $scriptparams + ['userid' => $user->id, 'instance' => $cm->id],
+                ['script' => constants::FILES_KEY_SCRIPT, 'userid' => $user->id, 'instance' => $cm->id],
                 'id'
             );
             $graded = $DB->get_records_select(
@@ -273,9 +267,7 @@ class provider implements
             foreach (constants::USER_DATA_TABLES as $table) {
                 $DB->delete_records($table, ['miniappid' => $cm->instance]);
             }
-            foreach (self::KEY_SCRIPTS as $script) {
-                \core_userkey\privacy\provider::delete_userkeys($script, null, $cm->id);
-            }
+            \core_userkey\privacy\provider::delete_userkeys(constants::FILES_KEY_SCRIPT, null, $cm->id);
         }
     }
 
@@ -289,9 +281,7 @@ class provider implements
         foreach ($contextlist->get_contexts() as $context) {
             if ($cm = self::get_cm($context)) {
                 self::delete_user_data($cm, [$userid]);
-                foreach (self::KEY_SCRIPTS as $script) {
-                    \core_userkey\privacy\provider::delete_userkeys($script, $userid, $cm->id);
-                }
+                \core_userkey\privacy\provider::delete_userkeys(constants::FILES_KEY_SCRIPT, $userid, $cm->id);
             }
         }
     }
@@ -308,22 +298,11 @@ class provider implements
         }
         self::delete_user_data($cm, $userlist->get_userids());
         [$usersql, $params] = $DB->get_in_or_equal($userlist->get_userids(), SQL_PARAMS_NAMED);
-        [$scriptsql, $scriptparams] = self::get_key_scripts_sql();
         $DB->delete_records_select(
             'user_private_key',
-            "script $scriptsql AND instance = :cmid AND userid $usersql",
-            $params + $scriptparams + ['cmid' => $cm->id]
+            "script = :script AND instance = :cmid AND userid $usersql",
+            $params + ['script' => constants::FILES_KEY_SCRIPT, 'cmid' => $cm->id]
         );
-    }
-
-    /**
-     * The condition on the script of the user keys of an activity
-     *
-     * @return array SQL fragment and its named parameters
-     */
-    protected static function get_key_scripts_sql(): array {
-        global $DB;
-        return $DB->get_in_or_equal(self::KEY_SCRIPTS, SQL_PARAMS_NAMED, 'keyscript');
     }
 
     /**

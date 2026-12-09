@@ -93,7 +93,7 @@ final class view_test extends \advanced_testcase {
         $config = json_decode($frame->getAttribute('data-config'), true);
         $this->assertSame([0, get_string('uploadnotaccepted', 'mod_miniapp')], [$config['uploadlimit'], $config['uploaderror']]);
         $this->assertSame('', $config['userpictureurl']);
-        $this->assertFalse($DB->record_exists('user_private_key', ['script' => constants::APP_FILES_KEY_SCRIPT]));
+        $this->assertFalse($DB->record_exists('user_private_key', ['script' => constants::FILES_KEY_SCRIPT]));
 
         $backendconfig = json_encode(['questions' => [['id' => 'q', 'type' => 'file', 'accept' => ['*'], 'maxbytes' => 10]]]);
         $frame = $render(['backend' => 'questionnaire', 'backendconfig' => $backendconfig]);

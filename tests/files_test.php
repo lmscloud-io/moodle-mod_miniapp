@@ -28,7 +28,7 @@ namespace mod_miniapp;
  */
 final class files_test extends \advanced_testcase {
     /**
-     * The placeholder becomes the URL of file.php with a key of the current user for this activity
+     * The placeholder becomes the URL of file.php with the key of the current user for this activity, which expires
      */
     public function test_rewrite_urls(): void {
         global $CFG, $DB;
@@ -40,22 +40,23 @@ final class files_test extends \advanced_testcase {
         $this->setUser($user);
 
         $this->assertSame('<p>No files</p>', files::rewrite_urls('<p>No files</p>', $cm));
-        $this->assertFalse($DB->record_exists('user_private_key', ['script' => constants::USER_KEY_SCRIPT]));
+        $this->assertFalse($DB->record_exists('user_private_key', []));
 
         $content = files::rewrite_urls('<img src="@@PLUGINFILE@@/img/cat.png">', $cm);
-        $key = $DB->get_record('user_private_key', ['script' => constants::USER_KEY_SCRIPT], '*', MUST_EXIST);
-        $this->assertEquals($user->id, $key->userid);
-        $this->assertEquals($cm->id, $key->instance);
+        $key = $DB->get_record('user_private_key', [], '*', MUST_EXIST);
+        $this->assertSame(
+            [constants::FILES_KEY_SCRIPT, (int)$user->id, (int)$cm->id, (intdiv(time(), DAYSECS) + 2) * DAYSECS],
+            [$key->script, (int)$key->userid, (int)$key->instance, (int)$key->validuntil]
+        );
         $url = "{$CFG->wwwroot}/mod/miniapp/file.php/{$cm->id}/{$key->value}/files/img/cat.png";
         $this->assertSame('<img src="' . $url . '">', $content);
 
-        // The key is reused, and it is deleted with the activity, as the key of the files of the app is.
+        // The files of the app have the same key, and it is deleted with the activity.
         files::rewrite_urls('@@PLUGINFILE@@/a.png', $cm);
-        $this->assertSame(1, $DB->count_records('user_private_key', ['script' => constants::USER_KEY_SCRIPT]));
-        app_files::get_key($cm);
+        $this->assertSame($key->value, app_files::get_key($cm));
+        $this->assertSame(1, $DB->count_records('user_private_key', []));
         miniapp_delete_instance($miniapp->id);
-        $this->assertFalse($DB->record_exists('user_private_key', ['script' => constants::USER_KEY_SCRIPT]));
-        $this->assertFalse($DB->record_exists('user_private_key', ['script' => constants::APP_FILES_KEY_SCRIPT]));
+        $this->assertFalse($DB->record_exists('user_private_key', []));
     }
 
     /**
@@ -73,10 +74,10 @@ final class files_test extends \advanced_testcase {
         $plain = ['a' => 'No files', 'b' => [1, true]];
         $this->assertSame($plain, files::rewrite_urls_in_data($plain, $cm));
         $this->assertNull(files::rewrite_urls_in_data(null, $cm));
-        $this->assertFalse($DB->record_exists('user_private_key', ['script' => constants::USER_KEY_SCRIPT]));
+        $this->assertFalse($DB->record_exists('user_private_key', []));
 
         $result = files::rewrite_urls_in_data($data + ['sound' => '@@PLUGINFILE@@/a.mp3'], $cm);
-        $key = $DB->get_field('user_private_key', 'value', ['script' => constants::USER_KEY_SCRIPT], MUST_EXIST);
+        $key = $DB->get_field('user_private_key', 'value', ['script' => constants::FILES_KEY_SCRIPT], MUST_EXIST);
         $url = "{$CFG->wwwroot}/mod/miniapp/file.php/{$cm->id}/{$key}/files";
         $this->assertSame(['questions' => [['id' => 'q1', 'image' => $url . '/q1.png', 'max' => 5]], 'none' => null,
             'sound' => $url . '/a.mp3'], $result);
@@ -96,31 +97,31 @@ final class files_test extends \advanced_testcase {
         $DB->set_field('user', 'suspended', 1, ['id' => $suspended->id]);
         $cmid = $generator->create_module('miniapp', ['course' => $course->id])->cmid;
         $guestid = guest_user()->id;
-        $login = function (string $script, string $key) use ($cmid): ?string {
+        $login = function (string $key) use ($cmid): ?string {
             global $PAGE;
             $PAGE = new \moodle_page();
             $this->setUser(null);
             try {
-                $this->assertEquals($cmid, files::require_key_login($script, $cmid, $key)->id);
+                $this->assertEquals($cmid, files::require_key_login($cmid, $key)->id);
                 return null;
             } catch (\moodle_exception $e) {
                 return $e->errorcode;
             }
         };
-        $key = fn(\stdClass|int $user, string $script = constants::USER_KEY_SCRIPT) =>
-            create_user_key($script, is_object($user) ? $user->id : $user, $cmid);
+        $key = fn(\stdClass|int $user, string $script = constants::FILES_KEY_SCRIPT) =>
+            create_user_key($script, is_object($user) ? $user->id : $user, $cmid, null, time() + DAYSECS);
 
-        $this->assertNull($login(constants::USER_KEY_SCRIPT, $key($student)));
+        $this->assertNull($login($key($student)));
         $this->assertEquals($student->id, $USER->id);
-        $this->assertNull($login(constants::APP_FILES_KEY_SCRIPT, $key($student, constants::APP_FILES_KEY_SCRIPT)));
-        $this->assertSame('invalidkey', $login(constants::APP_FILES_KEY_SCRIPT, $key($student)));
-        $this->assertSame('suspended', $login(constants::USER_KEY_SCRIPT, $key($suspended)));
+        $this->assertSame('suspended', $login($key($suspended)));
+        // A key of another script is not valid.
+        $this->assertSame('invalidkey', $login($key($student, 'mod_miniapp')));
 
         // The guest needs a course that allows guests.
         $guestkey = $key($guestid);
-        $this->assertSame('requireloginerror', $login(constants::USER_KEY_SCRIPT, $guestkey));
+        $this->assertSame('requireloginerror', $login($guestkey));
         $DB->set_field('enrol', 'status', ENROL_INSTANCE_ENABLED, ['courseid' => $course->id, 'enrol' => 'guest']);
-        $this->assertNull($login(constants::USER_KEY_SCRIPT, $guestkey));
+        $this->assertNull($login($guestkey));
         $this->assertTrue(isguestuser());
     }
 }

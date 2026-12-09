@@ -91,7 +91,7 @@ final class upgrade_test extends \advanced_testcase {
             new \xmldb_table('miniapp_item'),
             new \xmldb_index('boardid-collection-itemkey', XMLDB_INDEX_UNIQUE, ['boardid', 'collection', 'itemkey'])
         ));
-        $this->assertEquals(2026120900, get_config('mod_miniapp', 'version'));
+        $this->assertEquals(2026120902, get_config('mod_miniapp', 'version'));
     }
 
     /**
@@ -130,6 +130,28 @@ final class upgrade_test extends \advanced_testcase {
         $other = $DB->insert_record('miniapp_grade', ['miniappid' => 1, 'userid' => 3, 'grade' => null]);
         $this->assertNull($DB->get_field('miniapp_grade', 'grade', ['id' => $other]));
         $this->assertEquals(0, $DB->get_field('miniapp_grade', 'released', ['id' => $other]));
-        $this->assertEquals(2026120900, get_config('mod_miniapp', 'version'));
+        $this->assertEquals(2026120902, get_config('mod_miniapp', 'version'));
+    }
+
+    /**
+     * Upgrading deletes the keys of file.php that do not expire, and keeps the other keys
+     */
+    public function test_upgrade_file_keys(): void {
+        global $CFG, $DB;
+        require_once($CFG->libdir . '/upgradelib.php');
+        require_once($CFG->dirroot . '/mod/miniapp/db/upgrade.php');
+        $this->resetAfterTest();
+        $user = $this->getDataGenerator()->create_user();
+        create_user_key('mod_miniapp', $user->id, 1);
+        create_user_key('mod_miniapp', $user->id, 2);
+        $key = create_user_key(constants::FILES_KEY_SCRIPT, $user->id, 1, null, time() + DAYSECS);
+        $other = create_user_key('core_files', $user->id, 1);
+        // The savepoint refuses a version that is not newer than the installed one.
+        set_config('version', 2026120901, 'mod_miniapp');
+
+        $this->assertTrue(xmldb_miniapp_upgrade(2026120901));
+        $this->assertFalse($DB->record_exists('user_private_key', ['script' => 'mod_miniapp']));
+        $this->assertEqualsCanonicalizing([$key, $other], $DB->get_fieldset('user_private_key', 'value', []));
+        $this->assertEquals(2026120902, get_config('mod_miniapp', 'version'));
     }
 }

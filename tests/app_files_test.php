@@ -148,7 +148,7 @@ final class app_files_test extends \advanced_testcase {
         $file = app_files::add_from_draft($cm, $attempt->id, $this->create_draft('my photo.jpg', 'abc'), 'my photo.jpg');
 
         $exported = app_files::export($cm, $file);
-        $key = $DB->get_field('user_private_key', 'value', ['script' => constants::APP_FILES_KEY_SCRIPT, 'userid' => $student->id]);
+        $key = $DB->get_field('user_private_key', 'value', ['script' => constants::FILES_KEY_SCRIPT, 'userid' => $student->id]);
         $base = "{$CFG->wwwroot}/mod/miniapp/file.php/{$cm->id}/{$key}";
         $this->assertSame([
             'filename' => 'my photo.jpg',
@@ -186,20 +186,19 @@ final class app_files_test extends \advanced_testcase {
         $key = app_files::get_key($cm);
         $record = $DB->get_record('user_private_key', ['value' => $key], '*', MUST_EXIST);
         $this->assertSame(
-            [constants::APP_FILES_KEY_SCRIPT, (int)$student->id, (int)$cm->id, (intdiv(time(), DAYSECS) + 2) * DAYSECS],
+            [constants::FILES_KEY_SCRIPT, (int)$student->id, (int)$cm->id, (intdiv(time(), DAYSECS) + 2) * DAYSECS],
             [$record->script, (int)$record->userid, (int)$record->instance, (int)$record->validuntil]
         );
         $reads = $DB->perf_get_reads();
         $this->assertSame($key, app_files::get_key($cm));
         $this->assertSame($reads, $DB->perf_get_reads());
-        $this->assertNotEquals(get_user_key(constants::USER_KEY_SCRIPT, $student->id, $cm->id), $key);
 
         // The key expires before another request.
-        $DB->set_field('user_private_key', 'validuntil', time() - 1, ['script' => constants::APP_FILES_KEY_SCRIPT]);
+        $DB->set_field('user_private_key', 'validuntil', time() - 1, ['script' => constants::FILES_KEY_SCRIPT]);
         \cache::make_from_params(\cache_store::MODE_REQUEST, 'mod_miniapp', 'appfileskeys')->purge();
         $newkey = app_files::get_key($cm);
         $this->assertNotEquals($key, $newkey);
-        $this->assertSame([$newkey], $DB->get_fieldset('user_private_key', 'value', ['script' => constants::APP_FILES_KEY_SCRIPT]));
+        $this->assertSame([$newkey], $DB->get_fieldset('user_private_key', 'value', ['script' => constants::FILES_KEY_SCRIPT]));
         $this->assertFalse($DB->record_exists('user_private_key', ['value' => $otherkey]));
     }
 

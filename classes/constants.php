@@ -119,11 +119,8 @@ class constants {
     /** @var string[] Tables with user data, with the field miniappid: the backend cannot change while one has records */
     public const USER_DATA_TABLES = ['miniapp_submission', 'miniapp_grade', 'miniapp_itemlog', 'miniapp_item', 'miniapp_board'];
 
-    /** @var string Script of the user keys that give the content access to the files */
-    public const USER_KEY_SCRIPT = 'mod_miniapp';
-
-    /** @var string Script of the user keys that give the app access to the files of the app, for a day or two */
-    public const APP_FILES_KEY_SCRIPT = 'mod_miniapp_appfiles';
+    /** @var string Script of the user keys of file.php, which give the content access to the files for a day or two */
+    public const FILES_KEY_SCRIPT = 'mod_miniapp_appfiles';
 
     /** @var string Placeholder for the base URL of the files in the content */
     public const FILES_PLACEHOLDER = '@@PLUGINFILE@@';
