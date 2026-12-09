@@ -31,6 +31,7 @@ Feature: Students work together on the board of a mini app, and teachers moderat
     When I am on the "Chat" "miniapp activity" page logged in as "student1"
     And I switch to "mod_miniapp-frame" class iframe
     And I should see "No grade yet"
+    And I click on "Message" "field"
     And I set the field "Message" to "Hello from Sam"
     And I press "Send"
     Then I should see "Sam Student: Hello from Sam"
@@ -126,6 +127,7 @@ Feature: Students work together on the board of a mini app, and teachers moderat
     When I am on the "Map" "miniapp activity" page logged in as "student1"
     And I switch to "mod_miniapp-frame" class iframe
     And I should see "0 pins"
+    And I click on "Label" "field"
     And I set the field "Label" to "Old oak"
     And I attach "mod/miniapp/backend/collaboration/tests/fixtures/oak.png" to the file input "Photo"
     And I press "Add pin"
@@ -147,7 +149,9 @@ Feature: Students work together on the board of a mini app, and teachers moderat
     When I am on the "Chat" "miniapp activity" page logged in as "teacher1"
     And I switch to "mod_miniapp-frame" class iframe
     And I should see "Not graded" in the "Sam Student" "table_row"
+    And I click on "Grade for Sam Student" "field"
     And I set the field "Grade for Sam Student" to "8"
+    And I click on "Comment for Sam Student" "field"
     And I set the field "Comment for Sam Student" to "Well done"
     And I click on "Save" "button" in the "Sam Student" "table_row"
     Then I should see "Draft" in the "Sam Student" "table_row"
