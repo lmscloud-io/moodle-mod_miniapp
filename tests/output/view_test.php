@@ -97,8 +97,8 @@ final class view_test extends \advanced_testcase {
     }
 
     /**
-     * The page module gets the options of the backend, and the transport the group of the page, 0 for the questionnaire
-     * also under separate groups
+     * The page module gets the course module id as a number, the options of the backend, and the transport the group of
+     * the page, 0 for the questionnaire also under separate groups
      */
     public function test_page_module_options(): void {
         global $DB, $PAGE;
@@ -118,6 +118,7 @@ final class view_test extends \advanced_testcase {
         $doc = new \DOMDocument();
         $doc->loadHTML('<?xml encoding="utf-8"?>' . $html, LIBXML_NOERROR | LIBXML_NOWARNING);
         $config = json_decode($doc->getElementsByTagName('iframe')->item(0)->getAttribute('data-config'), true);
+        $this->assertSame((int)$cm->id, $config['cmid']);
         $this->assertSame([], $config['pagemoduleoptions']);
         $this->assertSame(0, $config['groupid']);
         $this->assertNotEquals(0, groups_get_activity_group($cm));

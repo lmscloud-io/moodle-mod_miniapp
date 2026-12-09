@@ -110,7 +110,7 @@ class view implements \core\output\named_templatable, \renderable {
             }
         }
         $config = [
-            'cmid' => $this->cm->id,
+            'cmid' => (int)$this->cm->id,
             'view' => $this->view,
             'groupid' => $hascontent ? $backend->get_page_group($this->cm) : 0,
             'pagemoduleoptions' => $pagemoduleoptions,
