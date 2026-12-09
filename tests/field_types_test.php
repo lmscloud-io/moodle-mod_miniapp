@@ -33,9 +33,20 @@ final class field_types_test extends \advanced_testcase {
     public function test_check_text(): void {
         $this->assertSame(get_string('fieldtext', 'mod_miniapp'), field_types::check_text('text', 5, null));
         $this->assertSame(get_string('fieldtext', 'mod_miniapp'), field_types::check_text('rawtext', null, 10));
-        $this->assertSame(get_string('fieldtextlimit', 'mod_miniapp', 5), field_types::check_text('rawtext', 'abcdef', 5));
-        $this->assertSame(get_string('fieldtextnotags', 'mod_miniapp'), field_types::check_text('text', 'a <b>', null));
-        $this->assertSame(get_string('fieldtextnotags', 'mod_miniapp'), field_types::check_text('text', 'a </b', 10));
+        $refused = function (string $type, string $value, ?int $limit): string {
+            try {
+                field_types::check_text($type, $value, $limit);
+            } catch (\moodle_exception $e) {
+                return $e->getMessage();
+            }
+            $this->fail('The text must be refused: ' . $value);
+        };
+        $this->assertSame('The text can have at most 5 characters.', $refused('rawtext', 'abcdef', 5));
+        $this->assertSame(
+            'The text cannot contain HTML tags. If you mean "<", put a space after it.',
+            $refused('text', 'a <b>', null)
+        );
+        $this->assertSame(get_string('valuetexttags', 'mod_miniapp'), $refused('text', 'a </b', 10));
 
         $this->assertNull(field_types::check_text('text', 'a < b', 10));
         $this->assertNull(field_types::check_text('text', 'ééééé', 5));
@@ -160,30 +171,38 @@ final class field_types_test extends \advanced_testcase {
         $cat = self::create_draft('cat.jpg', 'meow');
         $exe = self::create_draft('cat.exe', 'meow');
         $image = (object)['accept' => ['image']];
+        $check = function (\stdClass $field, array $file, int $limit): ?string {
+            try {
+                field_types::check_draft($field, $file, $limit);
+            } catch (\moodle_exception $e) {
+                return $e->getMessage();
+            }
+            return null;
+        };
 
-        $this->assertNull(field_types::check_draft($image, ['filename' => 'cat.jpg', 'draftid' => $cat], 0));
-        $this->assertNull(field_types::check_draft((object)['accept' => ['*']], ['filename' => 'cat.exe', 'draftid' => $exe], 0));
+        $this->assertNull($check($image, ['filename' => 'cat.jpg', 'draftid' => $cat], 0));
+        $this->assertNull($check((object)['accept' => ['*']], ['filename' => 'cat.exe', 'draftid' => $exe], 0));
 
         $this->assertSame(
-            get_string('fieldfilenotfound', 'mod_miniapp', 'cat.jpg'),
-            field_types::check_draft($image, ['filename' => 'cat.jpg', 'draftid' => $otherdraft], 0)
+            'The file "cat.jpg" was not found. Upload it again.',
+            $check($image, ['filename' => 'cat.jpg', 'draftid' => $otherdraft], 0)
         );
         $this->assertSame(
-            get_string('fieldfilenotfound', 'mod_miniapp', 'dog.jpg'),
-            field_types::check_draft($image, ['filename' => 'dog.jpg', 'draftid' => $cat], 0)
+            get_string('valuefilenotfound', 'mod_miniapp', 'dog.jpg'),
+            $check($image, ['filename' => 'dog.jpg', 'draftid' => $cat], 0)
         );
         $this->assertSame(
-            get_string('fieldfiletype', 'mod_miniapp', 'cat.exe'),
-            field_types::check_draft($image, ['filename' => 'cat.exe', 'draftid' => $exe], 0)
+            get_string('valuefiletype', 'mod_miniapp', 'cat.exe'),
+            $check($image, ['filename' => 'cat.exe', 'draftid' => $exe], 0)
         );
         $this->assertSame(
-            get_string('fieldfiletoolarge', 'mod_miniapp', ['filename' => 'cat.jpg', 'limit' => display_size(3)]),
-            field_types::check_draft((object)['accept' => ['image'], 'maxbytes' => 3], ['filename' => 'cat.jpg',
+            get_string('valuefiletoolarge', 'mod_miniapp', ['filename' => 'cat.jpg', 'limit' => display_size(3)]),
+            $check((object)['accept' => ['image'], 'maxbytes' => 3], ['filename' => 'cat.jpg',
                 'draftid' => $cat], 0)
         );
         $this->assertSame(
-            get_string('fieldfiletoolarge', 'mod_miniapp', ['filename' => 'cat.jpg', 'limit' => display_size(2)]),
-            field_types::check_draft($image, ['filename' => 'cat.jpg', 'draftid' => $cat], 2)
+            get_string('valuefiletoolarge', 'mod_miniapp', ['filename' => 'cat.jpg', 'limit' => display_size(2)]),
+            $check($image, ['filename' => 'cat.jpg', 'draftid' => $cat], 2)
         );
     }
 

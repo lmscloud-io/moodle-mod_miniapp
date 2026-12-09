@@ -51,11 +51,11 @@ final class items_test extends \advanced_testcase {
      */
     public static function values_provider(): array {
         $field = fn(string $error) => 'Field "f": ' . $error;
-        $notags = 'expected text without HTML tags: "<" cannot be followed by a letter, "/", "!" or "?"';
+        $notags = 'The text cannot contain HTML tags. If you mean "<", put a space after it.';
         return [
             'text' => [['type' => 'text', 'limit' => 5], 'a < b', 'a < b'],
-            'text with a tag' => [['type' => 'text'], 'a <b>bold</b>', $field($notags)],
-            'text too long' => [['type' => 'text', 'limit' => 5], 'abcdef', $field('expected a string of at most 5 characters')],
+            'text with a tag' => [['type' => 'text'], 'a <b>bold</b>', $notags],
+            'text too long' => [['type' => 'text', 'limit' => 5], 'abcdef', 'The text can have at most 5 characters.'],
             'text not a string' => [['type' => 'text'], 5, $field('expected a string')],
             'blank text' => [['type' => 'text'], '  ', null],
             'html' => [['type' => 'html'], '<p>Hi<script>alert(1)</script></p>', '<p>Hi</p>'],
@@ -63,8 +63,8 @@ final class items_test extends \advanced_testcase {
             'int' => [['type' => 'int', 'min' => 0, 'max' => 63], 63, 63],
             'int with a fraction' => [['type' => 'int'], 3.5, $field('expected a whole number')],
             'int as a string' => [['type' => 'int'], '3', $field('expected a whole number')],
-            'int below min' => [['type' => 'int', 'min' => 0], -1, $field('expected a number not less than 0')],
-            'int above max' => [['type' => 'int', 'max' => 63], 64, $field('expected a number not greater than 63')],
+            'int below min' => [['type' => 'int', 'min' => 0], -1, 'The number must be at least 0.'],
+            'int above max' => [['type' => 'int', 'max' => 63], 64, 'The number must be at most 63.'],
             'number' => [['type' => 'number', 'min' => 0], 2.5, 2.5],
             'number as a string' => [['type' => 'number'], '2.5', $field('expected a number')],
             'bool' => [['type' => 'bool'], false, false],
@@ -78,7 +78,7 @@ final class items_test extends \advanced_testcase {
                 [['filename' => 'a.txt'], ['filename' => 'b.txt', 'draftid' => 5]]],
             'no files' => [['type' => 'file', 'accept' => ['*']], [], null],
             'too many files' => [['type' => 'file', 'accept' => ['*']], [['filename' => 'a'], ['filename' => 'b']],
-                $field('expected at most 1 files')],
+                'There are too many files: the limit is 1.'],
             'not files' => [['type' => 'file', 'accept' => ['*']], 'a.txt', $field('expected a list of files')],
         ];
     }

@@ -122,7 +122,7 @@ final class backend_test extends \advanced_testcase {
         // Text answers have at most 255 characters by default, counted as characters, not bytes.
         $save = fn(array $answers) => self::call($miniapp, $cm, 'student', 'save', ['answers' => $answers]);
         $this->assertSame(str_repeat('é', 255), $save(['why' => str_repeat('é', 255)])['attempt']['answers']['why']);
-        $this->assert_error('invalidanswer', fn() => $save(['why' => str_repeat('é', 256)]));
+        $this->assert_error('valuetexttoolong', fn() => $save(['why' => str_repeat('é', 256)]));
         self::call($miniapp, $cm, 'student', 'save', ['answers' => ['why' => 'Crunchy']]);
         $this->assert_error('unknownquestion', fn() => self::call($miniapp, $cm, 'student', 'save', ['answers' => ['q9' => 1]]));
         $this->assert_error('invaliddata', fn() => self::call($miniapp, $cm, 'student', 'save', ['finish' => 'yes']));
@@ -242,8 +242,30 @@ final class backend_test extends \advanced_testcase {
         $save = fn(array $answers) => self::call($miniapp, $cm, 'student', 'save', ['answers' => $answers]);
         $state = $save(['long' => str_repeat('a', 300), 'short' => 'abc']);
         $this->assertSame(300, strlen($state['attempt']['answers']['long']));
-        $this->assert_error('invalidanswer', fn() => $save(['long' => str_repeat('a', 301)]));
-        $this->assert_error('invalidanswer', fn() => $save(['short' => 'abcd']));
+        $this->assert_error('valuetexttoolong', fn() => $save(['long' => str_repeat('a', 301)]));
+        $this->assert_error('valuetexttoolong', fn() => $save(['short' => 'abcd']));
+    }
+
+    /**
+     * A number outside the limits of its question, or between its steps, is refused with a message for the user
+     */
+    public function test_number_answers(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $course = $this->getDataGenerator()->create_course();
+        $this->setUser($this->getDataGenerator()->create_and_enrol($course, 'student'));
+        $record = $this->getDataGenerator()->create_module('miniapp', ['course' => $course->id, 'backend' => 'questionnaire',
+            'backendconfig' => '{"questions": [{"id": "n", "type": "number", "min": 1, "max": 5, "step": 0.5}]}']);
+        $miniapp = $DB->get_record('miniapp', ['id' => $record->id]);
+        $cm = get_fast_modinfo($course)->get_cm($record->cmid);
+        $save = fn(mixed $answer) => self::call($miniapp, $cm, 'student', 'save', ['answers' => ['n' => $answer]]);
+
+        $this->assertSame(4.5, $save(4.5)['attempt']['answers']['n']);
+        $this->assert_error('valuenumbermin', fn() => $save(0.5));
+        $this->assert_error('valuenumbermax', fn() => $save(5.5));
+        $this->assert_error('valuenumberstep', fn() => $save(1.2));
+        $this->assert_error('invalidanswer', fn() => $save('3'));
+        $this->assertSame('The number must be at least 1.', get_string('valuenumbermin', 'mod_miniapp', 1));
     }
 
     /**
@@ -266,7 +288,7 @@ final class backend_test extends \advanced_testcase {
 
         // Plain text: a "<" that starts a tag, an end tag, a comment or a declaration is rejected.
         foreach (['<b>bold</b>', 'a</p', '<!-- note', '<?xml', '<img src=x onerror=alert(1)', 'x<y'] as $answer) {
-            $this->assert_error('invalidanswer', fn() => $save(['plain' => $answer]));
+            $this->assert_error('valuetexttags', fn() => $save(['plain' => $answer]));
         }
         $this->assertSame('x < 5, a<5 and <3 & more', $save(['plain' => 'x < 5, a<5 and <3 & more'])['plain']);
 
@@ -284,7 +306,7 @@ final class backend_test extends \advanced_testcase {
         // The limit counts the answer as sent: 70 "&" are accepted, and still there when the answers are read again.
         $this->assertSame(str_repeat('&amp;', 70), $save(['rich' => str_repeat('&', 70)])['rich']);
         $this->assertSame(str_repeat('&amp;', 70), self::call($miniapp, $cm, 'student', 'start')['attempt']['answers']['rich']);
-        $this->assert_error('invalidanswer', fn() => $save(['rich' => str_repeat('a', 71)]));
+        $this->assert_error('valuetexttoolong', fn() => $save(['rich' => str_repeat('a', 71)]));
 
         // Raw text: kept exactly, spaces included; only an empty string is no answer.
         $this->assertSame('  <b>raw</b> & more ', $save(['raw' => '  <b>raw</b> & more '])['raw']);
@@ -1510,23 +1532,26 @@ final class backend_test extends \advanced_testcase {
         self::save_photo($miniapp, $cm, [['draftid' => self::create_draft('cat.jpg'), 'filename' => 'cat.jpg']]);
 
         $text = self::create_draft('notes.txt');
+        // The user gets a message about the file they chose; a wrong answer from the app names the question.
         $cases = [
-            'type' => [['draftid' => self::create_draft('cat.jpg'), 'filename' => 'cat.jpg'],
-                ['draftid' => $text, 'filename' => 'notes.txt']],
-            'too large' => [['draftid' => self::create_draft('big.jpg', str_repeat('x', 101)), 'filename' => 'big.jpg']],
-            'too many' => [['filename' => 'cat.jpg'], ['draftid' => self::create_draft('a.jpg'), 'filename' => 'a.jpg'],
-                ['draftid' => self::create_draft('b.jpg'), 'filename' => 'b.jpg']],
-            'other user' => [['draftid' => $otherdraft, 'filename' => 'theirs.jpg']],
-            'unknown' => [['filename' => 'nothere.jpg']],
-            'not a list' => 'cat.jpg',
-            'no filename' => [['draftid' => $text]],
+            'type' => ['valuefiletype', [['draftid' => self::create_draft('cat.jpg'), 'filename' => 'cat.jpg'],
+                ['draftid' => $text, 'filename' => 'notes.txt']]],
+            'too large' => ['valuefiletoolarge',
+                [['draftid' => self::create_draft('big.jpg', str_repeat('x', 101)), 'filename' => 'big.jpg']]],
+            'too many' => ['valuefilestoomany', [['filename' => 'cat.jpg'],
+                ['draftid' => self::create_draft('a.jpg'), 'filename' => 'a.jpg'],
+                ['draftid' => self::create_draft('b.jpg'), 'filename' => 'b.jpg']]],
+            'other user' => ['valuefilenotfound', [['draftid' => $otherdraft, 'filename' => 'theirs.jpg']]],
+            'unknown' => ['valuefilenotfound', [['filename' => 'nothere.jpg']]],
+            'not a list' => ['invalidanswer', 'cat.jpg'],
+            'no filename' => ['invalidanswer', [['draftid' => $text]]],
         ];
-        foreach ($cases as $name => $files) {
+        foreach ($cases as $name => [$errorcode, $files]) {
             try {
                 self::save_photo($miniapp, $cm, $files);
                 $this->fail('Exception expected: ' . $name);
             } catch (\moodle_exception $e) {
-                $this->assertSame('invalidanswer', $e->errorcode, $name);
+                $this->assertSame($errorcode, $e->errorcode, $name);
             }
         }
         $attemptid = (int)submissions::get_last($cm, $student->id)->id;
@@ -1581,7 +1606,7 @@ final class backend_test extends \advanced_testcase {
         $state = self::call($miniapp, $cm, 'student', 'save', ['answers' => ['photo' => $answers['photo']], 'finish' => true]);
         $this->assertSame('cat.jpg', $state['attempt']['answers']['photo'][0]['filename']);
         $this->assertFalse($DB->record_exists('miniapp_submission', []));
-        $this->assert_error('invalidanswer', fn() => self::save_photo($miniapp, $cm, [['filename' => 'cat.jpg']]));
+        $this->assert_error('valuefilenotfound', fn() => self::save_photo($miniapp, $cm, [['filename' => 'cat.jpg']]));
     }
 
     /**

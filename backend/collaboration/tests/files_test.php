@@ -179,30 +179,32 @@ final class files_test extends \advanced_testcase {
         $draft = $this->upload('c.txt');
 
         $this->assertSame(
-            self::field_error('photo', self::str('valuefilestoomany', 2)),
+            get_string('valuefilestoomany', 'mod_miniapp', 2),
             $write([$draft, $this->upload('d.txt'), $this->upload('e.txt')])
         );
         $this->assertSame(
-            self::field_error('photo', get_string('fieldfiletype', 'mod_miniapp', 'f.png')),
+            get_string('valuefiletype', 'mod_miniapp', 'f.png'),
             $write([$this->upload('f.png')])
         );
-        $this->assertSame(self::field_error('photo', get_string('fieldfiletoolarge', 'mod_miniapp', ['filename' => 'g.txt',
-            'limit' => display_size(10)])), $write([$this->upload('g.txt', '12345678901')]));
         $this->assertSame(
-            self::field_error('photo', get_string('fieldfilenotfound', 'mod_miniapp', 'o.txt')),
+            get_string('valuefiletoolarge', 'mod_miniapp', ['filename' => 'g.txt', 'limit' => display_size(10)]),
+            $write([$this->upload('g.txt', '12345678901')])
+        );
+        $this->assertSame(
+            get_string('valuefilenotfound', 'mod_miniapp', 'o.txt'),
             $write([$othersdraft])
         );
         $this->assertSame(
-            self::field_error('photo', get_string('fieldfilenotfound', 'mod_miniapp', 'zzz.txt')),
+            get_string('valuefilenotfound', 'mod_miniapp', 'zzz.txt'),
             $write([['filename' => 'zzz.txt']], $item['id'])
         );
         $this->assertSame(
-            self::field_error('scan', get_string('fieldfilenotfound', 'mod_miniapp', 'a.txt')),
+            get_string('valuefilenotfound', 'mod_miniapp', 'a.txt'),
             $this->refused('write', ['collection' => 'board', 'id' => $item['id'],
                 'values' => ['scan' => [['filename' => 'a.txt']]]])
         );
         $this->assertSame(
-            self::field_error('photo', get_string('fieldfilenotfound', 'mod_miniapp', 'a.txt')),
+            get_string('valuefilenotfound', 'mod_miniapp', 'a.txt'),
             $write([['filename' => 'a.txt']])
         );
         $this->assertSame(self::field_error('photo', self::str('valuefiles')), $write(['a.txt']));

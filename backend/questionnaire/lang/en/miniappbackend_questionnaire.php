@@ -27,12 +27,8 @@ defined('MOODLE_INTERNAL') || die();
 
 $string['answerchoice'] = 'expected one of the ids of its options';
 $string['answerfile'] = 'expected a list of files, each as miniapp.upload() or the attempt gave it, with its "filename"';
-$string['answerfiletoomany'] = 'expected at most {$a} files';
 $string['answermultiple'] = 'expected a list of ids of its options';
 $string['answernumber'] = 'expected a number';
-$string['answernumbermax'] = 'expected a number not greater than {$a}';
-$string['answernumbermin'] = 'expected a number not less than {$a}';
-$string['answernumberstep'] = 'expected a number in steps of {$a}';
 $string['answersmissing'] = 'Answer the required questions before finishing: {$a}.';
 $string['confignotobject'] = 'The configuration must be a JSON object.';
 $string['configquestion'] = 'Question {$a->question}: {$a->error}';

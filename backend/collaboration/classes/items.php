@@ -91,19 +91,18 @@ class items {
      * @param \stdClass $field
      * @param mixed $value
      * @return array[]|null the files, see field_types::parse_files(); null for none
-     * @throws \moodle_exception fieldvalue
+     * @throws \moodle_exception fieldvalue, or valuefilestoomany for the user
      */
     protected static function clean_files(string $id, \stdClass $field, mixed $value): ?array {
         if ($value === null || $value === []) {
             return null;
         }
         $files = field_types::parse_files($value);
-        $maxfiles = field_types::get_maxfiles($field);
-        $str = fn(string $identifier, mixed $a = null) => get_string($identifier, 'miniappbackend_collaboration', $a);
-        $error = $files === null ? $str('valuefiles') : (count($files) > $maxfiles ? $str('valuefilestoomany', $maxfiles) : null);
-        if ($error !== null) {
-            throw new \moodle_exception('fieldvalue', 'miniappbackend_collaboration', '', ['field' => $id, 'error' => $error]);
+        if ($files === null) {
+            $a = ['field' => $id, 'error' => get_string('valuefiles', 'miniappbackend_collaboration')];
+            throw new \moodle_exception('fieldvalue', 'miniappbackend_collaboration', '', $a);
         }
+        field_types::check_maxfiles($field, $files);
         return $files;
     }
 
@@ -124,15 +123,14 @@ class items {
      * @param \cm_info $cm
      * @param \stdClass $collection
      * @param array $values as clean_values() returned them
-     * @throws \moodle_exception fieldvalue
+     * @throws \moodle_exception with a message for the user, see field_types::check_draft()
      */
     public static function check_uploads(\cm_info $cm, \stdClass $collection, array $values): void {
         $limit = self::get_file_limit($cm);
         foreach (config::get_file_fields($collection) as $id => $field) {
             foreach ($values[$id] ?? [] as $file) {
-                if (isset($file['draftid']) && ($error = field_types::check_draft($field, $file, $limit)) !== null) {
-                    $a = ['field' => (string)$id, 'error' => $error];
-                    throw new \moodle_exception('fieldvalue', 'miniappbackend_collaboration', '', $a);
+                if (isset($file['draftid'])) {
+                    field_types::check_draft($field, $file, $limit);
                 }
             }
         }
@@ -186,7 +184,7 @@ class items {
      * @param string[] $previous the files that the row of the item lists, in any state
      * @param int $quota the quota of each user in the activity, in bytes
      * @return array the values, with each upload as its filename in the item
-     * @throws \moodle_exception fieldvalue for a kept file that the field of the item does not list, quotaexceeded
+     * @throws \moodle_exception valuefilenotfound for a kept file that the field of the item does not list, quotaexceeded
      */
     public static function store_files(
         board_change $change,
@@ -205,9 +203,7 @@ class items {
             foreach ($values[$id] ?? [] as $i => $file) {
                 if (!isset($file['draftid'])) {
                     if (!in_array($file['filename'], $keepable, true)) {
-                        $error = get_string('fieldfilenotfound', 'mod_miniapp', $file['filename']);
-                        $a = ['field' => (string)$id, 'error' => $error];
-                        throw new \moodle_exception('fieldvalue', 'miniappbackend_collaboration', '', $a);
+                        throw new \moodle_exception('valuefilenotfound', 'mod_miniapp', '', $file['filename']);
                     }
                     continue;
                 }
@@ -263,7 +259,8 @@ class items {
      *
      * @param \stdClass $field
      * @param mixed $value not null
-     * @return string|null the problem, null if the value is valid
+     * @return string|null the problem with a value that the app sent, to show with the field; null if the value is valid
+     * @throws \moodle_exception with a message for the user: a text too long or with tags, a number beyond its limits
      */
     protected static function check_value(\stdClass $field, mixed $value): ?string {
         $str = fn(string $identifier, mixed $a = null) => get_string($identifier, 'miniappbackend_collaboration', $a);
@@ -276,12 +273,7 @@ class items {
                 if (!is_int($value) && !is_float($value)) {
                     return $str('valuenumber');
                 }
-                if (isset($field->min) && $value < $field->min) {
-                    return $str('valuemin', $field->min);
-                }
-                if (isset($field->max) && $value > $field->max) {
-                    return $str('valuemax', $field->max);
-                }
+                field_types::check_number($value, $field);
                 return null;
             case config::TYPE_BOOL:
                 return is_bool($value) ? null : $str('valuebool');

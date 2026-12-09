@@ -68,19 +68,50 @@ class field_types {
      * @param string $type one of TEXT_TYPES
      * @param mixed $value
      * @param int|null $limit the most characters, null for no check
-     * @return string|null null if the value is valid, otherwise what was expected, to show in an error
+     * @return string|null null if the value is valid; what was expected when the app did not send a string, to show in
+     *     an error with the field
+     * @throws \moodle_exception valuetexttoolong, valuetexttags: a message for the user who wrote the text
      */
     public static function check_text(string $type, mixed $value, ?int $limit): ?string {
         if (!is_string($value)) {
             return get_string('fieldtext', 'mod_miniapp');
         }
         if ($limit !== null && \core_text::strlen($value) > $limit) {
-            return get_string('fieldtextlimit', 'mod_miniapp', $limit);
+            throw new \moodle_exception('valuetexttoolong', 'mod_miniapp', '', $limit);
         }
         if ($type === self::TYPE_TEXT && self::has_tag($value)) {
-            return get_string('fieldtextnotags', 'mod_miniapp');
+            throw new \moodle_exception('valuetexttags', 'mod_miniapp');
         }
         return null;
+    }
+
+    /**
+     * Checks a number against its limits
+     *
+     * @param int|float $value
+     * @param \stdClass $field with optional "min" and "max"
+     * @throws \moodle_exception valuenumbermin, valuenumbermax: a message for the user who gave the number
+     */
+    public static function check_number(int|float $value, \stdClass $field): void {
+        if (isset($field->min) && $value < $field->min) {
+            throw new \moodle_exception('valuenumbermin', 'mod_miniapp', '', $field->min);
+        }
+        if (isset($field->max) && $value > $field->max) {
+            throw new \moodle_exception('valuenumbermax', 'mod_miniapp', '', $field->max);
+        }
+    }
+
+    /**
+     * Checks the number of files of a file field
+     *
+     * @param \stdClass $field a valid file field
+     * @param array $files
+     * @throws \moodle_exception valuefilestoomany: a message for the user who chose the files
+     */
+    public static function check_maxfiles(\stdClass $field, array $files): void {
+        if (count($files) > self::get_maxfiles($field)) {
+            throw new \moodle_exception('valuefilestoomany', 'mod_miniapp', '', self::get_maxfiles($field));
+        }
     }
 
     /**
@@ -215,21 +246,21 @@ class field_types {
      * @param \stdClass $field a valid file field
      * @param array $file an upload, as parse_files() gives it, with its draftid
      * @param int $limit the limit of the site and the course, see get_maxbytes()
-     * @return string|null null if the upload is valid, otherwise what was expected, to show in an error
+     * @throws \moodle_exception valuefilenotfound, valuefiletype, valuefiletoolarge: a message for the user who chose
+     *     the file
      */
-    public static function check_draft(\stdClass $field, array $file, int $limit): ?string {
+    public static function check_draft(\stdClass $field, array $file, int $limit): void {
         $draft = app_files::get_draft_file($file['draftid'] ?? 0, $file['filename']);
         if (!$draft) {
-            return get_string('fieldfilenotfound', 'mod_miniapp', $file['filename']);
+            throw new \moodle_exception('valuefilenotfound', 'mod_miniapp', '', $file['filename']);
         }
         if (!(new \core_form\filetypes_util())->is_allowed_file_type($file['filename'], $field->accept)) {
-            return get_string('fieldfiletype', 'mod_miniapp', $file['filename']);
+            throw new \moodle_exception('valuefiletype', 'mod_miniapp', '', $file['filename']);
         }
         $maxbytes = self::get_maxbytes($field, $limit);
         if ($maxbytes > 0 && $draft->get_filesize() > $maxbytes) {
-            return get_string('fieldfiletoolarge', 'mod_miniapp', ['filename' => $file['filename'],
-                'limit' => display_size($maxbytes)]);
+            $a = ['filename' => $file['filename'], 'limit' => display_size($maxbytes)];
+            throw new \moodle_exception('valuefiletoolarge', 'mod_miniapp', '', $a);
         }
-        return null;
     }
 }

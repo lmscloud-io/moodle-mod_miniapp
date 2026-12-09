@@ -918,32 +918,11 @@ MD;
                 ['id' => $question->id, 'expected' => get_string('answernumber', 'miniappbackend_questionnaire')]
             );
         }
-        if (isset($question->min) && $value < $question->min) {
-            throw new \moodle_exception(
-                'invalidanswer',
-                'miniappbackend_questionnaire',
-                '',
-                ['id' => $question->id, 'expected' => get_string('answernumbermin', 'miniappbackend_questionnaire', $question->min)]
-            );
-        }
-        if (isset($question->max) && $value > $question->max) {
-            throw new \moodle_exception(
-                'invalidanswer',
-                'miniappbackend_questionnaire',
-                '',
-                ['id' => $question->id, 'expected' => get_string('answernumbermax', 'miniappbackend_questionnaire', $question->max)]
-            );
-        }
+        field_types::check_number($value, $question);
         if (isset($question->step)) {
             $steps = ($value - ($question->min ?? 0)) / $question->step;
             if (abs($steps - round($steps)) > 1e-9) {
-                $expected = get_string('answernumberstep', 'miniappbackend_questionnaire', $question->step);
-                throw new \moodle_exception(
-                    'invalidanswer',
-                    'miniappbackend_questionnaire',
-                    '',
-                    ['id' => $question->id, 'expected' => $expected]
-                );
+                throw new \moodle_exception('valuenumberstep', 'mod_miniapp', '', $question->step);
             }
         }
         return $value;
@@ -959,7 +938,8 @@ MD;
      * @param mixed $value
      * @param bool $stored whether the answer is stored, see clean_answer()
      * @return string|null the answer, or null if it is empty
-     * @throws \moodle_exception if the answer is not valid for the question
+     * @throws \moodle_exception invalidanswer if the answer is not a string; a message for the user if the text is too
+     *     long or has tags
      */
     protected function clean_text_answer(\stdClass $question, mixed $value, bool $stored): ?string {
         $error = function (string $expected) use ($question): \moodle_exception {
@@ -985,7 +965,7 @@ MD;
      * @param mixed $value
      * @param bool $stored whether the answer is stored, see clean_answer(); the number of files is not checked again
      * @return array[]|null the files, each with filename and, for an upload or in a preview, draftid; null for none
-     * @throws \moodle_exception if the answer is not a list of files, or has too many
+     * @throws \moodle_exception invalidanswer if the answer is not a list of files; valuefilestoomany for the user
      */
     protected function clean_file_answer(\stdClass $question, mixed $value, bool $stored): ?array {
         $error = function (string $identifier, mixed $a = null) use ($question): \moodle_exception {
@@ -997,8 +977,8 @@ MD;
         if ($files === null) {
             throw $error('answerfile');
         }
-        if (!$stored && count($files) > field_types::get_maxfiles($question)) {
-            throw $error('answerfiletoomany', field_types::get_maxfiles($question));
+        if (!$stored) {
+            field_types::check_maxfiles($question, $files);
         }
         return $files ?: null;
     }
@@ -1016,7 +996,7 @@ MD;
      * @param \stdClass[] $changed the questions whose answers the app sent
      * @param int|null $attemptid the stored attempt, null in a preview
      * @return array the answers, where the uploads became files of the attempt
-     * @throws \moodle_exception if a file is not found, or its type or size is not accepted
+     * @throws \moodle_exception with a message for the user if a file is not found, or its type or size is not accepted
      */
     protected function store_files(\cm_info $cm, config $config, array $answers, array $changed, ?int $attemptid): array {
         $existing = $attemptid ? app_files::get_files($cm, $attemptid) : [];
@@ -1027,14 +1007,9 @@ MD;
             }
             foreach ($answers[$question->id] as $file) {
                 if (isset($file['draftid'])) {
-                    $expected = field_types::check_draft($question, $file, $limit);
-                } else {
-                    $expected = isset($existing[$file['filename']]) ? null
-                        : get_string('fieldfilenotfound', 'mod_miniapp', $file['filename']);
-                }
-                if ($expected !== null) {
-                    throw new \moodle_exception('invalidanswer', 'miniappbackend_questionnaire', '', ['id' => $question->id,
-                        'expected' => $expected]);
+                    field_types::check_draft($question, $file, $limit);
+                } else if (!isset($existing[$file['filename']])) {
+                    throw new \moodle_exception('valuefilenotfound', 'mod_miniapp', '', $file['filename']);
                 }
             }
         }
