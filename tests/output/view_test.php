@@ -67,7 +67,8 @@ final class view_test extends \advanced_testcase {
     }
 
     /**
-     * The frame can download files, and the page knows how large a recording may be, or why the user cannot upload
+     * The frame can download files, and the page knows how large a recording may be, or why the user cannot upload;
+     * an app without a backend gets no user pictures, and the view creates no file key for it
      */
     public function test_frame_uploads(): void {
         global $DB, $PAGE;
@@ -91,6 +92,8 @@ final class view_test extends \advanced_testcase {
         $this->assertFalse($frame->hasAttribute('allow'));
         $config = json_decode($frame->getAttribute('data-config'), true);
         $this->assertSame([0, get_string('uploadnotaccepted', 'mod_miniapp')], [$config['uploadlimit'], $config['uploaderror']]);
+        $this->assertSame('', $config['userpictureurl']);
+        $this->assertFalse($DB->record_exists('user_private_key', ['script' => constants::APP_FILES_KEY_SCRIPT]));
 
         $backendconfig = json_encode(['questions' => [['id' => 'q', 'type' => 'file', 'accept' => ['*'], 'maxbytes' => 10]]]);
         $frame = $render(['backend' => 'questionnaire', 'backendconfig' => $backendconfig]);

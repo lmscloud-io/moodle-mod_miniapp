@@ -127,7 +127,10 @@ class helper {
         }
         if (array_key_exists('backend', $params) || array_key_exists('backendconfig', $params)) {
             $backend = backend::create((object)['backend' => $params['backend'] ?? $moduleinfo->backend ?? '']);
-            $error = $backend->validate_config($params['backendconfig'] ?? (string)($moduleinfo->backendconfig ?? ''));
+            $error = $backend->validate_config(
+                $params['backendconfig'] ?? (string)($moduleinfo->backendconfig ?? ''),
+                (int)($moduleinfo->instance ?? 0)
+            );
             if ($error !== null) {
                 throw new \moodle_exception('generalexceptionmessage', 'error', '', $error);
             }

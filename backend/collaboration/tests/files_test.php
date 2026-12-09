@@ -150,10 +150,15 @@ final class files_test extends \advanced_testcase {
             'values' => ['photo' => [['filename' => 'b.txt'], $this->upload('b.txt')]]]);
         $this->assertSame(['b.txt', 'b (1).txt'], array_column($item['values']['photo'], 'filename'));
         $this->assertSame(['b (1).txt', 'b.txt'], $this->stored($item['id']));
+        $item = $this->ok('write', ['collection' => 'board', 'id' => $item['id'],
+            'values' => ['photo' => [$this->upload('b.txt'), ['filename' => 'b.txt']]]]);
+        $this->assertSame(['b (2).txt', 'b.txt'], array_column($item['values']['photo'], 'filename'));
+        $this->assertSame(['b (2).txt', 'b.txt'], $this->stored($item['id']));
 
-        // A change without the field keeps the files; null removes them all.
+        // A change without the field keeps the files; null removes them all, also when one of them is gone already.
         $this->ok('write', ['collection' => 'board', 'id' => $item['id'], 'values' => ['t' => 'two']]);
-        $this->assertSame(['b (1).txt', 'b.txt'], $this->stored($item['id']));
+        $this->assertSame(['b (2).txt', 'b.txt'], $this->stored($item['id']));
+        app_files::get_files($this->cm, $item['id'], constants::ITEM_FILEAREA)['b (2).txt']->delete();
         $item = $this->ok('write', ['collection' => 'board', 'id' => $item['id'], 'values' => ['photo' => null]]);
         $this->assertSame(['t' => 'two'], $item['values']);
         $this->assertSame([], $this->stored($item['id']));

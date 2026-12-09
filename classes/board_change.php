@@ -71,8 +71,8 @@ class board_change {
      * Writes an item: inserts it, or updates the item with this key
      *
      * The user becomes the author. A new item, or one in place of a deleted or hidden item, gets the user as its
-     * creator and is active. In place of a hidden item, the log before this write stays hidden from the users who
-     * cannot view the submissions.
+     * creator and the time as its creation time, and is active. In place of a hidden item, the log before this write
+     * stays hidden from the users who cannot view the submissions.
      *
      * @param string $collection
      * @param string $itemkey
@@ -95,6 +95,9 @@ class board_change {
             'timestate' => 0,
             'timemodified' => $now,
         ];
+        if ($replaced) {
+            $values['timecreated'] = $now;
+        }
         if ($item && (int)$item->state === constants::ITEM_HIDDEN) {
             $values['loghiddenseq'] = (int)$this->board->seq;
         }
@@ -109,7 +112,6 @@ class board_change {
             'collection' => $collection,
             'itemkey' => $itemkey,
             'loghiddenseq' => 0,
-            'timecreated' => $now,
         ] + $values);
         $item->id = $DB->insert_record('miniapp_item', $item);
         return $item;

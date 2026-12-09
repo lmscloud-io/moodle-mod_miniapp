@@ -47,6 +47,7 @@ $string['collectionwrite'] = '"write" must be a non-empty list of different entr
 $string['configcollection'] = 'Collection {$a->collection}: {$a->error}';
 $string['configcollections'] = '"collections" must be a list of collections.';
 $string['configinitialdata'] = 'The initial data could have {$a->size} characters, more than {$a->max}: lower "preload" or the "limit" of the preloaded text fields, or leave fields out with "preloadfields".';
+$string['configitems'] = 'The collection "{$a}" has items, so it keeps its fields, their types and its "key". Clear it on every board first.';
 $string['confignotobject'] = 'The configuration must be a JSON object.';
 $string['configunknownkey'] = 'Unknown key "{$a->key}" in the configuration. The allowed keys are: {$a->allowed}.';
 $string['configuserquota'] = '"userquota" must be a whole number of bytes from 1 to {$a}.';

@@ -97,6 +97,8 @@ class view implements \core\output\named_templatable, \renderable {
 
         $content = (string)($this->view === constants::VIEW_TEACHER ? $this->miniapp->teachercontent : $this->miniapp->content);
         $hascontent = trim($content) !== '';
+        // Only the data of a backend has user ids.
+        $userpictures = $hascontent && get_class($backend) !== backend::class;
         $nonce = random_string(32);
         $pagemoduleoptions = $hascontent ? $backend->get_page_module_options($this->cm, $this->view) : [];
         $initdata = $hascontent ? $backend->get_init_data($this->cm, $this->view) : null;
@@ -120,7 +122,7 @@ class view implements \core\output\named_templatable, \renderable {
             'initdata' => files::rewrite_urls_in_data($initdata, $this->cm),
             'uploadlimit' => $uploadlimit,
             'uploaderror' => $uploaderror,
-            'userpictureurl' => $hascontent ? \moodle_url::make_file_url('/mod/miniapp/file.php', '/' . $this->cm->id . '/'
+            'userpictureurl' => $userpictures ? \moodle_url::make_file_url('/mod/miniapp/file.php', '/' . $this->cm->id . '/'
                 . app_files::get_key($this->cm) . '/user/')->out(false) : '',
         ];
 

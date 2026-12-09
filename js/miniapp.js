@@ -276,7 +276,7 @@
 
         /**
          * The URL of the profile picture of a user, for an img element in the app; the default picture of the site
-         * for a user without one, or whose picture the current user cannot view.
+         * for a user without one, or whose picture the current user cannot view. Only an app with a backend has it.
          *
          * @param {number} userid Id of a user in the data of the backend
          * @param {string} size "f1" for 100 pixels, "f2" for 35 pixels or "f3" for 512 pixels
@@ -285,6 +285,9 @@
         userpicture: (userid, size = 'f1') => {
             if (userpictureurl === null) {
                 throw new Error('Call miniapp.userpicture() after miniapp.ready() resolves.');
+            }
+            if (userpictureurl === '') {
+                throw new Error('miniapp.userpicture() needs a backend, which gives the user ids.');
             }
             if (!Number.isInteger(userid) || userid <= 0 || !['f1', 'f2', 'f3'].includes(size)) {
                 throw new Error('miniapp.userpicture() needs the id of a user and the size "f1", "f2" or "f3".');

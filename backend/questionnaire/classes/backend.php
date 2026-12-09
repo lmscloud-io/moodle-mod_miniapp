@@ -257,7 +257,7 @@ MD;
     }
 
     #[\Override]
-    public function validate_config(string $config): ?string {
+    public function validate_config(string $config, int $miniappid = 0): ?string {
         try {
             config::parse($config);
         } catch (\moodle_exception $e) {

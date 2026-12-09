@@ -200,7 +200,7 @@ class field_types {
             if (!is_string($filename) || $filename === '' || ($draftid !== null && !is_int($draftid))) {
                 return null;
             }
-            if ($draftid === null && isset($kept[$filename])) {
+            if ($draftid === null && !empty($kept[$filename])) {
                 continue;
             }
             $kept[$filename] = $draftid === null;

@@ -42,7 +42,7 @@ final class moderation_test extends \advanced_testcase {
     const CONFIG = '{"collections": [
         {"id": "notes", "fields": {"t": {"type": "text"}}, "write": ["participants", "contributors"],
          "visible": ["t", "author", "creator"]},
-        {"id": "secret", "fields": {"t": {"type": "text"}}, "visible": ["t"]}
+        {"id": "secret", "fields": {"t": {"type": "text"}}, "maxitems": 1, "visible": ["t"]}
     ]}';
 
     /** @var \stdClass */
@@ -256,6 +256,30 @@ final class moderation_test extends \advanced_testcase {
         $this->setUser($editingteacher);
         $this->assertTrue($this->ok('hide', ['collection' => 'notes', 'id' => $note['id']], $groupa)['hidden']);
         $this->assertTrue($this->ok('lock', ['locked' => true], $groupa)['locked']);
+    }
+
+    /**
+     * Showing an item again is refused while its collection is full
+     */
+    public function test_unhide_full(): void {
+        $student = $this->getDataGenerator()->create_and_enrol($this->course, 'student');
+        $teacher = $this->getDataGenerator()->create_and_enrol($this->course, 'editingteacher');
+        $this->setUser($student);
+        $first = $this->ok('write', ['collection' => 'secret', 'values' => ['t' => 'a']]);
+        $this->setUser($teacher);
+        $this->ok('hide', ['collection' => 'secret', 'id' => $first['id']]);
+        $this->setUser($student);
+        $second = $this->ok('write', ['collection' => 'secret', 'values' => ['t' => 'b']]);
+
+        $this->setUser($teacher);
+        $this->assertSame(
+            self::str('maxitems', ['collection' => 'secret', 'max' => 1]),
+            $this->refused('unhide', ['collection' => 'secret', 'id' => $first['id']])
+        );
+        $this->setUser($student);
+        $this->ok('delete', ['collection' => 'secret', 'id' => $second['id']]);
+        $this->setUser($teacher);
+        $this->assertSame(['t' => 'a'], $this->ok('unhide', ['collection' => 'secret', 'id' => $first['id']])['values']);
     }
 
     /**

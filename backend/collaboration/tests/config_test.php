@@ -16,6 +16,10 @@
 
 namespace miniappbackend_collaboration;
 
+use mod_miniapp\board_change;
+use mod_miniapp\boards;
+use mod_miniapp\constants;
+
 #[\PHPUnit\Framework\Attributes\CoversClass(\miniappbackend_collaboration\config::class)]
 /**
  * Tests for the configuration of the collaboration backend
@@ -191,6 +195,15 @@ final class config_test extends \advanced_testcase {
             (object)['type' => 'file', 'accept' => ['web_image'], 'maxfiles' => 3],
             config::get_file_fields($gallery)['photo']
         );
+
+        // Options and field ids that PHP compares as equal numbers are different strings.
+        $config = config::parse(json_encode(['collections' => [[
+            'id' => 'votes',
+            'fields' => ['1' => ['type' => 'choice', 'options' => ['1', '1.0', '01']], '01' => ['type' => 'int']],
+            'key' => ['1', '01'],
+            'visible' => ['1', '01'],
+        ]]]));
+        $this->assertSame(['1', '1.0', '01'], $config->get_collection('votes')->fields[1]->options);
     }
 
     /**
@@ -366,5 +379,105 @@ final class config_test extends \advanced_testcase {
             'visible' => ['t'], 'maxitems' => $maxitems]]]);
         $this->assertSame(50, config::parse($config(50))->collections['c']->preload);
         $this->assertSame(200, config::parse($config(500))->collections['c']->preload);
+    }
+
+    /**
+     * A collection with items keeps its fields, their types and its key until it is cleared; the other collections
+     * and a new activity change freely
+     */
+    public function test_change_with_items(): void {
+        $this->resetAfterTest();
+        $config = ['collections' => [
+            ['id' => 'notes', 'fields' => ['t' => ['type' => 'rawtext'], 'n' => ['type' => 'int']], 'visible' => ['t', 'n']],
+            ['id' => 'pins', 'fields' => ['t' => ['type' => 'text']], 'visible' => ['t']],
+        ]];
+        $course = $this->getDataGenerator()->create_course();
+        $miniapp = $this->getDataGenerator()->create_module('miniapp', ['course' => $course->id,
+            'backend' => 'collaboration', 'backendconfig' => json_encode($config)]);
+        $cm = get_fast_modinfo($course)->get_cm($miniapp->cmid);
+        $backend = backend::create((object)['backend' => 'collaboration']);
+        $validate = function (callable $change, int $miniappid) use ($backend, $config): ?string {
+            $collections = $config['collections'];
+            $change($collections);
+            return $backend->validate_config(json_encode(['collections' => $collections]), $miniappid);
+        };
+        $changes = [
+            'type' => fn(array &$c) => $c[0]['fields']['t']['type'] = 'html',
+            'removed field' => function (array &$c): void {
+                unset($c[0]['fields']['n']);
+                $c[0]['visible'] = ['t'];
+            },
+            'key' => fn(array &$c) => $c[0]['key'] = ['n'],
+            'removed collection' => fn(array &$c) => array_shift($c),
+        ];
+        $allowed = function (array &$c): void {
+            $c[0]['fields']['new'] = ['type' => 'html'];
+            $c[0]['maxitems'] = 5;
+            $c[1]['fields']['t']['type'] = 'html';
+        };
+        $error = get_string('configitems', 'miniappbackend_collaboration', 'notes');
+
+        foreach ($changes as $name => $change) {
+            $this->assertNull($validate($change, $cm->instance), $name);
+        }
+        boards::change($cm, 0, fn(board_change $change) => $change->save_item('notes', 'k1', ['t' => '<b>Hi</b>'], 2));
+        foreach ($changes as $name => $change) {
+            $this->assertSame($error, $validate($change, $cm->instance), $name);
+            $this->assertNull($validate($change, 0), $name);
+        }
+        $this->assertNull($validate($allowed, $cm->instance));
+
+        // A deleted item keeps its values; clearing the collection removes them.
+        boards::change($cm, 0, fn(board_change $change) => $change->set_state(
+            $change->get_item('notes', 'k1'),
+            constants::ITEM_DELETED,
+            2
+        ));
+        $this->assertSame($error, $validate($changes['type'], $cm->instance));
+        boards::change($cm, 0, fn(board_change $change) => $change->clear('notes'));
+        foreach ($changes as $name => $change) {
+            $this->assertNull($validate($change, $cm->instance), $name);
+        }
+    }
+
+    /**
+     * The form and the web services compare a new configuration with the stored one
+     */
+    public function test_change_callers(): void {
+        global $CFG, $PAGE;
+        require_once($CFG->dirroot . '/course/modlib.php');
+        require_once($CFG->dirroot . '/mod/miniapp/mod_form.php');
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        set_config('enableavailability', 0);
+        $config = '{"collections": [{"id": "notes", "fields": {"t": {"type": "rawtext"}}, "visible": ["t"]}]}';
+        $changed = str_replace('rawtext', 'html', $config);
+        $course = $this->getDataGenerator()->create_course();
+        $mod = $this->getDataGenerator()->create_module('miniapp', ['course' => $course->id,
+            'backend' => 'collaboration', 'backendconfig' => $config]);
+        $cm = get_fast_modinfo($course)->get_cm($mod->cmid);
+        boards::change($cm, 0, fn(board_change $change) => $change->save_item('notes', 'k1', ['t' => 'Hi'], 2));
+        $error = get_string('configitems', 'miniappbackend_collaboration', 'notes');
+
+        try {
+            \mod_miniapp\external\helper::apply_settings(
+                (object)['instance' => $mod->id, 'backend' => 'collaboration', 'backendconfig' => $config],
+                ['backendconfig' => $changed],
+                $course->id
+            );
+            $this->fail('The web services must refuse the change');
+        } catch (\moodle_exception $e) {
+            $this->assertSame($error, $e->a);
+        }
+
+        $PAGE->set_course($course);
+        [$cmrecord, , , $data] = get_moduleinfo_data(get_coursemodule_from_id('miniapp', $mod->cmid), $course);
+        \mod_miniapp_mod_form::mock_submit(['backendconfig' => $changed]);
+        $form = new \mod_miniapp_mod_form($data, $data->section, $cmrecord, $course);
+        $form->set_data($data);
+        $form->is_validated();
+        $_POST = [];
+        $mform = (new \ReflectionProperty($form, '_form'))->getValue($form);
+        $this->assertSame($error, $mform->getElementError('backendconfig'));
     }
 }

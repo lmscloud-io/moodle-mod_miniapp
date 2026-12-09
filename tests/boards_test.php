@@ -146,6 +146,7 @@ final class boards_test extends \advanced_testcase {
      * creator
      */
     public function test_save_item_replaces_deleted(): void {
+        global $DB;
         $this->resetAfterTest();
         $cm = $this->create_activity();
         $save = fn(string $key, int $userid) => boards::change(
@@ -154,8 +155,10 @@ final class boards_test extends \advanced_testcase {
             fn(board_change $change) => $change->save_item('notes', $key, ['t' => "$key by $userid"], $userid)
         );
         $save('k1', 5);
+        $DB->set_field('miniapp_item', 'timecreated', 1000, ['itemkey' => 'k1']);
         $item = $save('k1', 6);
-        $this->assertEquals([5, 6, 2, '{"t":"k1 by 6"}'], [$item->creatorid, $item->authorid, $item->seq, $item->data]);
+        $this->assertEquals([5, 6, 2, '{"t":"k1 by 6"}', 1000], [$item->creatorid, $item->authorid, $item->seq, $item->data,
+            $item->timecreated]);
 
         boards::change($cm, 0, fn(board_change $change) => $change->set_state(
             $change->get_item('notes', 'k1'),
@@ -168,6 +171,7 @@ final class boards_test extends \advanced_testcase {
             [$item->creatorid, $item->authorid, $item->state, $item->stateuserid, $item->timestate, $item->loghiddenseq,
                 $item->seq]
         );
+        $this->assertGreaterThan(1000, (int)$item->timecreated);
         $this->assertEquals($item, boards::change($cm, 0, fn(board_change $change) => $change->get_item('notes', 'k1')));
         $this->assertNull(boards::change($cm, 0, fn(board_change $change) => $change->get_item('notes', 'k2')));
     }
@@ -288,6 +292,37 @@ final class boards_test extends \advanced_testcase {
         $board = boards::get_board($cm->instance, 0);
         $this->assertSame(3, boards::count_active($board->id, 'notes'));
         $this->assertSame(1, boards::count_active($board->id, 'votes'));
+    }
+
+    /**
+     * A page never ends inside the items of one change: it stops before them, or has all of them
+     */
+    public function test_read_page(): void {
+        $this->resetAfterTest();
+        $cm = $this->create_activity();
+        foreach (['k1', 'k2', 'k3', 'k4', 'k5'] as $key) {
+            $this->add_item($cm, 'notes', $key, 5);
+        }
+        boards::change($cm, 0, function (board_change $change): void {
+            foreach (['k2', 'k3', 'k4'] as $key) {
+                $change->set_state($change->get_item('notes', $key), constants::ITEM_HIDDEN, 9);
+            }
+        });
+        $this->add_item($cm, 'notes', 'k6', 5);
+        $page = function (array $filters, int $limit) use ($cm): array {
+            $filters['states'] = [constants::ITEM_ACTIVE, constants::ITEM_HIDDEN];
+            $page = boards::read_page($cm->instance, 0, 'notes', $filters, $limit);
+            return [array_column($page['items'], 'itemkey'), $page['more']];
+        };
+
+        $this->assertSame([['k1', 'k5'], true], $page(['since' => 0], 2));
+        $this->assertSame([['k5'], true], $page(['since' => 4], 2));
+        $this->assertSame([['k2', 'k3', 'k4'], true], $page(['since' => 5], 2));
+        $this->assertSame([['k6'], false], $page(['since' => 6], 2));
+        $this->assertSame([['k6'], true], $page([], 2));
+        $this->assertSame([['k4', 'k3', 'k2'], true], $page(['before' => 7], 2));
+        $this->assertSame([['k5', 'k1'], false], $page(['before' => 6], 2));
+        $this->assertSame([['k6', 'k4', 'k3', 'k2', 'k5', 'k1'], false], $page([], 6));
     }
 
     /**

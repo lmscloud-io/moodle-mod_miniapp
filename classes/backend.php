@@ -159,9 +159,10 @@ class backend {
      * Validates the backend configuration
      *
      * @param string $config configuration as entered in the form
+     * @param int $miniappid the activity whose stored configuration it replaces, 0 for a new activity
      * @return string|null error message, or null if the configuration is valid
      */
-    public function validate_config(string $config): ?string {
+    public function validate_config(string $config, int $miniappid = 0): ?string {
         if (trim($config) === '') {
             return null;
         }

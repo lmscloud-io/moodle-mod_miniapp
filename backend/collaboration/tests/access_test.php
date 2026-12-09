@@ -148,6 +148,12 @@ final class access_test extends \advanced_testcase {
         $this->assertSame(0, $backend->get_page_group($cm));
         $this->assertFalse(access::has_board($cm, 0));
         $this->assertTrue(access::is_without_group($cm));
+        // A group without participation does not count.
+        $other = $this->getDataGenerator()->create_group(['courseid' => $this->course->id, 'participation' => 0]);
+        $this->getDataGenerator()->create_group_member(['groupid' => $other->id, 'userid' => $nogroup->id]);
+        $this->login($nogroup);
+        $this->assertSame(0, $backend->get_page_group($cm));
+        $this->assertTrue(access::is_without_group($cm));
 
         // With visible groups, a student in no group reads the board of a group, and still has no group.
         $cm = $this->create_activity(VISIBLEGROUPS);

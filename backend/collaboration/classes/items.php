@@ -248,7 +248,10 @@ class items {
             $change->after_commit(function () use ($contextid, $itemid, $removed) {
                 $fs = get_file_storage();
                 foreach ($removed as $filename) {
-                    $fs->get_file($contextid, 'mod_miniapp', constants::ITEM_FILEAREA, $itemid, '/', $filename)?->delete();
+                    $file = $fs->get_file($contextid, 'mod_miniapp', constants::ITEM_FILEAREA, $itemid, '/', $filename);
+                    if ($file) {
+                        $file->delete();
+                    }
                 }
             });
         }

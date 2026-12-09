@@ -257,7 +257,7 @@ class mod_miniapp_mod_form extends moodleform_mod {
         }
 
         $backend = \mod_miniapp\backend::create((object)$data);
-        if ($error = $backend->validate_config((string)($data['backendconfig'] ?? ''))) {
+        if ($error = $backend->validate_config((string)($data['backendconfig'] ?? ''), (int)($this->current->instance ?? 0))) {
             $errors['backendconfig'] = $error;
         }
 

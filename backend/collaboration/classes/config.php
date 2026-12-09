@@ -342,10 +342,8 @@ class config {
             }
         } else if ($field->type === self::TYPE_CHOICE) {
             $options = $field->options ?? null;
-            $valid = is_array($options) && $options && count(array_unique($options, SORT_REGULAR)) === count($options);
-            foreach ($valid ? $options : [] as $option) {
-                $valid = $valid && is_string($option);
-            }
+            $valid = is_array($options) && $options && !array_filter($options, fn($option) => !is_string($option))
+                && count(array_unique($options, SORT_STRING)) === count($options);
             if (!$valid) {
                 return $str('fieldoptions');
             }
@@ -461,7 +459,7 @@ class config {
      * @return bool
      */
     protected static function is_list_of(mixed $value, array $allowed, bool $nonempty): bool {
-        if (!is_array($value) || ($nonempty && !$value) || count(array_unique($value, SORT_REGULAR)) !== count($value)) {
+        if (!is_array($value) || ($nonempty && !$value)) {
             return false;
         }
         // Fields with numeric ids have integer keys in PHP arrays.
@@ -471,7 +469,7 @@ class config {
                 return false;
             }
         }
-        return true;
+        return count(array_unique($value, SORT_STRING)) === count($value);
     }
 
     /**

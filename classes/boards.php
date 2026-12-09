@@ -145,8 +145,8 @@ class boards {
      * @param int $groupid
      * @param string $collection
      * @param array $filters 'since' => int (changed after this number, oldest first), otherwise newest first with
-     *     'before' => int (changed before this number); 'itemkey' => string, 'authorid' => int, 'limit' => int,
-     *     'states' => int[] (default the active items)
+     *     'before' => int (changed before this number); 'itemkey' => string, 'authorid' => int, 'seq' => int (changed
+     *     in this number), 'limit' => int, 'states' => int[] (default the active items)
      * @return \stdClass[]
      */
     public static function read(int $miniappid, int $groupid, string $collection, array $filters): array {
@@ -158,7 +158,7 @@ class boards {
         [$statesql, $params] = $DB->get_in_or_equal($filters['states'] ?? [constants::ITEM_ACTIVE], SQL_PARAMS_NAMED);
         $where = ["boardid = :boardid", "collection = :collection", "state $statesql"];
         $params += ['boardid' => $board->id, 'collection' => $collection];
-        foreach (['itemkey', 'authorid'] as $field) {
+        foreach (['itemkey', 'authorid', 'seq'] as $field) {
             if (isset($filters[$field])) {
                 $where[] = "$field = :$field";
                 $params[$field] = $filters[$field];
@@ -185,6 +185,35 @@ class boards {
             $filters['limit'] ?? 0
         );
         return array_values($records);
+    }
+
+    /**
+     * A page of items of a collection on a board, which never ends inside the items of one change
+     *
+     * Items that one change touched share its number, so the next page, read with "since" or "before", would skip the
+     * rest of them. The page stops before them, or has all of them when they alone are more than the limit.
+     *
+     * @param int $miniappid
+     * @param int $groupid
+     * @param string $collection
+     * @param array $filters as read() takes them, without 'limit' and 'seq'
+     * @param int $limit
+     * @return array ['items' => \stdClass[], 'more' => bool, whether more items match after the page]
+     */
+    public static function read_page(int $miniappid, int $groupid, string $collection, array $filters, int $limit): array {
+        $items = self::read($miniappid, $groupid, $collection, ['limit' => $limit + 1] + $filters);
+        if (count($items) <= $limit) {
+            return ['items' => $items, 'more' => false];
+        }
+        $seq = (int)$items[$limit]->seq;
+        $page = array_values(array_filter(array_slice($items, 0, $limit), fn($item) => (int)$item->seq !== $seq));
+        if ($page) {
+            return ['items' => $page, 'more' => true];
+        }
+        $since = isset($filters['since']);
+        $page = self::read($miniappid, $groupid, $collection, ['seq' => $seq] + $filters);
+        $next = ($since ? ['since' => $seq] : ['before' => $seq]) + ['limit' => 1] + $filters;
+        return ['items' => $page, 'more' => (bool)self::read($miniappid, $groupid, $collection, $next)];
     }
 
     /**

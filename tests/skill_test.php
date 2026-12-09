@@ -100,7 +100,8 @@ final class skill_test extends \advanced_testcase {
         $this->assertStringContainsString(grades::get_instructions(), $instructions);
         $this->assertStringContainsString('miniapp.on("changes"', $instructions);
         $text = preg_replace(['/\s+/', '/\x60/'], [' ', ''], $instructions);
-        $this->assertStringContainsString('It is true with nogroup too, so check nogroup first.', $text);
+        $this->assertStringContainsString('With visible groups they still read the board of the group selected above the '
+            . 'frame, where noboard is false: show it read-only.', $text);
         $this->assertStringContainsString('The filters from and to need "time" among what the user reads of the log, and '
             . 'an author other than the user needs "author".', $text);
 

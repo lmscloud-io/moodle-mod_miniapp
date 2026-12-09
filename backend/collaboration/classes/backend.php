@@ -99,6 +99,10 @@ The initial data is part of the page: a configuration whose preloaded items coul
 is refused, counting 150 for each item, `limit` for each preloaded text field, 100 for each of `"author"` and
 `"creator"`, 300 for each file and 20 for each other field.
 
+A collection that has items keeps its fields, their types and its `key`: a configuration that removes the collection
+or one of its fields, or changes a type or the key, is refused until the collection is cleared on every board. Adding
+fields and changing the other keys work at any time.
+
 Example, a chat:
 
 ```json
@@ -135,9 +139,10 @@ times. Sort the items as the app shows them, for example by `id` or `timecreated
 - `live`: false when the board does not update by itself, for guests and for users whom the site does not keep up to
   date. Offer them a button that reads the newest items again with `read`.
 - `nogroup`: true for a student in no group, under a group mode. They cannot take part: show a message such as "You
-  are not in a group".
-- `noboard`: true when the page has no board, for a teacher who selected "All participants" above the frame. Ask them
-  to select a group; only the calls of grading work there. It is true with `nogroup` too, so check `nogroup` first.
+  are not in a group". With visible groups they still read the board of the group selected above the frame, where
+  `noboard` is false: show it read-only.
+- `noboard`: true when the page has no board: for a teacher who selected "All participants" above the frame, and for a
+  student in no group under separate groups. Ask the teacher to select a group; only the calls of grading work there.
 - `overallgrade`: see "Grades".
 
 With a group mode, the group selector above the frame chooses the board, and each call acts on the board of the page.
@@ -150,13 +155,13 @@ Students see the boards of their own groups, and with visible groups also the ot
 miniapp.on("changes", ({items, deleted, cleared, locked}) => { /* apply them */ });
 ```
 
-Apply `cleared` first: it lists the collections whose items were all deleted; remove their items. Then apply
-`deleted` and `items` by `id`: `items` are created and changed items, which replace the items with the same `id`;
-`deleted` are deleted and hidden items, which most users get as markers `{"id", "collection", "seq", "deleted": true,
-"hidden"}` without values: remove the item, or show "Hidden by a moderator" when `hidden` is true. `locked` is the
-state of the lock. A page that was too far behind gets every collection in `cleared`, then the newest items. The
-result of the user's own call comes back at once: apply it then. When the same change arrives again in `changes`,
-applying it by `id` changes nothing.
+Apply `cleared` first: it lists the collections whose items were all deleted; remove their items. Then apply `deleted`
+and `items` by `id`: `items` are created and changed items, which replace the items with the same `id`; `deleted` are
+deleted and hidden items, which most users get as markers `{"id", "collection", "seq", "deleted": true, "hidden"}`
+without values: remove the item, or show "Hidden by a moderator" when `hidden` is true. `locked` is the state of the
+lock. A page that was too far behind gets every collection in `cleared`, then the newest items. The result of the user's
+own call comes back at once: apply it then. Keep the copy of an item with the higher `seq`: the result of a slow call
+can arrive after `changes` brought a newer version of the same item, and the same change can arrive twice.
 
 **Calls**, each with the collection's `id` as `collection`. A call that is refused rejects with a message for the user,
 for example when the board is locked, the collection is full (`maxitems`), the user writes too fast (the rate limit,
@@ -171,19 +176,21 @@ for example when the board is locked, the collection is full (`maxitems`), the u
 - `miniapp.call("delete", {"collection", "id"})` deletes an item under the rule `delete`, and returns it as the user
   reads it: a marker for most users.
 - `miniapp.call("read", {"collection", "since", "key", "author", "before", "limit", "fields", "deleted"})`, every key
-  but `collection` optional, returns `{"items", "more"}`: the active items, the most recently changed first, at most
-  `limit` (100 by default, at most 1000). `before` is a `seq`: give the smallest `seq` of the items you have, to page
-  back through a long chat. `key` is an object with the values of the key fields, `author` a user id (only where
-  `visible` lists `"author"`, otherwise only the user's own id), `fields` a list of the entries of `visible` to
-  return. `since`, a `seq`, returns the changes after it, the oldest first, with the markers. `"deleted": true`, for
-  `viewall` only, adds the deleted and hidden items with their values, `"deleted": true`, `hidden`, `stateuser` (who
-  deleted or hid it, `{"id", "name"}`) and `timestate`: the initial data of the teacher view has the active items only,
-  so read the hidden ones this way to let teachers show them again.
+  but `collection` optional, returns `{"items", "more"}`: the active items, the most recently changed first, a page of
+  `limit` items (100 by default, at most 1000). `before` is a `seq`: give the smallest `seq` of the items you have, to
+  page back through a long chat. `key` is an object with the values of the key fields, `author` a user id (only where
+  `visible` lists `"author"`, otherwise only the user's own id), `fields` a list of the entries of `visible` to return.
+  `since`, a `seq`, returns the changes after it, the oldest first, with the markers. `"deleted": true`, for `viewall`
+  only, adds the deleted and hidden items with their values, `"deleted": true`, `hidden`, `stateuser` (who deleted or
+  hid it, `{"id", "name"}`) and `timestate`: the initial data of the teacher view has the active items only, so read the
+  hidden ones this way to let teachers show them again. A page never ends inside the items of one change, which share
+  their `seq`: it can have fewer items than `limit` while `more` is true, or more when one change touched more items.
 - `miniapp.call("hide", {"collection", "id"})` hides an item of anybody, and returns it as the user reads it, a marker
   for a student who moderates. `{"collection", "author"}` hides every item of that user id on the board, for example
   after spam, and returns `{"seq", "items"}`: apply the items. Hiding by author needs `"author"` in `visible`, or
   `viewall`. `miniapp.call("unhide", {"collection", "id"})` shows a hidden item again, with its values and authors,
-  and returns it. Both need `can.hide`. Hidden items keep their values for 30 days, then they are deleted.
+  and returns it; it is refused while the collection is full. Both need `can.hide`. Hidden items keep their values
+  for 30 days, then they are deleted.
 - `miniapp.call("lock", {"locked": true})` locks the board, false unlocks it; it returns `{"seq", "locked"}`. Needs
   `can.lock`.
 - `miniapp.call("clear", {"collection"})` deletes every item of the collection on this board, deleted and hidden ones
@@ -263,7 +270,8 @@ MD;
 
     #[\Override]
     public static function get_unavailable_reason(): ?string {
-        if ((int)get_config('tool_realtime', 'version') < self::REALTIME_VERSION) {
+        $version = (int)get_config('tool_realtime', 'version');
+        if ($version < self::REALTIME_VERSION || !class_exists(\tool_realtime\manager::class)) {
             return get_string('realtimemissing', 'miniappbackend_collaboration', self::REALTIME_VERSION);
         }
         if (!\tool_realtime\manager::is_enabled('miniappbackend_collaboration')) {
@@ -273,13 +281,48 @@ MD;
     }
 
     #[\Override]
-    public function validate_config(string $config): ?string {
+    public function validate_config(string $config, int $miniappid = 0): ?string {
         try {
-            config::parse($config);
+            $parsed = config::parse($config);
+            if ($miniappid) {
+                self::check_config_change($miniappid, $parsed);
+            }
         } catch (\moodle_exception $e) {
             return $e->getMessage();
         }
         return null;
+    }
+
+    /**
+     * Refuses a configuration that the stored items would not fit
+     *
+     * A collection with items, in any state, keeps its fields, their types and its key until it is cleared.
+     *
+     * @param int $miniappid
+     * @param config $config the new configuration
+     * @throws \moodle_exception configitems
+     */
+    protected static function check_config_change(int $miniappid, config $config): void {
+        global $DB;
+        $stored = $DB->get_record('miniapp', ['id' => $miniappid], 'backend, backendconfig');
+        if (!$stored || $stored->backend !== 'collaboration') {
+            return;
+        }
+        try {
+            $old = config::parse((string)$stored->backendconfig);
+        } catch (\moodle_exception $e) {
+            return;
+        }
+        foreach ($old->collections as $id => $collection) {
+            $new = $config->get_collection((string)$id);
+            $kept = $new && $new->key === $collection->key;
+            foreach ($collection->fields as $fieldid => $field) {
+                $kept = $kept && isset($new->fields[$fieldid]) && $new->fields[$fieldid]->type === $field->type;
+            }
+            if (!$kept && $DB->record_exists('miniapp_item', ['miniappid' => $miniappid, 'collection' => (string)$id])) {
+                throw new \moodle_exception('configitems', 'miniappbackend_collaboration', '', (string)$id);
+            }
+        }
     }
 
     #[\Override]
@@ -880,7 +923,7 @@ MD;
         global $USER;
         $collection = $this->get_call_collection($data['collection']);
         $limit = $data['limit'] ?? self::READ_LIMIT;
-        $filters = array_intersect_key($data, ['since' => 1, 'before' => 1]) + ['limit' => $limit + 1];
+        $filters = array_intersect_key($data, ['since' => 1, 'before' => 1]);
         if (isset($data['author'])) {
             $visible = in_array(config::AUTHOR, $collection->visible, true);
             if ($data['author'] !== (int)$USER->id && !$visible && !$access->can_view_all()) {
@@ -897,10 +940,10 @@ MD;
         if (!empty($data['deleted']) || isset($data['since'])) {
             $filters['states'] = [constants::ITEM_ACTIVE, constants::ITEM_DELETED, constants::ITEM_HIDDEN];
         }
-        $items = boards::read($cm->instance, $access->groupid, $collection->id, $filters);
+        $page = boards::read_page($cm->instance, $access->groupid, $collection->id, $filters, $limit);
         return [
-            'items' => items::export_list($cm, $access, $collection, array_slice($items, 0, $limit), $data['fields'] ?? null),
-            'more' => count($items) > $limit,
+            'items' => items::export_list($cm, $access, $collection, $page['items'], $data['fields'] ?? null),
+            'more' => $page['more'],
         ];
     }
 
@@ -981,7 +1024,8 @@ MD;
     }
 
     /**
-     * The call "unhide": shows a hidden item again, with its values, creator and author, on a locked board too
+     * The call "unhide": shows a hidden item again, with its values, creator and author, on a locked board too, unless
+     * the collection is full
      *
      * @param \cm_info $cm
      * @param access $access
@@ -1000,6 +1044,10 @@ MD;
             $item = $change->get_item_by_id($data['id']);
             if (!$item || $item->collection !== $collection->id || (int)$item->state !== constants::ITEM_HIDDEN) {
                 throw new \moodle_exception('itemnotfound', 'miniappbackend_collaboration');
+            }
+            if (boards::count_active($change->board->id, $collection->id) >= $collection->maxitems) {
+                $a = ['collection' => $collection->id, 'max' => $collection->maxitems];
+                throw new \moodle_exception('maxitems', 'miniappbackend_collaboration', '', $a);
             }
             $shown = $change->set_state($item, constants::ITEM_ACTIVE, $userid);
             self::count_hidden($cm, $collection->id, (int)$item->authorid, -1);

@@ -76,13 +76,15 @@ class access {
     /**
      * Whether the current user is a participant in no group of the activity, under a group mode
      *
+     * Groups without participation do not count, as in groups_get_activity_allowed_groups().
+     *
      * @param \cm_info $cm
      * @return bool
      */
     public static function is_without_group(\cm_info $cm): bool {
         global $USER;
         return groups_get_activity_groupmode($cm) && submissions::can_submit($cm)
-            && !groups_get_all_groups($cm->course, $USER->id, $cm->groupingid, 'g.id');
+            && !groups_get_all_groups($cm->course, $USER->id, $cm->groupingid, 'g.id', false, true);
     }
 
     /**

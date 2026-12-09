@@ -37,7 +37,7 @@ const MIN_GAP = 3000;
 const PING_JITTER = 1000;
 /** @var {number} Wait before the first sync, which covers the changes between rendering the page and subscribing */
 const START_DELAY = 3000;
-/** @var {number} First wait before a failed sync is tried again, in ms; it doubles up to RETRY_MAX */
+/** @var {number} First wait before a sync that failed, or came before the app connected, runs again, in ms; it doubles */
 const RETRY_FIRST = 5000;
 /** @var {number} Longest wait before a failed sync is tried again, in ms */
 const RETRY_MAX = 300000;
@@ -136,6 +136,17 @@ export const init = (frame) => {
         timer = setTimeout(run, at - Date.now());
     };
 
+    const backoff = () => {
+        retry = retry ? Math.min(retry * 2, RETRY_MAX) : RETRY_FIRST;
+        notbefore = Date.now() + retry;
+        forced = true;
+    };
+
+    /**
+     * Syncs once
+     *
+     * @returns {Promise<boolean>} false when the app has not connected yet: the page keeps its number
+     */
     const sync = async() => {
         const since = seq;
         const response = await Ajax.call([{
@@ -146,10 +157,13 @@ export const init = (frame) => {
         if (changes.seq !== since) {
             const {items, deleted, cleared, locked} = changes;
             if (frame.post('changes', {items, deleted, cleared, locked}) === false) {
-                // The app has not connected yet: keep the number and sync again.
-                schedule(MIN_GAP, true);
-                return;
+                return false;
             }
+        }
+        if (changes.seq < since) {
+            // The board started again from a lower number, after a reset: the numbers above it mean nothing now.
+            announced = changes.seq;
+            own.clear();
         }
         seq = changes.seq;
         own.forEach((number) => {
@@ -158,6 +172,7 @@ export const init = (frame) => {
             }
         });
         advance();
+        return true;
     };
 
     const run = async() => {
@@ -174,17 +189,18 @@ export const init = (frame) => {
         running = true;
         lastsync = Date.now();
         try {
-            await sync();
-            retry = 0;
-            notbefore = 0;
+            if (await sync()) {
+                retry = 0;
+                notbefore = 0;
+            } else {
+                backoff();
+            }
         } catch (exception) {
             if (STOP_ERRORS.includes(exception && exception.errorcode)) {
                 stop();
                 return;
             }
-            retry = retry ? Math.min(retry * 2, RETRY_MAX) : RETRY_FIRST;
-            notbefore = Date.now() + retry;
-            forced = true;
+            backoff();
         } finally {
             running = false;
         }

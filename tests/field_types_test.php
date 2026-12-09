@@ -133,6 +133,10 @@ final class field_types_test extends \advanced_testcase {
             [['filename' => 'b.jpg']],
             field_types::parse_files([['filename' => 'b.jpg'], ['filename' => 'b.jpg', 'filesize' => 4]])
         );
+        $this->assertSame(
+            [['filename' => 'b.jpg', 'draftid' => 5], ['filename' => 'b.jpg']],
+            field_types::parse_files([['filename' => 'b.jpg', 'draftid' => 5], ['filename' => 'b.jpg'], ['filename' => 'b.jpg']])
+        );
         $this->assertSame([], field_types::parse_files([]));
 
         $this->assertNull(field_types::parse_files('a.jpg'));
