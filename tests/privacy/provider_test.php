@@ -146,7 +146,8 @@ final class provider_test extends \core_privacy\tests\provider_testcase {
         }
         $this->assertEqualsCanonicalizing(['userid', 'attempt', 'status', 'data', 'rawgrade', 'timecreated',
             'timemodified', 'timefinished', 'needsgrading', 'feedback', 'graderid', 'timegraded'], $tables['miniapp_submission']);
-        $this->assertEqualsCanonicalizing(['userid', 'grade', 'feedback', 'graderid', 'timegraded'], $tables['miniapp_grade']);
+        $this->assertEqualsCanonicalizing(['userid', 'grade', 'feedback', 'released', 'graderdata', 'studentdata', 'graderid',
+            'timegraded', 'timemodified'], $tables['miniapp_grade']);
         $this->assertArrayHasKey('core_userkey', $tables);
         $this->assertArrayHasKey('core_files', $tables);
     }
@@ -342,11 +343,18 @@ final class provider_test extends \core_privacy\tests\provider_testcase {
         $grader = $generator->create_and_enrol($this->course, 'teacher');
         $this->setUser($grader);
         \mod_miniapp\grades::save($this->cm2, [
-            ['userid' => $student->id, 'grade' => 0.6, 'feedback' => 'Fine'],
-            ['userid' => $this->student3->id, 'grade' => 0.4],
+            ['userid' => $student->id, 'grade' => 0.6, 'feedback' => 'Fine', 'graderdata' => ['marker' => 1],
+                'studentdata' => ['rubric' => [3, 2]]],
+            ['userid' => $this->student3->id, 'grade' => 0.4, 'feedback' => 'Hidden'],
         ]);
         $this->setAdminUser();
         $record = $DB->get_record('miniapp_grade', ['miniappid' => $this->cm2->instance, 'userid' => $student->id]);
+        $gradepath = [get_string('privacy:grade', 'mod_miniapp')];
+        $export = function (\stdClass $user): \core_privacy\tests\request\content_writer {
+            writer::reset();
+            $this->export_context_data_for_user($user->id, $this->cm2->context, 'mod_miniapp');
+            return writer::with_context($this->cm2->context);
+        };
 
         foreach ([$student, $grader] as $user) {
             $contextids = provider::get_contexts_for_userid($user->id)->get_contextids();
@@ -359,22 +367,42 @@ final class provider_test extends \core_privacy\tests\provider_testcase {
             $userlist->get_userids()
         );
 
-        $this->export_context_data_for_user($student->id, $this->cm2->context, 'mod_miniapp');
-        $writer = writer::with_context($this->cm2->context);
-        $exported = $writer->get_data([get_string('privacy:grade', 'mod_miniapp')]);
+        // A draft: the student gets the data for the student only, and nothing without them.
+        $exported = $export($student)->get_data($gradepath);
+        $this->assertEquals((object)['grade' => null, 'feedback' => null, 'timegraded' => null,
+            'studentdata' => (object)['rubric' => [3, 2]]], $exported);
+        $this->assertEmpty($export($this->student3)->get_data($gradepath));
+
+        // Released: the grade and the comment too, never the data of the graders.
+        $this->setUser($grader);
+        \mod_miniapp\grades::save($this->cm2, [['userid' => $student->id, 'released' => true]]);
+        $this->setAdminUser();
+        $record = $DB->get_record('miniapp_grade', ['id' => $record->id]);
+        $exported = $export($student)->get_data($gradepath);
         $this->assertEquals(0.6, $exported->grade);
         $this->assertSame('Fine', $exported->feedback);
         $this->assertNotEmpty($exported->timegraded);
-        $this->assertObjectNotHasProperty('graderid', $exported);
-        writer::reset();
-        $this->export_context_data_for_user($grader->id, $this->cm2->context, 'mod_miniapp');
-        $writer = writer::with_context($this->cm2->context);
+        $this->assertEquals((object)['rubric' => [3, 2]], $exported->studentdata);
+        $this->assertSame(['grade', 'feedback', 'timegraded', 'studentdata'], array_keys((array)$exported));
+
+        // The grader gets the grade, the comment and the time of the grades they gave.
+        $writer = $export($grader);
         $given = $writer->get_data([get_string('privacy:gradesgiven', 'mod_miniapp'), $record->id]);
         $this->assertEquals(0.6, $given->grade);
         $this->assertSame('Fine', $given->feedback);
         $this->assertNotEmpty($given->timegraded);
-        $this->assertObjectNotHasProperty('userid', $given);
-        $this->assertEmpty($writer->get_data([get_string('privacy:grade', 'mod_miniapp')]));
+        $this->assertSame(['grade', 'feedback', 'timegraded'], array_keys((array)$given));
+        $this->assertEmpty($writer->get_data($gradepath));
+
+        // A record without a grade exports no grade, not 0.
+        $this->setUser($grader);
+        \mod_miniapp\grades::save($this->cm2, [
+            ['userid' => $this->student3->id, 'grade' => null, 'feedback' => null, 'studentdata' => ['note' => 'x']],
+        ]);
+        $this->setAdminUser();
+        $exported = $export($this->student3)->get_data($gradepath);
+        $this->assertNull($exported->grade);
+        $this->assertEquals((object)['note' => 'x'], $exported->studentdata);
 
         // Deleting the data of the grader keeps the grades.
         provider::delete_data_for_user(new approved_contextlist($grader, 'mod_miniapp', [$this->cm2->context->id]));

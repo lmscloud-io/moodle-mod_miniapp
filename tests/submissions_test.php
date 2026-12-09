@@ -566,7 +566,9 @@ final class submissions_test extends \advanced_testcase {
         $this->setAdminUser();
         $this->assertSame(3, submissions::count_needs_grading($cm));
 
-        // The attempts of a student whom a teacher gave a grade do not count.
+        // The data of the app without a grade do not change it; a grade, even a draft, does.
+        grades::save($cm, [['userid' => $users['s2']->id, 'graderdata' => ['marker' => 1]]]);
+        $this->assertSame(3, submissions::count_needs_grading($cm));
         grades::save($cm, [['userid' => $users['s2']->id, 'grade' => 1.0]]);
         $this->assertSame(2, submissions::count_needs_grading($cm));
     }
@@ -575,6 +577,7 @@ final class submissions_test extends \advanced_testcase {
      * The participants that the teacher can see, in the selected group, each with the grade that a teacher gave
      */
     public function test_get_participants(): void {
+        global $DB;
         $this->resetAfterTest();
         $generator = $this->getDataGenerator();
         $course = $generator->create_course(['groupmode' => SEPARATEGROUPS, 'groupmodeforce' => 1]);
@@ -593,18 +596,39 @@ final class submissions_test extends \advanced_testcase {
         $suspended = $generator->create_and_enrol($course, 'student', null, 'manual', 0, 0, ENROL_USER_SUSPENDED);
         $generator->create_group_member(['groupid' => $group1->id, 'userid' => $suspended->id]);
         $this->setUser($users['teacher']);
-        grades::save($cm, [['userid' => $users['s1']->id, 'grade' => 0.8, 'feedback' => 'Good']]);
+        grades::save($cm, [
+            ['userid' => $users['s1']->id, 'grade' => 0.8, 'feedback' => 'Good'],
+            ['userid' => $users['s3']->id, 'graderdata' => ['marker' => 1], 'studentdata' => ['0' => 'first']],
+        ]);
 
         $participants = submissions::get_participants($cm);
-        $this->assertSame(['userid', 'fullname', 'grade', 'feedback', 'grader', 'timegraded'], array_keys($participants[1]));
+        $keys = ['userid', 'fullname', 'grade', 'feedback', 'released', 'graderdata', 'studentdata', 'grader',
+            'timegraded', 'timemodified'];
+        $this->assertSame($keys, array_keys($participants[1]));
         $this->assertGreaterThan(0, $participants[1]['timegraded']);
-        $participants[1]['timegraded'] = 1;
-        $this->assertSame([
+        $this->assertGreaterThan(0, $participants[0]['timemodified']);
+        $participants[1]['timegraded'] = $participants[1]['timemodified'] = $participants[0]['timemodified'] = 1;
+        $this->assertEquals([
             ['userid' => (int)$users['s3']->id, 'fullname' => 'Ann Young', 'grade' => null, 'feedback' => null,
-                'grader' => null, 'timegraded' => null],
+                'released' => false, 'graderdata' => (object)['marker' => 1], 'studentdata' => (object)['0' => 'first'],
+                'grader' => null, 'timegraded' => null, 'timemodified' => 1],
             ['userid' => (int)$users['s1']->id, 'fullname' => 'Bob Zed', 'grade' => 8.0, 'feedback' => 'Good',
-                'grader' => 'Terry Teacher', 'timegraded' => 1],
+                'released' => false, 'graderdata' => null, 'studentdata' => null,
+                'grader' => 'Terry Teacher', 'timegraded' => 1, 'timemodified' => 1],
         ], $participants);
+        // A row with data only gives null, not 0, and an object with the key 0 stays an object.
+        $this->assertNull($participants[0]['grade']);
+        $this->assertNull($participants[0]['timegraded']);
+        $this->assertSame('{"0":"first"}', json_encode($participants[0]['studentdata']));
+        grades::save($cm, [['userid' => $users['s1']->id, 'released' => true]]);
+        $this->assertTrue(submissions::get_participants($cm)[1]['released']);
+
+        // A user who can see the submissions but not grade does not get the data of the graders.
+        $roleid = $DB->get_field('role', 'id', ['shortname' => 'teacher']);
+        assign_capability('mod/miniapp:grade', CAP_PROHIBIT, $roleid, $cm->context);
+        $participants = submissions::get_participants($cm);
+        $this->assertNull($participants[0]['graderdata']);
+        $this->assertEquals((object)['0' => 'first'], $participants[0]['studentdata']);
 
         // A user who can access all groups sees all of them, and nobody in a group with no participants.
         $this->setAdminUser();

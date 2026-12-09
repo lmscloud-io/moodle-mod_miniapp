@@ -126,5 +126,32 @@ function xmldb_miniapp_upgrade($oldversion) {
         upgrade_mod_savepoint(true, 2026120802, 'miniapp');
     }
 
+    if ($oldversion < 2026120803) {
+        $table = new xmldb_table('miniapp_grade');
+
+        // Changing nullability of field grade on table miniapp_grade to null.
+        $field = new xmldb_field('grade', XMLDB_TYPE_NUMBER, '10, 7', null, null, null, null, 'userid');
+        $dbman->change_field_notnull($table, $field);
+
+        // Define fields released, graderdata, studentdata and timemodified to be added to miniapp_grade.
+        $fields = [
+            new xmldb_field('released', XMLDB_TYPE_INTEGER, '1', null, XMLDB_NOTNULL, null, '0', 'feedback'),
+            new xmldb_field('graderdata', XMLDB_TYPE_TEXT, null, null, null, null, null, 'released'),
+            new xmldb_field('studentdata', XMLDB_TYPE_TEXT, null, null, null, null, null, 'graderdata'),
+            new xmldb_field('timemodified', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0', 'timegraded'),
+        ];
+        foreach ($fields as $field) {
+            if (!$dbman->field_exists($table, $field)) {
+                $dbman->add_field($table, $field);
+            }
+        }
+
+        // The grades saved so far went to the gradebook at once.
+        $DB->execute('UPDATE {miniapp_grade} SET released = 1, timemodified = timegraded');
+
+        // Miniapp savepoint reached.
+        upgrade_mod_savepoint(true, 2026120803, 'miniapp');
+    }
+
     return true;
 }

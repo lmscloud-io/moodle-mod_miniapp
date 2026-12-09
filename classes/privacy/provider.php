@@ -28,6 +28,7 @@ use mod_miniapp\app_files;
 use mod_miniapp\submissions;
 use mod_miniapp\backend;
 use mod_miniapp\constants;
+use mod_miniapp\grades;
 
 /**
  * Privacy provider for mod_miniapp: the attempts and the grades of the users, and their keys for the files of the activities
@@ -76,8 +77,12 @@ class provider implements
             'userid' => 'privacy:metadata:miniapp_grade:userid',
             'grade' => 'privacy:metadata:miniapp_grade:grade',
             'feedback' => 'privacy:metadata:miniapp_grade:feedback',
+            'released' => 'privacy:metadata:miniapp_grade:released',
+            'graderdata' => 'privacy:metadata:miniapp_grade:graderdata',
+            'studentdata' => 'privacy:metadata:miniapp_grade:studentdata',
             'graderid' => 'privacy:metadata:miniapp_grade:graderid',
             'timegraded' => 'privacy:metadata:miniapp_grade:timegraded',
+            'timemodified' => 'privacy:metadata:miniapp_grade:timemodified',
         ], 'privacy:metadata:miniapp_grade');
         $collection->link_subsystem('core_files', 'privacy:metadata:core_files');
         $collection->add_subsystem_link('core_userkey', [], 'privacy:metadata:core_userkey');
@@ -167,6 +172,7 @@ class provider implements
                 'id, attempt, feedback, timegraded'
             );
             $grade = $DB->get_record('miniapp_grade', ['miniappid' => $cm->instance, 'userid' => $user->id]);
+            $grade = $grade ? grades::get_student_part($grade) : null;
             $given = $DB->get_records('miniapp_grade', ['miniappid' => $cm->instance, 'graderid' => $user->id], 'id');
             if (!$records && !$keys && !$graded && !$grade && !$given) {
                 continue;
@@ -198,7 +204,12 @@ class provider implements
                 ]);
             }
             if ($grade) {
-                $writer->export_data([get_string('privacy:grade', 'mod_miniapp')], self::export_grade($grade));
+                $writer->export_data([get_string('privacy:grade', 'mod_miniapp')], (object)[
+                    'grade' => $grade['grade'],
+                    'feedback' => $grade['feedback'],
+                    'timegraded' => $grade['timegraded'] ? transform::datetime($grade['timegraded']) : null,
+                    'studentdata' => $grade['studentdata'],
+                ]);
             }
             foreach ($given as $record) {
                 $writer->export_data([get_string('privacy:gradesgiven', 'mod_miniapp'), $record->id], self::export_grade($record));
@@ -299,14 +310,14 @@ class provider implements
     }
 
     /**
-     * A grade that a teacher gave, as it is exported
+     * A grade that a teacher gave, as it is exported for the teacher
      *
      * @param \stdClass $record record from the miniapp_grade table
-     * @return \stdClass with grade (a fraction of the maximum grade), feedback and timegraded
+     * @return \stdClass with grade (a fraction of the maximum grade, or null), feedback and timegraded
      */
     protected static function export_grade(\stdClass $record): \stdClass {
         return (object)[
-            'grade' => (float)$record->grade,
+            'grade' => $record->grade === null ? null : (float)$record->grade,
             'feedback' => $record->feedback,
             'timegraded' => transform::datetime($record->timegraded),
         ];

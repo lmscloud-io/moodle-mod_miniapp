@@ -423,7 +423,7 @@ class submissions {
     /**
      * Number of the attempts that need grading, of the active participants that the current user can see
      *
-     * The attempts of a user whom a teacher gave a grade do not count: that grade replaces theirs.
+     * The attempts of a user whom a teacher gave a grade, released or not, do not count: that grade replaces theirs.
      *
      * @param \cm_info $cm
      * @return int
@@ -437,7 +437,8 @@ class submissions {
         return $DB->count_records_sql(
             "SELECT COUNT(1) FROM {miniapp_submission} a JOIN ($sql) eu ON eu.id = a.userid
               WHERE a.miniappid = :miniappid AND a.needsgrading > 0
-                    AND NOT EXISTS (SELECT 1 FROM {miniapp_grade} g WHERE g.miniappid = a.miniappid AND g.userid = a.userid)",
+                    AND NOT EXISTS (SELECT 1 FROM {miniapp_grade} g
+                                     WHERE g.miniappid = a.miniappid AND g.userid = a.userid AND g.grade IS NOT NULL)",
             $params + ['miniappid' => $cm->instance]
         );
     }
@@ -446,8 +447,10 @@ class submissions {
      * The active participants that the current user can see, following the group mode, with their grades
      *
      * @param \cm_info $cm
-     * @return array[] each with userid, fullname, and grade (in points), feedback, grader (full name) and timegraded of
-     *     the grade that a teacher gave, or null; sorted by name
+     * @return array[] each with userid and fullname, and from the record of the grade that a teacher gave: grade (in
+     *     points, also a draft), feedback, released, graderdata (null for a user who cannot grade), studentdata (each an
+     *     object or null), grader (full name) and timegraded (null without a grade or comment), and timemodified; the
+     *     values are null or false without a record; sorted by name
      */
     public static function get_participants(\cm_info $cm): array {
         global $DB;
@@ -467,16 +470,21 @@ class submissions {
         $fields = 'id, ' . implode(', ', \core_user\fields::get_name_fields());
         $graders = $records + ($graderids ? $DB->get_records_list('user', 'id', $graderids, '', $fields) : []);
         $viewfullnames = has_capability('moodle/site:viewfullnames', $cm->context);
+        $cangrade = has_capability('mod/miniapp:grade', $cm->context);
         $participants = [];
         foreach ($records as $id => $user) {
             $grade = $grades[$id] ?? null;
             $participants[] = [
                 'userid' => (int)$id,
                 'fullname' => fullname($user, $viewfullnames),
-                'grade' => $grade ? grades::to_points($miniapp, (float)$grade->grade) : null,
+                'grade' => isset($grade->grade) ? grades::to_points($miniapp, (float)$grade->grade) : null,
                 'feedback' => $grade->feedback ?? null,
+                'released' => !empty($grade->released),
+                'graderdata' => $cangrade ? grades::decode_data($grade->graderdata ?? null) : null,
+                'studentdata' => grades::decode_data($grade->studentdata ?? null),
                 'grader' => isset($graders[$grade->graderid ?? 0]) ? fullname($graders[$grade->graderid], $viewfullnames) : null,
-                'timegraded' => $grade ? (int)$grade->timegraded : null,
+                'timegraded' => empty($grade->timegraded) ? null : (int)$grade->timegraded,
+                'timemodified' => $grade ? (int)$grade->timemodified : null,
             ];
         }
         return $participants;
@@ -648,6 +656,9 @@ class submissions {
         }
         $grades = self::get_attempt_grades($miniapp, $userid);
         foreach (grades::get($miniapp->id, $userid ? [$userid] : null) as $id => $record) {
+            if (empty($record->released) || $record->grade === null) {
+                continue;
+            }
             $submitted = isset($grades[$id]->datesubmitted) ? ['datesubmitted' => $grades[$id]->datesubmitted] : [];
             $grades[$id] = (object)([
                 'userid' => $id,

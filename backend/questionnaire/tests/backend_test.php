@@ -1257,48 +1257,74 @@ final class backend_test extends \advanced_testcase {
         $this->setUser($teacher);
         $init = self::init($miniapp, $cm, 'teacher');
         $this->assertSame(10, $init['maxgrade']);
+        $none = ['grade' => null, 'comment' => null, 'released' => false, 'graderdata' => null, 'studentdata' => null,
+            'grader' => null, 'timegraded' => null, 'timemodified' => null];
         $this->assertSame([
-            ['userid' => (int)$other->id, 'fullname' => 'Olly Other', 'grade' => null, 'comment' => null, 'grader' => null,
-                'timegraded' => null, 'attemptsgrade' => null],
-            ['userid' => (int)$student->id, 'fullname' => 'Sam Student', 'grade' => null, 'comment' => null,
-                'grader' => null, 'timegraded' => null, 'attemptsgrade' => 10],
+            ['userid' => (int)$other->id, 'fullname' => 'Olly Other'] + $none + ['attemptsgrade' => null],
+            ['userid' => (int)$student->id, 'fullname' => 'Sam Student'] + $none + ['attemptsgrade' => 10],
         ], $init['students']);
         $this->assertSame(['students' => $init['students'], 'maxgrade' => 10], array_intersect_key(
             self::call($miniapp, $cm, 'teacher', 'results'),
             ['students' => 1, 'maxgrade' => 1]
         ));
 
+        // New grades are drafts, which the students do not see; the data for the student reach them at once.
         $result = self::call($miniapp, $cm, 'teacher', 'setgrades', ['grades' => [
-            ['userid' => (int)$other->id, 'grade' => 7, 'comment' => ' Good work '],
+            ['userid' => (int)$other->id, 'grade' => 7, 'comment' => ' Good work ', 'graderdata' => ['marker' => 1],
+                'studentdata' => ['rubric' => [3, 2]]],
             ['userid' => (int)$student->id, 'grade' => 8.5],
         ]]);
         $this->assertSame(['students'], array_keys($result));
         [$first, $second] = $result['students'];
-        $this->assertSame([7, 'Good work', 'Terry Teacher'], [$first['grade'], $first['comment'], $first['grader']]);
+        $this->assertSame([7, 'Good work', 'Terry Teacher', false], [$first['grade'], $first['comment'], $first['grader'],
+            $first['released']]);
+        $this->assertSame([['marker' => 1], ['rubric' => [3, 2]]], [$first['graderdata'], $first['studentdata']]);
         $this->assertGreaterThan(0, $first['timegraded']);
-        $this->assertSame([8.5, null, 10], [$second['grade'], $second['comment'], $second['attemptsgrade']]);
+        $this->assertGreaterThan(0, $first['timemodified']);
+        $this->assertSame([8.5, null, 10, false], [$second['grade'], $second['comment'], $second['attemptsgrade'],
+            $second['released']]);
         $this->assertSame($result['students'], self::init($miniapp, $cm, 'teacher')['students']);
+        $this->assertEquals(10, self::get_grade($miniapp, $student->id));
+        $this->assertNull(self::get_grade($miniapp, $other->id));
+        $this->setUser($other);
+        $draft = ['grade' => null, 'maxgrade' => 10, 'comment' => null, 'studentdata' => ['rubric' => [3, 2]]];
+        $this->assertSame($draft, self::init($miniapp, $cm, 'student')['overallgrade']);
+        $this->setUser($student);
+        $this->assertNull(self::init($miniapp, $cm, 'student')['overallgrade']);
+
+        // The release sends the grades to the gradebook and shows them to the students.
+        $this->setUser($teacher);
+        $result = self::call($miniapp, $cm, 'teacher', 'setgrades', ['grades' => [
+            ['userid' => (int)$other->id, 'released' => true],
+            ['userid' => (int)$student->id, 'released' => true],
+        ]]);
+        $this->assertSame([true, true], array_column($result['students'], 'released'));
         $this->assertEquals(8.5, self::get_grade($miniapp, $student->id));
         $this->assertEquals(7, self::get_grade($miniapp, $other->id));
 
-        // Without a comment, a grade keeps its comment; null clears a grade and its comment.
+        // Without a comment, a grade keeps its comment; null clears a grade.
         $result = self::call($miniapp, $cm, 'teacher', 'setgrades', ['grades' => [
             ['userid' => (int)$other->id, 'grade' => 6],
             ['userid' => (int)$student->id, 'grade' => null],
         ]]);
-        $this->assertSame([6, 'Good work'], [$result['students'][0]['grade'], $result['students'][0]['comment']]);
+        $this->assertSame([6, 'Good work', true], [$result['students'][0]['grade'], $result['students'][0]['comment'],
+            $result['students'][0]['released']]);
         $this->assertSame([null, null], [$result['students'][1]['grade'], $result['students'][1]['grader']]);
         $this->assertEquals(10, self::get_grade($miniapp, $student->id));
 
-        // Students see their grade and the comment, unless the review shows them nothing.
+        // Students see their released grade and the comment, and the review "none" leaves only the data for them.
         $this->setUser($other);
-        $expected = ['grade' => 6, 'maxgrade' => 10, 'comment' => 'Good work'];
+        $expected = ['grade' => 6, 'maxgrade' => 10, 'comment' => 'Good work', 'studentdata' => ['rubric' => [3, 2]]];
         $this->assertSame($expected, self::init($miniapp, $cm, 'student')['overallgrade']);
         $this->assertSame($expected, self::call($miniapp, $cm, 'student', 'start')['overallgrade']);
         $this->setUser($student);
         $this->assertNull(self::init($miniapp, $cm, 'student')['overallgrade']);
         $miniapp = self::update_config($cm, $miniapp, ['review' => 'none'] + json_decode($miniapp->backendconfig, true));
         $this->setUser($other);
+        $this->assertSame($draft, self::init($miniapp, $cm, 'student')['overallgrade']);
+
+        // A preview has no grade.
+        $this->setUser($teacher);
         $this->assertNull(self::init($miniapp, $cm, 'student')['overallgrade']);
     }
 
@@ -1324,25 +1350,8 @@ final class backend_test extends \advanced_testcase {
         $valid = ['userid' => (int)$student->id, 'grade' => 5];
         $this->setUser($teacher);
 
-        $invalid = [
-            'x',
-            [],
-            ['grades' => []],
-            ['grades' => $valid],
-            ['grades' => [$valid], 'more' => 1],
-            ['grades' => [['userid' => (int)$student->id]]],
-            ['grades' => [['userid' => (string)$student->id, 'grade' => 5]]],
-            ['grades' => [$valid + ['mark' => 1]]],
-            ['grades' => [$valid, $valid]],
-            ['grades' => ['x']],
-        ];
-        foreach ($invalid as $data) {
-            $this->assert_error('invalidgradesdata', fn() => $set($data));
-        }
-        foreach ([11, -1, '5', true] as $grade) {
-            $this->assert_error('gradeoutofrange', fn() => $set(['grades' => [['grade' => $grade] + $valid]]));
-        }
-        $this->assert_error('gradecomment', fn() => $set(['grades' => [$valid + ['comment' => str_repeat('a', 5001)]]]));
+        // The call checks its data in the base plugin, and only the teacher view has it.
+        $this->assert_error('invalidgradesdata', fn() => $set(['grades' => []]));
         $this->assert_error('gradeunknownuser', fn() => $set(['grades' => [$valid, ['userid' => (int)$other->id, 'grade' => 5]]]));
         $this->assert_error(
             'backendactionnotsupported',

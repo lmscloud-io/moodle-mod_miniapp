@@ -50,7 +50,9 @@ class backup_miniapp_activity_structure_step extends backup_activity_structure_s
         );
 
         $grades = new backup_nested_element('grades');
-        $grade = new backup_nested_element('grade', ['id'], ['userid', 'grade', 'feedback', 'graderid', 'timegraded']);
+        $grade = new backup_nested_element('grade', ['id'], [
+            'userid', 'grade', 'feedback', 'released', 'graderdata', 'studentdata', 'graderid', 'timegraded', 'timemodified',
+        ]);
 
         // Build the tree.
         $miniapp->add_child($submissions);

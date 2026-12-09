@@ -160,7 +160,11 @@ final class lib_test extends \advanced_testcase {
             'timegraded' => 12345]);
         // The grader also gave the first student a grade, which replaces the grade of their attempts.
         $DB->insert_record('miniapp_grade', ['miniappid' => $mod->id, 'userid' => $student1->id, 'grade' => 0.7,
-            'feedback' => 'Seven', 'graderid' => $grader->id, 'timegraded' => 23456]);
+            'feedback' => 'Seven', 'released' => 1, 'graderdata' => '{"marker":1}', 'studentdata' => '{"rubric":[3,2]}',
+            'graderid' => $grader->id, 'timegraded' => 23456, 'timemodified' => 34567]);
+        // The second student has data without a grade, which leaves the grade of their attempts.
+        $DB->insert_record('miniapp_grade', ['miniappid' => $mod->id, 'userid' => $student2->id, 'grade' => null,
+            'studentdata' => '{"note":"x"}', 'graderid' => 0, 'timegraded' => 0, 'timemodified' => 45678]);
         miniapp_update_grades($DB->get_record('miniapp', ['id' => $mod->id]), $student1->id);
         get_file_storage()->create_file_from_string([
             'contextid' => $cm->context->id,
@@ -223,8 +227,8 @@ final class lib_test extends \advanced_testcase {
         };
         $teachergrades = function (\cm_info $cm) use ($DB): array {
             $records = $DB->get_records('miniapp_grade', ['miniappid' => $cm->instance], 'userid');
-            return array_values(array_map(fn($g) => [$g->userid, (float)$g->grade, $g->feedback, $g->graderid,
-                $g->timegraded], $records));
+            return array_values(array_map(fn($g) => [$g->userid, $g->grade === null ? null : (float)$g->grade, $g->feedback,
+                $g->released, $g->graderdata, $g->studentdata, $g->graderid, $g->timegraded, $g->timemodified], $records));
         };
         $grades = function (\cm_info $cm) use ($student1, $student2): array {
             $grades = grade_get_grades($cm->course, 'mod', 'miniapp', $cm->instance, [$student1->id, $student2->id]);
@@ -243,7 +247,10 @@ final class lib_test extends \advanced_testcase {
             [$student2->id, 1, constants::SUBMISSION_STATUS_FINISHED, ['q1' => 'fox'], 1.0, true, 0, 'Fine', $grader->id, 12345],
             [$student2->id, 2, constants::SUBMISSION_STATUS_FINISHED, ['q1' => 'owl'], null, true, 1, null, 0, 0],
         ], $attempts($cmusers));
-        $this->assertEquals([[$student1->id, 0.7, 'Seven', $grader->id, 23456]], $teachergrades($cmusers));
+        $this->assertEquals([
+            [$student1->id, 0.7, 'Seven', 1, '{"marker":1}', '{"rubric":[3,2]}', $grader->id, 23456, 34567],
+            [$student2->id, null, null, 0, null, '{"note":"x"}', 0, 0, 45678],
+        ], $teachergrades($cmusers));
         $this->assertSame([$student1->id => 7.0, $student2->id => 10.0], $grades($cmusers));
         $restored = submissions::get_attempt($cmusers, $student2->id, 1);
         $this->assertSame(['fox.jpg'], array_keys(app_files::get_files($cmusers, $restored->id)));

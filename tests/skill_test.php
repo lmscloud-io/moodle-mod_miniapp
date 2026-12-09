@@ -49,6 +49,27 @@ final class skill_test extends \advanced_testcase {
     }
 
     /**
+     * Both skills tell the same about the grades that teachers give, and the downloaded skill has the shared text of
+     * the call "setgrades"
+     */
+    public function test_grade_release(): void {
+        global $CFG;
+        $markdown = skill::get_markdown();
+        $json = json_decode(file_get_contents($CFG->dirroot . '/mod/miniapp/skills/mod_miniapp_building.json'), true);
+        $this->assertNotNull($json);
+        $sentences = [
+            'A grade that a teacher gives in the teacher view meets "Receive a grade" only once it is released',
+            'Every grader can read and change graderdata and studentdata through the JavaScript of the page',
+        ];
+        foreach ($sentences as $sentence) {
+            // The Markdown marks the names with backticks, which the instructions of the JSON skill do not have.
+            $this->assertStringContainsString($sentence, str_replace("\x60", '', $markdown));
+            $this->assertStringContainsString($sentence, $json['instructions']);
+        }
+        $this->assertStringContainsString(grades::get_instructions(), $markdown);
+    }
+
+    /**
      * Each installed backend is listed with the instructions of its class
      */
     public function test_get_installed_backends_instructions(): void {

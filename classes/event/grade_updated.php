@@ -17,7 +17,7 @@
 namespace mod_miniapp\event;
 
 /**
- * A teacher set, changed or cleared the grade of a user in a mini app
+ * A grader changed, released, took back the release of or deleted the grade of a user in a mini app, or its data
  *
  * @package    mod_miniapp
  * @copyright  Marina Glancy
@@ -36,18 +36,18 @@ class grade_updated extends \core\event\base {
     /**
      * Creates an instance of the event
      *
-     * @param \stdClass $grade record from the miniapp_grade table, as it is now or as it was before it was cleared
+     * @param \stdClass $grade record from the miniapp_grade table, as it is now or as it was before it was deleted
      * @param \cm_info $cm
-     * @param bool $set false if the grade was cleared
+     * @param bool $deleted true if the record was deleted
      * @return grade_updated
      */
-    public static function create_from_grade(\stdClass $grade, \cm_info $cm, bool $set): grade_updated {
+    public static function create_from_grade(\stdClass $grade, \cm_info $cm, bool $deleted): grade_updated {
         /** @var grade_updated $event */
         $event = self::create([
             'objectid' => $grade->id,
             'relateduserid' => $grade->userid,
             'context' => $cm->context,
-            'other' => ['cleared' => !$set],
+            'other' => ['deleted' => $deleted, 'released' => !$deleted && !empty($grade->released)],
         ]);
         $event->add_record_snapshot('miniapp_grade', $grade);
         return $event;
@@ -68,9 +68,14 @@ class grade_updated extends \core\event\base {
      * @return string
      */
     public function get_description() {
-        $action = $this->other['cleared'] ? 'cleared' : 'set';
-        return "The user with id '{$this->userid}' {$action} the grade of the user with id '{$this->relateduserid}' " .
-            "in the mini app with course module id '{$this->contextinstanceid}'.";
+        $user = "The user with id '{$this->userid}'";
+        $where = "of the user with id '{$this->relateduserid}' in the mini app with course module id " .
+            "'{$this->contextinstanceid}'";
+        if ($this->other['deleted']) {
+            return "{$user} deleted the grade {$where}.";
+        }
+        $state = $this->other['released'] ? 'released' : 'not released';
+        return "{$user} changed the grade {$where}; the grade is {$state}.";
     }
 
     /**
@@ -108,8 +113,10 @@ class grade_updated extends \core\event\base {
         if (!isset($this->relateduserid)) {
             throw new \coding_exception('The \'relateduserid\' must be set.');
         }
-        if (!isset($this->other['cleared'])) {
-            throw new \coding_exception('The \'cleared\' value must be set in other.');
+        foreach (['deleted', 'released'] as $key) {
+            if (!isset($this->other[$key])) {
+                throw new \coding_exception("The '{$key}' value must be set in other.");
+            }
         }
     }
 }

@@ -39,6 +39,7 @@ After the fields, you can recommend values for other settings in a short list:
 - **Grade**: the **Type** ("None", "Scale" or "Point"), the **Maximum grade** for points, and the **Grade to pass**.
 - **Completion conditions**: "Students must manually mark the activity as done", or "Add requirements" with "View", "Receive a grade" (any grade or passing grade) or "Make a submission".
 - Recommend a grade and the conditions "Receive a grade" and "Make a submission" only with a backend whose instructions say that it grades or stores attempts; otherwise they are never met.
+- A grade that a teacher gives in the teacher view meets "Receive a grade" only once it is released, so an app in which teachers grade must also let them release the grades. Grades that a backend calculates, such as the automatic marks of the questionnaire, meet it at once.
 - **Group mode** in "Common module settings", only with a backend whose instructions say that its data follows the selected group, such as results per group.
 
 ## Writing the app
@@ -64,6 +65,7 @@ Moodle adds a script to the top of the document that defines `window.miniapp` be
 - `miniapp.record({video, maxseconds, maxbytes, onprogress})` lets the user record audio, or video with `video: true`, in a dialog of the page, and uploads the recording: it returns a promise of the same result as `upload()`, or of null when the user closes the dialog without a recording. The frame cannot use the camera or the microphone itself. The recording stops at `maxseconds`, and before it gets larger than `maxbytes` or the limit of uploads.
 - The page sends the calls to the server together, at most once a second, so a call can take a second or two. Show that something is happening, and do not wait for one call before you make an unrelated one.
 - The app does not know who the user is, except from the backend's data.
+- Grades that teachers give in the teacher view, with a backend that has the call `setgrades`, are drafts until they are released. With them the app can store `graderdata` and `studentdata` for its own grading, such as rubrics or the marks of several markers. Every grader can read and change `graderdata` and `studentdata` through the JavaScript of the page, whatever the app shows or allows, and the student reads `studentdata`: use them among trusted teachers only. The backend's instructions have the details.
 
 ## Backends
 

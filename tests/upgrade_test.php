@@ -79,6 +79,45 @@ final class upgrade_test extends \advanced_testcase {
             new \xmldb_table('miniapp_grade'),
             new \xmldb_index('miniappid-userid', XMLDB_INDEX_UNIQUE, ['miniappid', 'userid'])
         ));
-        $this->assertEquals(2026120802, get_config('mod_miniapp', 'version'));
+        $this->assertEquals(2026120803, get_config('mod_miniapp', 'version'));
+    }
+
+    /**
+     * Upgrading the grades of teachers marks the existing grades as released, as they are in the gradebook, and adds
+     * the data of the app and the time of change
+     */
+    public function test_upgrade_grade_release(): void {
+        global $CFG, $DB;
+        require_once($CFG->libdir . '/upgradelib.php');
+        require_once($CFG->dirroot . '/mod/miniapp/db/upgrade.php');
+        $this->resetAfterTest();
+        // DDL commits the transaction on MySQL.
+        $this->preventResetByRollback();
+        $dbman = $DB->get_manager();
+        $table = new \xmldb_table('miniapp_grade');
+        foreach (['released', 'graderdata', 'studentdata', 'timemodified'] as $name) {
+            $dbman->drop_field($table, new \xmldb_field($name));
+        }
+        $dbman->change_field_notnull(
+            $table,
+            new \xmldb_field('grade', XMLDB_TYPE_NUMBER, '10, 7', null, XMLDB_NOTNULL, null, null, 'userid')
+        );
+        $id = $DB->insert_record('miniapp_grade', ['miniappid' => 1, 'userid' => 2, 'grade' => 0.5, 'feedback' => 'Good',
+            'graderid' => 3, 'timegraded' => 100]);
+        // The savepoint refuses a version that is not newer than the installed one.
+        set_config('version', 2026120802, 'mod_miniapp');
+
+        $this->assertTrue(xmldb_miniapp_upgrade(2026120802));
+        $record = $DB->get_record('miniapp_grade', ['id' => $id]);
+        $this->assertEquals(1, $record->released);
+        $this->assertEquals(100, $record->timemodified);
+        $this->assertNull($record->graderdata);
+        $this->assertNull($record->studentdata);
+        $this->assertEquals(0.5, $record->grade);
+        $this->assertSame('Good', $record->feedback);
+        $other = $DB->insert_record('miniapp_grade', ['miniappid' => 1, 'userid' => 3, 'grade' => null]);
+        $this->assertNull($DB->get_field('miniapp_grade', 'grade', ['id' => $other]));
+        $this->assertEquals(0, $DB->get_field('miniapp_grade', 'released', ['id' => $other]));
+        $this->assertEquals(2026120803, get_config('mod_miniapp', 'version'));
     }
 }

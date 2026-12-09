@@ -18,12 +18,14 @@ namespace mod_miniapp;
 
 #[\PHPUnit\Framework\Attributes\CoversClass(\mod_miniapp\grades::class)]
 #[\PHPUnit\Framework\Attributes\CoversClass(\mod_miniapp\event\grade_updated::class)]
+#[\PHPUnit\Framework\Attributes\CoversClass(\mod_miniapp\task\send_grade_messages::class)]
 #[\PHPUnit\Framework\Attributes\CoversFunction('miniapp_update_grades')]
 /**
  * Tests for the grades that teachers give to users
  *
  * @covers     \mod_miniapp\grades
  * @covers     \mod_miniapp\event\grade_updated
+ * @covers     \mod_miniapp\task\send_grade_messages
  * @covers     ::miniapp_update_grades
  * @package    mod_miniapp
  * @category   test
@@ -66,14 +68,37 @@ final class grades_test extends \advanced_testcase {
      *
      * @param string $errorcode
      * @param callable $call
+     * @return \moodle_exception the error
      */
-    private function assert_error(string $errorcode, callable $call): void {
+    private function assert_error(string $errorcode, callable $call): \moodle_exception {
         try {
             $call();
-            $this->fail('Exception expected');
         } catch (\moodle_exception $e) {
             $this->assertSame($errorcode, $e->errorcode);
+            return $e;
         }
+        $this->fail('Exception expected');
+    }
+
+    /**
+     * The messages that a sink caught, after the tasks that send the notifications of grades ran
+     *
+     * @param \phpunit_message_sink $sink
+     * @return \stdClass[]
+     */
+    private function get_sent(\phpunit_message_sink $sink): array {
+        $this->runAdhocTasks(task\send_grade_messages::class);
+        return $sink->get_messages();
+    }
+
+    /**
+     * The grade_updated events that a sink caught
+     *
+     * @param \phpunit_event_sink $sink
+     * @return event\grade_updated[]
+     */
+    private static function grade_events(\phpunit_event_sink $sink): array {
+        return array_values(array_filter($sink->get_events(), fn($e) => $e instanceof event\grade_updated));
     }
 
     /**
@@ -89,11 +114,15 @@ final class grades_test extends \advanced_testcase {
         $events = $this->redirectEvents();
         $gradeevents = fn() => array_values(array_filter($events->get_events(), fn($e) => $e instanceof event\grade_updated));
 
-        $result = grades::save($cm, [['userid' => $student->id, 'grade' => 0.8, 'feedback' => 'Good']]);
+        $result = grades::save($cm, [['userid' => $student->id, 'grade' => 0.8, 'feedback' => 'Good', 'released' => true]]);
         $record = $DB->get_record('miniapp_grade', ['miniappid' => $cm->instance, 'userid' => $student->id]);
         $this->assertEquals([$student->id => $record], $result);
         $this->assertEquals(0.8, (float)$record->grade);
         $this->assertSame('Good', $record->feedback);
+        $this->assertEquals(1, $record->released);
+        $this->assertNull($record->graderdata);
+        $this->assertNull($record->studentdata);
+        $this->assertEquals($record->timegraded, $record->timemodified);
         $this->assertEquals($teacher->id, $record->graderid);
         $this->assertGreaterThan(0, (int)$record->timegraded);
         $this->assertEquals([$student->id => $record], grades::get($cm->instance));
@@ -107,7 +136,8 @@ final class grades_test extends \advanced_testcase {
         $this->assertEquals($student->id, $gradeevents()[0]->relateduserid);
         $this->assertEquals($teacher->id, $gradeevents()[0]->userid);
         $this->assertEquals($record->id, $gradeevents()[0]->objectid);
-        $sent = $messages->get_messages();
+        $this->assertSame(['deleted' => false, 'released' => true], $gradeevents()[0]->other);
+        $sent = $this->get_sent($messages);
         $this->assertCount(1, $sent);
         $this->assertEquals($student->id, $sent[0]->useridto);
         $this->assertSame('attemptgraded', $sent[0]->eventtype);
@@ -117,24 +147,26 @@ final class grades_test extends \advanced_testcase {
         $events->clear();
         grades::save($cm, [['userid' => $student->id, 'grade' => 0.8, 'feedback' => 'Good']]);
         $this->assertCount(0, $gradeevents());
-        $this->assertCount(0, $messages->get_messages());
+        $this->assertCount(0, $this->get_sent($messages));
 
         // Without feedback, the grade keeps its feedback; a new feedback is a change.
         grades::save($cm, [['userid' => $student->id, 'grade' => 0.8]]);
         $this->assertCount(0, $gradeevents());
         grades::save($cm, [['userid' => $student->id, 'grade' => 0.8, 'feedback' => 'Better']]);
         $this->assertCount(1, $gradeevents());
-        $this->assertCount(1, $messages->get_messages());
+        $this->assertCount(1, $this->get_sent($messages));
         $this->assertSame([8.0, 'Better'], self::get_gradebook($cm, $student->id));
 
-        // Clearing the grade deletes it with its feedback, and sends no message.
+        // Clearing the grade and its feedback deletes the record, and sends no message.
         $messages->clear();
         $events->clear();
-        $this->assertSame([$student->id => null], grades::save($cm, [['userid' => $student->id, 'grade' => null]]));
+        $result = grades::save($cm, [['userid' => $student->id, 'grade' => null, 'feedback' => null]]);
+        $this->assertSame([$student->id => null], $result);
         $this->assertFalse($DB->record_exists('miniapp_grade', ['miniappid' => $cm->instance]));
         $this->assertSame([null, null], self::get_gradebook($cm, $student->id));
         $this->assertCount(1, $gradeevents());
-        $this->assertCount(0, $messages->get_messages());
+        $this->assertSame(['deleted' => true, 'released' => false], $gradeevents()[0]->other);
+        $this->assertCount(0, $this->get_sent($messages));
     }
 
     /**
@@ -148,6 +180,8 @@ final class grades_test extends \advanced_testcase {
         $this->setUser($teacher);
 
         grades::save($cm, [['userid' => $student->id, 'grade' => 0.9, 'feedback' => 'Great']]);
+        $this->assertSame([5.0, null], self::get_gradebook($cm, $student->id));
+        grades::save($cm, [['userid' => $student->id, 'released' => true]]);
         $this->assertSame([9.0, 'Great'], self::get_gradebook($cm, $student->id));
         // A new submission does not change it.
         submissions::finish($cm, submissions::start($cm, $student->id), null, 1.0);
@@ -155,6 +189,221 @@ final class grades_test extends \advanced_testcase {
 
         grades::save($cm, [['userid' => $student->id, 'grade' => null]]);
         $this->assertSame([10.0, null], self::get_gradebook($cm, $student->id));
+    }
+
+    /**
+     * A new grade is a draft that only the release sends to the gradebook, and taking the release back removes it
+     */
+    public function test_save_draft_and_release(): void {
+        global $DB;
+        $this->resetAfterTest();
+        [, $cm, $student, $teacher] = $this->create_graded_activity();
+        $this->setUser($teacher);
+        $messages = $this->redirectMessages();
+        $events = $this->redirectEvents();
+
+        grades::save($cm, [['userid' => $student->id, 'grade' => 0.6, 'feedback' => 'Draft']]);
+        $this->assertEquals(0, $DB->get_field('miniapp_grade', 'released', ['userid' => $student->id]));
+        $this->assertSame([null, null], self::get_gradebook($cm, $student->id));
+        $this->assertCount(0, $this->get_sent($messages));
+        $this->assertSame(['deleted' => false, 'released' => false], self::grade_events($events)[0]->other);
+
+        $events->clear();
+        grades::save($cm, [['userid' => $student->id, 'released' => true]]);
+        $this->assertSame([6.0, 'Draft'], self::get_gradebook($cm, $student->id));
+        $this->assertCount(1, $this->get_sent($messages));
+        $this->assertSame(['deleted' => false, 'released' => true], self::grade_events($events)[0]->other);
+
+        $events->clear();
+        grades::save($cm, [['userid' => $student->id, 'released' => false]]);
+        $this->assertSame([null, null], self::get_gradebook($cm, $student->id));
+        $this->assertCount(1, $this->get_sent($messages));
+        $this->assertSame(['deleted' => false, 'released' => false], self::grade_events($events)[0]->other);
+        $this->assertEquals(0.6, (float)$DB->get_field('miniapp_grade', 'grade', ['userid' => $student->id]));
+    }
+
+    /**
+     * The student gets a message when a grade becomes visible or a visible grade or its comment changes, and only then
+     */
+    public function test_save_messages(): void {
+        $this->resetAfterTest();
+        [$course, $cm, $student, $teacher] = $this->create_graded_activity();
+        $other = $this->getDataGenerator()->create_and_enrol($course, 'student');
+        $this->setUser($teacher);
+        $messages = $this->redirectMessages();
+        $count = function (array $entry) use ($cm, $messages, $student): int {
+            $messages->clear();
+            grades::save($cm, [$entry + ['userid' => $student->id]]);
+            return count($this->get_sent($messages));
+        };
+
+        $this->assertSame(0, $count(['grade' => 0.5]), 'A draft');
+        $this->assertSame(1, $count(['released' => true]), 'Releasing a draft');
+        $this->assertSame(1, $count(['grade' => 0.6]), 'A change of a released grade');
+        $this->assertSame(1, $count(['feedback' => 'Better']), 'A change of the comment of a released grade');
+        $this->assertSame(0, $count(['released' => true]), 'Releasing a released grade');
+        $this->assertSame(0, $count(['graderdata' => ['a' => 1], 'studentdata' => ['b' => 2]]), 'A change of the data');
+        $this->assertSame(0, $count(['released' => false]), 'Taking a release back');
+        $this->assertSame(0, $count(['grade' => 0.7]), 'A change of a draft');
+        $this->assertSame(1, $count(['released' => true]), 'Releasing again');
+        $this->assertSame(0, $count(['grade' => null]), 'Clearing a released grade');
+        $this->assertSame(0, $count(['grade' => null, 'feedback' => null]), 'Nothing to change');
+
+        $messages->clear();
+        grades::save($cm, [['userid' => $other->id, 'grade' => 1.0, 'released' => true]]);
+        $sent = $this->get_sent($messages);
+        $this->assertCount(1, $sent, 'A grade saved released');
+        $this->assertEquals($other->id, $sent[0]->useridto);
+    }
+
+    /**
+     * The messages wait for the next run of the tasks, which sends none for a grade that is no longer visible
+     */
+    public function test_save_messages_queued(): void {
+        global $DB;
+        $this->resetAfterTest();
+        [$course, $cm, $student, $teacher] = $this->create_graded_activity();
+        $other = $this->getDataGenerator()->create_and_enrol($course, 'student');
+        $this->setUser($teacher);
+        $messages = $this->redirectMessages();
+
+        grades::save($cm, [
+            ['userid' => $student->id, 'grade' => 0.5, 'released' => true],
+            ['userid' => $other->id, 'grade' => 0.6, 'released' => true],
+        ]);
+        $this->assertCount(0, $messages->get_messages());
+        grades::save($cm, [['userid' => $other->id, 'released' => false]]);
+        $sent = $this->get_sent($messages);
+        $this->assertCount(1, $sent);
+        $this->assertEquals($student->id, $sent[0]->useridto);
+        $this->assertSame('attemptgraded', $sent[0]->eventtype);
+
+        // An activity deleted before the task runs gets no message.
+        $messages->clear();
+        grades::save($cm, [['userid' => $student->id, 'grade' => 0.7]]);
+        $DB->delete_records('course_modules', ['id' => $cm->id]);
+        $this->assertCount(0, $this->get_sent($messages));
+    }
+
+    /**
+     * Releasing a grade keeps the grade, the comment, the data and the grader, and changes the time of the record
+     */
+    public function test_save_release_only(): void {
+        global $DB;
+        $this->resetAfterTest();
+        [$course, $cm, $student, $teacher] = $this->create_graded_activity();
+        $other = $this->getDataGenerator()->create_and_enrol($course, 'editingteacher');
+        $this->setUser($teacher);
+        grades::save($cm, [[
+            'userid' => $student->id, 'grade' => 0.7, 'feedback' => 'Fine',
+            'graderdata' => ['marker' => 1], 'studentdata' => ['rubric' => [3, 2]],
+        ]]);
+        $DB->set_field('miniapp_grade', 'timegraded', 100, ['userid' => $student->id]);
+        $DB->set_field('miniapp_grade', 'timemodified', 100, ['userid' => $student->id]);
+
+        $this->setUser($other);
+        $result = grades::save($cm, [['userid' => $student->id, 'released' => true]]);
+        $record = $DB->get_record('miniapp_grade', ['userid' => $student->id]);
+        $this->assertEquals([$student->id => $record], $result);
+        $this->assertEquals(1, $record->released);
+        $this->assertEquals(0.7, (float)$record->grade);
+        $this->assertSame('Fine', $record->feedback);
+        $this->assertSame('{"marker":1}', $record->graderdata);
+        $this->assertSame('{"rubric":[3,2]}', $record->studentdata);
+        $this->assertEquals($teacher->id, $record->graderid);
+        $this->assertEquals(100, $record->timegraded);
+        $this->assertGreaterThan(100, (int)$record->timemodified);
+        $this->assertSame([7.0, 'Fine'], self::get_gradebook($cm, $student->id));
+    }
+
+    /**
+     * The data of the app merge at the top level, and a record without a grade, comment or data is deleted
+     */
+    public function test_save_data_merge(): void {
+        global $DB;
+        $this->resetAfterTest();
+        [$course, $cm, $student, $teacher] = $this->create_graded_activity();
+        $other = $this->getDataGenerator()->create_and_enrol($course, 'editingteacher');
+        $events = $this->redirectEvents();
+        $field = fn(string $name) => $DB->get_field('miniapp_grade', $name, ['userid' => $student->id]);
+        $this->setUser($teacher);
+
+        // The data alone create a record without a grade and without a grader.
+        grades::save($cm, [['userid' => $student->id, 'graderdata' => ['m1' => ['criteria' => [3, 2]]]]]);
+        $record = $DB->get_record('miniapp_grade', ['userid' => $student->id]);
+        $this->assertNull($record->grade);
+        $this->assertNull($record->feedback);
+        $this->assertEquals(0, $record->released);
+        $this->assertEquals(0, $record->graderid);
+        $this->assertEquals(0, $record->timegraded);
+        $this->assertGreaterThan(0, (int)$record->timemodified);
+        $this->assertSame('{"m1":{"criteria":[3,2]}}', $record->graderdata);
+        $this->assertNull($record->studentdata);
+        $this->assertCount(1, self::grade_events($events));
+        $this->assertSame([null, null], self::get_gradebook($cm, $student->id));
+
+        // Another grader adds a key: both stay, and the grader of the record does not change.
+        $events->clear();
+        $this->setUser($other);
+        grades::save($cm, [['userid' => $student->id, 'graderdata' => ['m2' => 5]]]);
+        $this->assertSame('{"m1":{"criteria":[3,2]},"m2":5}', $field('graderdata'));
+        $this->assertEquals(0, $field('graderid'));
+        $this->assertCount(1, self::grade_events($events));
+
+        // A key with null is removed; an empty array changes nothing; keys that are numbers stay keys of an object.
+        grades::save($cm, [['userid' => $student->id, 'graderdata' => ['m1' => null]]]);
+        $this->assertSame('{"m2":5}', $field('graderdata'));
+        $events->clear();
+        grades::save($cm, [['userid' => $student->id, 'graderdata' => []]]);
+        $this->assertCount(0, self::grade_events($events));
+        grades::save($cm, [['userid' => $student->id, 'studentdata' => [0 => 'first', 12 => 'marker']]]);
+        $this->assertSame('{"0":"first","12":"marker"}', $field('studentdata'));
+        $this->assertSame([0 => 'first', 12 => 'marker'], json_decode($field('studentdata'), true));
+
+        // Null clears the field, and the other one stays.
+        grades::save($cm, [['userid' => $student->id, 'graderdata' => null]]);
+        $this->assertNull($field('graderdata'));
+        $this->assertSame('{"0":"first","12":"marker"}', $field('studentdata'));
+
+        // Data of 16384 bytes are accepted.
+        grades::save($cm, [['userid' => $student->id, 'graderdata' => ['x' => str_repeat('a', 16376)]]]);
+        $this->assertSame(16384, strlen($field('graderdata')));
+
+        // Removing the last keys of both fields deletes the record.
+        $events->clear();
+        $result = grades::save($cm, [['userid' => $student->id, 'graderdata' => ['x' => null], 'studentdata' => null]]);
+        $this->assertSame([$student->id => null], $result);
+        $this->assertFalse($DB->record_exists('miniapp_grade', []));
+        $this->assertSame(['deleted' => true, 'released' => false], self::grade_events($events)[0]->other);
+    }
+
+    /**
+     * Saving grades waits for the lock of the activity, and fails without saving when another save holds it
+     */
+    public function test_save_locked(): void {
+        global $CFG, $DB;
+        $this->resetAfterTest();
+        [, $cm, $student, $teacher] = $this->create_graded_activity();
+        // The default factories give the lock again to the same process; this one refuses a second owner.
+        $CFG->lock_factory = '\core\lock\db_record_lock_factory';
+        $this->setUser($teacher);
+        $grades = new class extends grades {
+            /** @var int Seconds to wait for the lock */
+            protected const LOCK_TIMEOUT = 0;
+        };
+        $entries = [['userid' => $student->id, 'grade' => 0.5]];
+
+        $lock = \core\lock\lock_config::get_lock_factory('mod_miniapp')->get_lock('grades' . $cm->instance, 0);
+        $this->assertNotFalse($lock);
+        try {
+            $this->assert_error('gradelocked', fn() => $grades::save($cm, $entries));
+        } finally {
+            $lock->release();
+        }
+        $this->assertFalse($DB->record_exists('miniapp_grade', []));
+
+        $grades::save($cm, $entries);
+        $this->assertTrue($DB->record_exists('miniapp_grade', ['userid' => $student->id]));
     }
 
     /**
@@ -169,7 +418,9 @@ final class grades_test extends \advanced_testcase {
         submissions::finish($cm, submissions::start($cm, $other->id), null, 0.5);
         $this->setUser($teacher);
         $miniapp = $DB->get_record('miniapp', ['id' => $cm->instance]);
-        grades::save($cm, [['userid' => $student->id, 'grade' => grades::from_points($miniapp, 7), 'feedback' => 'Seven']]);
+        grades::save($cm, [
+            ['userid' => $student->id, 'grade' => grades::from_points($miniapp, 7), 'feedback' => 'Seven', 'released' => true],
+        ]);
 
         $grades = submissions::get_user_grades($miniapp);
         $this->assertEqualsCanonicalizing([$student->id, $other->id], array_keys($grades));
@@ -183,9 +434,72 @@ final class grades_test extends \advanced_testcase {
         $this->assertEquals([$student->id], array_keys(submissions::get_user_grades($miniapp, $student->id)));
         $this->assertSame([7.0, 'Seven'], self::get_gradebook($cm, $student->id));
 
+        // A draft and data without a grade leave the grade from the submissions, also when all grades are updated after
+        // a change of the maximum grade.
+        $third = $this->getDataGenerator()->create_and_enrol($course, 'student');
+        submissions::finish($cm, submissions::start($cm, $third->id), null, 1.0);
+        grades::save($cm, [
+            ['userid' => $other->id, 'grade' => 0.2, 'feedback' => 'Draft'],
+            ['userid' => $third->id, 'studentdata' => ['rubric' => 1]],
+        ]);
+        $grades = submissions::get_user_grades($miniapp);
+        $this->assertEquals(15.0, $grades[$other->id]->rawgrade);
+        $this->assertNull($grades[$other->id]->feedback);
+        $this->assertEquals(30.0, $grades[$third->id]->rawgrade);
+        $miniapp->grade = 20;
+        $DB->update_record('miniapp', $miniapp);
+        $miniapp->cmidnumber = $cm->idnumber;
+        miniapp_update_grades($miniapp);
+        $this->assertSame([10.0, null], self::get_gradebook($cm, $other->id));
+        $this->assertSame([20.0, null], self::get_gradebook($cm, $third->id));
+        $this->assertSame([round(7 / 30 * 20, 5), 'Seven'], self::get_gradebook($cm, $student->id));
+
         // With a scale, the grades do not go to the gradebook.
         $miniapp->grade = -$this->getDataGenerator()->create_scale()->id;
         $this->assertSame([], submissions::get_user_grades($miniapp));
+    }
+
+    /**
+     * The student gets the data for the student at once, and the grade and the comment once they are released
+     */
+    public function test_export_for_student(): void {
+        global $DB;
+        $this->resetAfterTest();
+        [$course, $cm, $student, $teacher] = $this->create_graded_activity();
+        $other = $this->getDataGenerator()->create_and_enrol($course, 'student');
+        $miniapp = $DB->get_record('miniapp', ['id' => $cm->instance]);
+        $this->setUser($teacher);
+        $this->assertNull(grades::export_for_student($miniapp, $student->id));
+
+        grades::save($cm, [
+            ['userid' => $student->id, 'grade' => 0.6, 'feedback' => 'Draft', 'graderdata' => ['marker' => 1],
+                'studentdata' => ['0' => 'first']],
+            ['userid' => $other->id, 'grade' => 0.5, 'feedback' => 'Hidden'],
+        ]);
+        $studentdata = (object)['0' => 'first'];
+        $draft = ['grade' => null, 'maxgrade' => 10, 'comment' => null, 'studentdata' => $studentdata];
+        $this->assertEquals($draft, grades::export_for_student($miniapp, $student->id));
+        $this->assertSame('{"0":"first"}', json_encode(grades::export_for_student($miniapp, $student->id)['studentdata']));
+        $this->assertNull(grades::export_for_student($miniapp, $other->id));
+        $record = grades::get($cm->instance)[$student->id];
+        $draftpart = ['grade' => null, 'feedback' => null, 'timegraded' => null, 'studentdata' => $studentdata];
+        $this->assertEquals($draftpart, grades::get_student_part($record));
+
+        grades::save($cm, [['userid' => $student->id, 'released' => true]]);
+        $released = ['grade' => 6.0, 'maxgrade' => 10, 'comment' => 'Draft', 'studentdata' => $studentdata];
+        $this->assertEquals($released, grades::export_for_student($miniapp, $student->id));
+        $this->assertEquals($draft, grades::export_for_student($miniapp, $student->id, false));
+        $record = grades::get($cm->instance)[$student->id];
+        $part = ['grade' => 0.6, 'feedback' => 'Draft', 'timegraded' => (int)$record->timegraded, 'studentdata' => $studentdata];
+        $this->assertEquals($part, grades::get_student_part($record));
+        $this->assertNull(grades::get_student_part(grades::get($cm->instance)[$other->id]));
+
+        // Without a grade in points, the data still come.
+        $DB->set_field('miniapp', 'grade', -$this->getDataGenerator()->create_scale()->id, ['id' => $cm->instance]);
+        $miniapp = $DB->get_record('miniapp', ['id' => $cm->instance]);
+        grades::save($cm, [['userid' => $other->id, 'grade' => null, 'feedback' => null, 'studentdata' => ['a' => 1]]]);
+        $nopoints = ['grade' => null, 'maxgrade' => 0, 'comment' => null, 'studentdata' => (object)['a' => 1]];
+        $this->assertEquals($nopoints, grades::export_for_student($miniapp, $other->id));
     }
 
     /**
@@ -201,6 +515,8 @@ final class grades_test extends \advanced_testcase {
         $group2 = $generator->create_group(['courseid' => $course->id]);
         $generator->create_group_member(['groupid' => $group1->id, 'userid' => $student->id]);
         $generator->create_group_member(['groupid' => $group1->id, 'userid' => $teacher->id]);
+        $other = $generator->create_and_enrol($course, 'student');
+        $generator->create_group_member(['groupid' => $group1->id, 'userid' => $other->id]);
         $othergroup = $generator->create_and_enrol($course, 'student');
         $generator->create_group_member(['groupid' => $group2->id, 'userid' => $othergroup->id]);
         $notenrolled = $generator->create_user();
@@ -222,7 +538,135 @@ final class grades_test extends \advanced_testcase {
             $this->assert_error('codingerror', fn() => grades::save($cm, [$valid, ['userid' => $student->id, 'grade' => $grade]]));
         }
         $this->assert_error('codingerror', fn() => grades::save($cm, [$valid, $valid]));
+        $release = ['userid' => $other->id, 'released' => true];
+        $e = $this->assert_error('gradereleasenograde', fn() => grades::save($cm, [$valid, $release]));
+        $this->assertEquals($other->id, $e->a);
+        $large = ['userid' => $other->id, 'studentdata' => ['x' => str_repeat('a', 16377)]];
+        $this->assert_error('gradedatatoolarge', fn() => grades::save($cm, [$valid, $large]));
         $this->assertFalse($DB->record_exists('miniapp_grade', []));
+    }
+
+    /**
+     * The call of the app changes the grades in points: each key that is sent, and only those
+     */
+    public function test_handle_call(): void {
+        global $DB;
+        $this->resetAfterTest();
+        [, $cm, $student, $teacher] = $this->create_graded_activity();
+        $miniapp = $DB->get_record('miniapp', ['id' => $cm->instance]);
+        $field = fn(string $name) => $DB->get_field('miniapp_grade', $name, ['userid' => $student->id]);
+        $call = fn(array $entry) => grades::handle_call($cm, $miniapp, ['grades' => [['userid' => (int)$student->id] + $entry]]);
+        $this->setUser($teacher);
+
+        $call(['grade' => 8.5, 'comment' => '  Well done ', 'graderdata' => ['marker' => ['criteria' => [3, 2]]],
+            'studentdata' => ['rubric' => [3, 2]], 'released' => true]);
+        $this->assertEquals(0.85, (float)$field('grade'));
+        $this->assertSame('Well done', $field('feedback'));
+        $this->assertSame('{"marker":{"criteria":[3,2]}}', $field('graderdata'));
+        $this->assertSame('{"rubric":[3,2]}', $field('studentdata'));
+        $this->assertEquals(1, $field('released'));
+        $this->assertSame([8.5, 'Well done'], self::get_gradebook($cm, $student->id));
+
+        // Keys left out keep their values; an empty comment clears it; {} changes nothing.
+        $call(['comment' => '', 'graderdata' => [], 'grade' => 7]);
+        $this->assertEquals(0.7, (float)$field('grade'));
+        $this->assertNull($field('feedback'));
+        $this->assertSame('{"marker":{"criteria":[3,2]}}', $field('graderdata'));
+        $this->assertSame('{"rubric":[3,2]}', $field('studentdata'));
+        $this->assertEquals(1, $field('released'));
+        $this->assertSame([7.0, null], self::get_gradebook($cm, $student->id));
+
+        // A grade of null takes the release back and keeps the data.
+        $call(['grade' => null]);
+        $this->assertNull($field('grade'));
+        $this->assertEquals(0, $field('released'));
+        $this->assertSame([null, null], self::get_gradebook($cm, $student->id));
+        $call(['graderdata' => null, 'studentdata' => null]);
+        $this->assertFalse($DB->record_exists('miniapp_grade', []));
+    }
+
+    /**
+     * An activity that is not graded in points takes the data, the comment and drafts, but no grade
+     */
+    public function test_handle_call_not_points(): void {
+        global $DB;
+        $this->resetAfterTest();
+        [, $cm, $student, $teacher] = $this->create_graded_activity(['grade' => -$this->getDataGenerator()->create_scale()->id]);
+        $miniapp = $DB->get_record('miniapp', ['id' => $cm->instance]);
+        $this->setUser($teacher);
+        $entry = ['userid' => (int)$student->id, 'grade' => null, 'comment' => 'Note', 'graderdata' => ['a' => 1],
+            'studentdata' => ['b' => 2], 'released' => false];
+        grades::handle_call($cm, $miniapp, ['grades' => [$entry]]);
+        $record = $DB->get_record('miniapp_grade', ['userid' => $student->id]);
+        $this->assertNull($record->grade);
+        $this->assertSame('Note', $record->feedback);
+        $this->assertSame('{"a":1}', $record->graderdata);
+        $this->assertSame('{"b":2}', $record->studentdata);
+        $this->assert_error('gradenotpoints', fn() => grades::handle_call($cm, $miniapp, ['grades' => [['grade' => 5] + $entry]]));
+        $this->assert_error(
+            'gradereleasenograde',
+            fn() => grades::handle_call($cm, $miniapp, ['grades' => [['released' => true] + $entry]])
+        );
+    }
+
+    /**
+     * The call of the app needs the capability to grade and checks its data, saving nothing when an entry is wrong
+     */
+    public function test_handle_call_checks(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $generator = $this->getDataGenerator();
+        [$course, $cm, $student, $teacher] = $this->create_graded_activity(['groupmode' => SEPARATEGROUPS]);
+        $group1 = $generator->create_group(['courseid' => $course->id]);
+        $group2 = $generator->create_group(['courseid' => $course->id]);
+        $other = $generator->create_and_enrol($course, 'student');
+        $generator->create_group_member(['groupid' => $group1->id, 'userid' => $student->id]);
+        $generator->create_group_member(['groupid' => $group1->id, 'userid' => $teacher->id]);
+        $generator->create_group_member(['groupid' => $group2->id, 'userid' => $other->id]);
+        $miniapp = $DB->get_record('miniapp', ['id' => $cm->instance]);
+        $set = fn(mixed $data) => grades::handle_call($cm, $miniapp, $data);
+        $valid = ['userid' => (int)$student->id, 'grade' => 5];
+        $this->setUser($teacher);
+
+        $invalid = [
+            'x',
+            [],
+            ['grades' => []],
+            ['grades' => $valid],
+            ['grades' => [$valid], 'more' => 1],
+            ['grades' => [['userid' => (int)$student->id]]],
+            ['grades' => [['userid' => (string)$student->id, 'grade' => 5]]],
+            ['grades' => [$valid + ['mark' => 1]]],
+            ['grades' => [$valid, $valid]],
+            ['grades' => ['x']],
+            ['grades' => [$valid + ['released' => 1]]],
+            ['grades' => [$valid + ['released' => null]]],
+        ];
+        foreach ($invalid as $data) {
+            $this->assert_error('invalidgradesdata', fn() => $set($data));
+        }
+        foreach ([11, -1, '5', true] as $grade) {
+            $this->assert_error('gradeoutofrange', fn() => $set(['grades' => [['grade' => $grade] + $valid]]));
+        }
+        foreach ([str_repeat('a', 5001), 5, ['x']] as $comment) {
+            $this->assert_error('gradecomment', fn() => $set(['grades' => [$valid + ['comment' => $comment]]]));
+        }
+        foreach ([[1, 2], 'x', 5, true] as $data) {
+            $this->assert_error('gradedatainvalid', fn() => $set(['grades' => [$valid + ['graderdata' => $data]]]));
+            $this->assert_error('gradedatainvalid', fn() => $set(['grades' => [$valid + ['studentdata' => $data]]]));
+        }
+        $this->assert_error('gradeunknownuser', fn() => $set(['grades' => [$valid, ['userid' => (int)$other->id, 'grade' => 5]]]));
+        $this->assertFalse($DB->record_exists('miniapp_grade', []));
+
+        // Without the capability.
+        $roleid = $DB->get_field('role', 'id', ['shortname' => 'teacher']);
+        assign_capability('mod/miniapp:grade', CAP_PROHIBIT, $roleid, $cm->context->id);
+        try {
+            $set(['grades' => [$valid]]);
+            $this->fail('Exception expected');
+        } catch (\required_capability_exception $e) {
+            $this->assertSame('nopermissions', $e->errorcode);
+        }
     }
 
     /**
@@ -261,6 +705,8 @@ final class grades_test extends \advanced_testcase {
         $this->assertEquals(COMPLETION_INCOMPLETE, $completion->get_data($cm, false, $student->id)->completionstate);
         $this->setUser($teacher);
         grades::save($cm, [['userid' => $student->id, 'grade' => 0.5]]);
+        $this->assertEquals(COMPLETION_INCOMPLETE, $completion->get_data($cm, false, $student->id)->completionstate);
+        grades::save($cm, [['userid' => $student->id, 'released' => true]]);
         $this->assertEquals(COMPLETION_COMPLETE, $completion->get_data($cm, false, $student->id)->completionstate);
     }
 }

@@ -67,7 +67,6 @@ $string['gradingunknownkey'] = 'unknown key "{$a->key}" in "grading". The allowe
 $string['invalidanswer'] = 'The answer to the question "{$a->id}" is not valid: {$a->expected}.';
 $string['invaliddata'] = 'The data must be an object such as {"answers": {"q1": "a"}, "finish": false}.';
 $string['invalidgradedata'] = 'The data must be an object such as {"userid": 7, "attempt": 2, "timemodified": 1765432100, "marks": {"q1": {"mark": 1, "comment": "..."}}, "comment": "..."}.';
-$string['invalidgradesdata'] = 'The data must be an object such as {"grades": [{"userid": 7, "grade": 8.5, "comment": "..."}]}, with each user once.';
 $string['mustbeboolean'] = '"{$a}" must be true or false.';
 $string['mustbenumber'] = '"{$a}" must be a number.';
 $string['mustbeobject'] = '"{$a}" must be a JSON object.';
