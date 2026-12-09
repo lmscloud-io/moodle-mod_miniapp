@@ -1260,8 +1260,10 @@ final class backend_test extends \advanced_testcase {
         $none = ['grade' => null, 'comment' => null, 'released' => false, 'graderdata' => null, 'studentdata' => null,
             'grader' => null, 'timegraded' => null, 'timemodified' => null];
         $this->assertSame([
-            ['userid' => (int)$other->id, 'fullname' => 'Olly Other'] + $none + ['attemptsgrade' => null],
-            ['userid' => (int)$student->id, 'fullname' => 'Sam Student'] + $none + ['attemptsgrade' => 10],
+            ['userid' => (int)$other->id, 'fullname' => 'Olly Other'] + $none
+                + ['attemptsgrade' => null, 'finalgrade' => null, 'overridden' => false],
+            ['userid' => (int)$student->id, 'fullname' => 'Sam Student'] + $none
+                + ['attemptsgrade' => 10, 'finalgrade' => 10, 'overridden' => false],
         ], $init['students']);
         $this->assertSame(['students' => $init['students'], 'maxgrade' => 10], array_intersect_key(
             self::call($miniapp, $cm, 'teacher', 'results'),
@@ -1287,7 +1289,8 @@ final class backend_test extends \advanced_testcase {
         $this->assertEquals(10, self::get_grade($miniapp, $student->id));
         $this->assertNull(self::get_grade($miniapp, $other->id));
         $this->setUser($other);
-        $draft = ['grade' => null, 'maxgrade' => 10, 'comment' => null, 'studentdata' => ['rubric' => [3, 2]]];
+        $draft = ['grade' => null, 'maxgrade' => 10, 'comment' => null, 'studentdata' => ['rubric' => [3, 2]],
+            'overridden' => false];
         $this->assertSame($draft, self::init($miniapp, $cm, 'student')['overallgrade']);
         $this->setUser($student);
         $this->assertNull(self::init($miniapp, $cm, 'student')['overallgrade']);
@@ -1314,7 +1317,8 @@ final class backend_test extends \advanced_testcase {
 
         // Students see their released grade and the comment, and the review "none" leaves only the data for them.
         $this->setUser($other);
-        $expected = ['grade' => 6, 'maxgrade' => 10, 'comment' => 'Good work', 'studentdata' => ['rubric' => [3, 2]]];
+        $expected = ['grade' => 6, 'maxgrade' => 10, 'comment' => 'Good work', 'studentdata' => ['rubric' => [3, 2]],
+            'overridden' => false];
         $this->assertSame($expected, self::init($miniapp, $cm, 'student')['overallgrade']);
         $this->assertSame($expected, self::call($miniapp, $cm, 'student', 'start')['overallgrade']);
         $this->setUser($student);

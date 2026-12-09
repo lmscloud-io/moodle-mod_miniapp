@@ -22,7 +22,8 @@ use mod_miniapp\submissions;
 /**
  * Sends the notifications of the grades that teachers released or changed in one save
  *
- * A user whose grade is no longer released when the task runs gets no notification.
+ * A user whose grade is no longer released when the task runs, or is overridden, locked or hidden in the gradebook,
+ * gets no notification.
  *
  * @package    mod_miniapp
  * @copyright  Marina Glancy
@@ -46,15 +47,18 @@ class send_grade_messages extends \core\task\adhoc_task {
      * Sends the notifications to the users whose grades are released
      */
     public function execute() {
+        global $DB;
         $data = $this->get_custom_data();
         $cm = get_coursemodule_from_id('miniapp', $data->cmid);
         if (!$cm) {
             return;
         }
         $cm = get_fast_modinfo($cm->course)->get_cm($cm->id);
-        $grades = grades::get($cm->instance, array_map('intval', $data->userids));
-        foreach ($grades as $userid => $record) {
-            if (!empty($record->released)) {
+        $userids = array_map('intval', $data->userids);
+        $gradebook = grades::get_gradebook($DB->get_record('miniapp', ['id' => $cm->instance], '*', MUST_EXIST), $userids);
+        foreach (grades::get($cm->instance, $userids) as $userid => $record) {
+            $state = $gradebook[$userid] ?? [];
+            if (!empty($record->released) && empty($state['overridden']) && empty($state['hidden'])) {
                 submissions::send_graded_message($cm, $userid, 'messagegradeupdated');
             }
         }

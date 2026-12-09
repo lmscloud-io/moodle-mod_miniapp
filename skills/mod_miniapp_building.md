@@ -40,6 +40,7 @@ After the fields, you can recommend values for other settings in a short list:
 - **Completion conditions**: "Students must manually mark the activity as done", or "Add requirements" with "View", "Receive a grade" (any grade or passing grade) or "Make a submission".
 - Recommend a grade and the conditions "Receive a grade" and "Make a submission" only with a backend whose instructions say that it grades or stores attempts; otherwise they are never met.
 - A grade that a teacher gives in the teacher view meets "Receive a grade" only once it is released, so an app in which teachers grade must also let them release the grades. Grades that a backend calculates, such as the automatic marks of the questionnaire, meet it at once.
+- The gradebook has the last word: a teacher can override, lock or hide a student's grade there. A grade overridden or locked in the gradebook no longer changes with the grades of the app, and the student gets no notification of them; a grade hidden in the gradebook is not shown to the student in the app either. The views of a backend that grades say when this happens, as its instructions describe: show the teacher which grade counts, and the student the grade from the gradebook.
 - **Group mode** in "Common module settings", only with a backend whose instructions say that its data follows the selected group, such as results per group.
 
 ## Writing the app

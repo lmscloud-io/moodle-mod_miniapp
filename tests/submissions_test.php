@@ -603,7 +603,7 @@ final class submissions_test extends \advanced_testcase {
 
         $participants = submissions::get_participants($cm);
         $keys = ['userid', 'fullname', 'grade', 'feedback', 'released', 'graderdata', 'studentdata', 'grader',
-            'timegraded', 'timemodified'];
+            'timegraded', 'timemodified', 'finalgrade', 'overridden'];
         $this->assertSame($keys, array_keys($participants[1]));
         $this->assertGreaterThan(0, $participants[1]['timegraded']);
         $this->assertGreaterThan(0, $participants[0]['timemodified']);
@@ -611,10 +611,10 @@ final class submissions_test extends \advanced_testcase {
         $this->assertEquals([
             ['userid' => (int)$users['s3']->id, 'fullname' => 'Ann Young', 'grade' => null, 'feedback' => null,
                 'released' => false, 'graderdata' => (object)['marker' => 1], 'studentdata' => (object)['0' => 'first'],
-                'grader' => null, 'timegraded' => null, 'timemodified' => 1],
+                'grader' => null, 'timegraded' => null, 'timemodified' => 1, 'finalgrade' => null, 'overridden' => false],
             ['userid' => (int)$users['s1']->id, 'fullname' => 'Bob Zed', 'grade' => 8.0, 'feedback' => 'Good',
                 'released' => false, 'graderdata' => null, 'studentdata' => null,
-                'grader' => 'Terry Teacher', 'timegraded' => 1, 'timemodified' => 1],
+                'grader' => 'Terry Teacher', 'timegraded' => 1, 'timemodified' => 1, 'finalgrade' => null, 'overridden' => false],
         ], $participants);
         // A row with data only gives null, not 0, and an object with the key 0 stays an object.
         $this->assertNull($participants[0]['grade']);
@@ -622,6 +622,14 @@ final class submissions_test extends \advanced_testcase {
         $this->assertSame('{"0":"first"}', json_encode($participants[0]['studentdata']));
         grades::save($cm, [['userid' => $users['s1']->id, 'released' => true]]);
         $this->assertTrue(submissions::get_participants($cm)[1]['released']);
+        $this->assertSame(8.0, submissions::get_participants($cm)[1]['finalgrade']);
+
+        // A grade overridden in the gradebook is the one that counts.
+        $item = \grade_item::fetch(['itemtype' => 'mod', 'itemmodule' => 'miniapp', 'iteminstance' => $cm->instance]);
+        $item->update_final_grade($users['s3']->id, 3, 'gradebook');
+        $participants = submissions::get_participants($cm);
+        $this->assertSame([3.0, true], [$participants[0]['finalgrade'], $participants[0]['overridden']]);
+        $this->assertSame([8.0, false], [$participants[1]['finalgrade'], $participants[1]['overridden']]);
 
         // A user who can see the submissions but not grade does not get the data of the graders.
         $roleid = $DB->get_field('role', 'id', ['shortname' => 'teacher']);

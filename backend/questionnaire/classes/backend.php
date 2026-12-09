@@ -158,10 +158,12 @@ get the group selector too.
 **Student view.** `miniapp.ready()` gives `{"questions", "attempt", "attemptsused", "maxattempts", "canstart",
 "preview", "stats", "overallgrade"}`: the questions without `grading`, `feedback` and `teacheronly`, the student's last
 attempt or null, the answer statistics or null while `stats` does not release them, and what the student sees of the
-grade that a teacher gave with `setgrades`: `{"grade", "maxgrade", "comment", "studentdata"}`, or null when there is
-nothing to show. `grade` and `comment` are null until the teacher releases the grade, and with the review "none";
-`studentdata` comes in both cases. A released grade replaces the grade of the attempts: show it with its comment
-above the attempt, and `studentdata` as the app uses it, for example as a rubric. `preview` is true for a user who cannot submit,
+grade that a teacher gave with `setgrades`: `{"grade", "maxgrade", "comment", "studentdata", "overridden"}`, or null
+when there is nothing to show. `grade` and `comment` are null until the teacher releases the grade, with the review
+"none", and while the grade is hidden in the gradebook; `studentdata` comes in all cases. `overridden` is true when
+`grade` and `comment` come from the gradebook, where a teacher overrode or locked the grade: say that the grade was
+set in the gradebook. A released grade replaces the grade of the attempts: show it with its comment above the
+attempt, and `studentdata` as the app uses it, for example as a rubric. `preview` is true for a user who cannot submit,
 such as a teacher who tries the student view or a guest: the attempts work, but nothing is stored, and the preview
 does not count in the statistics. When the attempts are limited, as they are by default, the previews of users who
 cannot view the submissions, such as guests, get no score, marks or correct answers: show such a finished attempt
@@ -212,10 +214,13 @@ graded in points). Each student, with or without attempts, has `userid`, `fullna
 points from the scores of the attempts, or null) and the record of the grade that a teacher gave with `setgrades`:
 `grade`, `comment`, `released`, `graderdata` (null for a user who cannot grade), `studentdata`, `grader`,
 `timegraded` and `timemodified`, each null, and `released` false, without a record. A record with data only has
-null `grade`, `grader` and `timegraded`. A released `grade` replaces `attemptsgrade` in the gradebook: show both,
-which one counts, and which grades are drafts. Each attempt has `userid`, `fullname` and the full review (score, marks,
-correct answers and feedback), and a finished one `needsgrading`, `comment`, `grader` (the full name of the last
-teacher who graded it, or null) and `timegraded`. File answers come as in the student view: show them the same way.
+null `grade`, `grader` and `timegraded`. Each student also has `finalgrade`, the grade in points in the gradebook,
+which is the one that counts, or null, and `overridden`, true when a teacher overrode or locked it in the gradebook,
+so that neither `attemptsgrade` nor `grade` changes it. A released `grade` replaces `attemptsgrade` in the gradebook:
+show the grades, which one counts, which grades are drafts and which are overridden. Each attempt has `userid`,
+`fullname` and the full review (score, marks, correct answers and feedback), and a finished one `needsgrading`,
+`comment`, `grader` (the full name of the last teacher who graded it, or null) and `timegraded`. File answers come
+as in the student view: show them the same way.
 An attempt that needs grading and has a `grader` is being graded: the student can no longer change it.
 `miniapp.call("results")` returns `{"participants", "students", "attempts", "stats", "cangrade", "maxgrade"}` again,
 for example for a refresh button, but not the questions: merge it into the data that `ready()` gave, with
@@ -459,8 +464,8 @@ MD;
      * @param \cm_info $cm
      * @return array[] each with userid, fullname, the record of the grade that a teacher gave as
      *     submissions::get_participants() gives it (grade, comment, released, graderdata, studentdata, grader, timegraded
-     *     and timemodified), and attemptsgrade, the grade in points from the scores of the finished attempts, which a
-     *     released grade from the teacher replaces, or null
+     *     and timemodified), attemptsgrade, the grade in points from the scores of the finished attempts, which a
+     *     released grade from the teacher replaces, or null, and finalgrade and overridden from the gradebook
      */
     protected function get_students(\cm_info $cm): array {
         $attemptgrades = (int)$this->miniapp->grade > 0 ? submissions::get_attempt_grades($this->miniapp) : [];
@@ -478,6 +483,8 @@ MD;
                 'timegraded' => $participant['timegraded'],
                 'timemodified' => $participant['timemodified'],
                 'attemptsgrade' => $attemptsgrade === null ? null : round((float)$attemptsgrade, 5),
+                'finalgrade' => $participant['finalgrade'],
+                'overridden' => $participant['overridden'],
             ];
         }, submissions::get_participants($cm));
     }

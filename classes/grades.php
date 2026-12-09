@@ -362,6 +362,10 @@ class grades {
 - Send `"released": true` only for students with a grade: one entry without a grade fails the whole call. To release
   the grades of a group, send `{"userid": 7, "released": true}` for each of its students who have a grade; that
   changes nothing else.
+- The gradebook has the last word. When a teacher overrides or locks a student's grade in the gradebook, the grades
+  of the activity no longer change the grade that counts: a grade that the app saves or releases is stored, and counts
+  once the override is removed, but the student gets no notification. When the grade is hidden in the gradebook, the
+  student sees neither the grade nor the comment in the app, and gets no notification.
 - `graderdata` and `studentdata` are JSON objects for the app's own grading, such as rubrics, the marks of several
   markers or blind marking among them. Only graders get `graderdata`. The student gets `studentdata` at once, released
   or not: keep the marks that wait for the release in `graderdata`, and write them to `studentdata` in the entry that
@@ -418,26 +422,64 @@ MD;
     }
 
     /**
-     * What the student view of a backend shows of the record of a user
+     * What the student view of a backend shows of the grade of a user
+     *
+     * The gradebook has the last word: when the grade of the user is overridden or locked there, the grade and the
+     * comment come from the gradebook, and when it is hidden there, the view gets neither.
      *
      * @param \stdClass $miniapp record from the miniapp table
      * @param int $userid
-     * @param bool $withgrade false to leave out the grade and the comment even when they are released
+     * @param bool $withgrade false to leave out the grade and the comment, as when the review shows nothing
      * @return array|null with grade (in points, or null), maxgrade (0 when the activity is not graded in points),
-     *     comment and studentdata (an object or null), see get_student_part(); null when the user sees nothing
+     *     comment, studentdata (an object or null), see get_student_part(), and overridden (true when the grade and the
+     *     comment come from the gradebook); null when the user sees nothing
      */
     public static function export_for_student(\stdClass $miniapp, int $userid, bool $withgrade = true): ?array {
         $record = self::get($miniapp->id, [$userid])[$userid] ?? null;
-        $part = $record ? self::get_student_part($record, $withgrade) : null;
-        if ($part === null) {
+        $gradebook = self::get_gradebook($miniapp, [$userid])[$userid] ?? null;
+        $withgrade = $withgrade && empty($gradebook['hidden']);
+        $overridden = $withgrade && !empty($gradebook['overridden']);
+        $part = $record ? self::get_student_part($record, $withgrade && !$overridden) : null;
+        $export = [
+            'grade' => $overridden ? $gradebook['grade'] : self::to_points($miniapp, $part['grade'] ?? null),
+            'maxgrade' => max(0, (int)$miniapp->grade),
+            'comment' => $overridden ? $gradebook['feedback'] : ($part['feedback'] ?? null),
+            'studentdata' => $part['studentdata'] ?? null,
+            'overridden' => $overridden,
+        ];
+        if ($export['grade'] === null && $export['comment'] === null && $export['studentdata'] === null) {
             return null;
         }
-        return [
-            'grade' => self::to_points($miniapp, $part['grade']),
-            'maxgrade' => max(0, (int)$miniapp->grade),
-            'comment' => $part['feedback'],
-            'studentdata' => $part['studentdata'],
-        ];
+        return $export;
+    }
+
+    /**
+     * The grades of users in the gradebook
+     *
+     * @param \stdClass $miniapp record from the miniapp table
+     * @param int[] $userids
+     * @return array[] userid => grade (in points, or null), feedback (as text, or null), overridden (true when the
+     *     grade is overridden or locked in the gradebook, so that the grades of the activity do not change it) and
+     *     hidden (true when the grade or the grade item is hidden); empty when the activity is not graded in points
+     */
+    public static function get_gradebook(\stdClass $miniapp, array $userids): array {
+        global $CFG;
+        if ((int)$miniapp->grade <= 0 || !$userids) {
+            return [];
+        }
+        require_once($CFG->libdir . '/gradelib.php');
+        $item = grade_get_grades($miniapp->course, 'mod', 'miniapp', $miniapp->id, $userids)->items[0] ?? null;
+        $gradebook = [];
+        foreach ($item->grades ?? [] as $userid => $grade) {
+            $feedback = $grade->feedback === null ? '' : content_to_text($grade->feedback, $grade->feedbackformat);
+            $gradebook[(int)$userid] = [
+                'grade' => is_numeric($grade->grade) ? round((float)$grade->grade, 5) : null,
+                'feedback' => $feedback === '' ? null : $feedback,
+                'overridden' => !empty($grade->overridden) || !empty($grade->locked),
+                'hidden' => !empty($grade->hidden),
+            ];
+        }
+        return $gradebook;
     }
 
     /**

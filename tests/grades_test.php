@@ -477,7 +477,7 @@ final class grades_test extends \advanced_testcase {
             ['userid' => $other->id, 'grade' => 0.5, 'feedback' => 'Hidden'],
         ]);
         $studentdata = (object)['0' => 'first'];
-        $draft = ['grade' => null, 'maxgrade' => 10, 'comment' => null, 'studentdata' => $studentdata];
+        $draft = ['grade' => null, 'maxgrade' => 10, 'comment' => null, 'studentdata' => $studentdata, 'overridden' => false];
         $this->assertEquals($draft, grades::export_for_student($miniapp, $student->id));
         $this->assertSame('{"0":"first"}', json_encode(grades::export_for_student($miniapp, $student->id)['studentdata']));
         $this->assertNull(grades::export_for_student($miniapp, $other->id));
@@ -486,7 +486,7 @@ final class grades_test extends \advanced_testcase {
         $this->assertEquals($draftpart, grades::get_student_part($record));
 
         grades::save($cm, [['userid' => $student->id, 'released' => true]]);
-        $released = ['grade' => 6.0, 'maxgrade' => 10, 'comment' => 'Draft', 'studentdata' => $studentdata];
+        $released = ['grade' => 6.0, 'maxgrade' => 10, 'comment' => 'Draft', 'studentdata' => $studentdata, 'overridden' => false];
         $this->assertEquals($released, grades::export_for_student($miniapp, $student->id));
         $this->assertEquals($draft, grades::export_for_student($miniapp, $student->id, false));
         $record = grades::get($cm->instance)[$student->id];
@@ -498,7 +498,8 @@ final class grades_test extends \advanced_testcase {
         $DB->set_field('miniapp', 'grade', -$this->getDataGenerator()->create_scale()->id, ['id' => $cm->instance]);
         $miniapp = $DB->get_record('miniapp', ['id' => $cm->instance]);
         grades::save($cm, [['userid' => $other->id, 'grade' => null, 'feedback' => null, 'studentdata' => ['a' => 1]]]);
-        $nopoints = ['grade' => null, 'maxgrade' => 0, 'comment' => null, 'studentdata' => (object)['a' => 1]];
+        $nopoints = ['grade' => null, 'maxgrade' => 0, 'comment' => null, 'studentdata' => (object)['a' => 1],
+            'overridden' => false];
         $this->assertEquals($nopoints, grades::export_for_student($miniapp, $other->id));
     }
 
@@ -667,6 +668,63 @@ final class grades_test extends \advanced_testcase {
         } catch (\required_capability_exception $e) {
             $this->assertSame('nopermissions', $e->errorcode);
         }
+    }
+
+    /**
+     * The gradebook has the last word: an overridden or locked grade replaces the grade in the student view, a hidden
+     * grade is not shown, and neither gets a notification
+     */
+    public function test_gradebook_overrides(): void {
+        global $DB;
+        $this->resetAfterTest();
+        [$course, $cm, $student, $teacher] = $this->create_graded_activity();
+        [$other, $locked, $new] = array_map(fn() => $this->getDataGenerator()->create_and_enrol($course, 'student'), [1, 2, 3]);
+        $miniapp = $DB->get_record('miniapp', ['id' => $cm->instance]);
+        $item = \grade_item::fetch(['itemtype' => 'mod', 'itemmodule' => 'miniapp', 'iteminstance' => $cm->instance]);
+        $this->setUser($teacher);
+        $messages = $this->redirectMessages();
+        grades::save($cm, [
+            ['userid' => $student->id, 'grade' => 0.6, 'feedback' => 'Fine', 'studentdata' => ['a' => 1], 'released' => true],
+            ['userid' => $locked->id, 'grade' => 0.5, 'released' => true],
+        ]);
+        $this->assertCount(2, $this->get_sent($messages));
+
+        // An overridden grade comes from the gradebook, with its feedback as text, also without a grade from the app.
+        $item->update_final_grade($student->id, 9, 'gradebook', '<p>Set by hand</p>', FORMAT_HTML);
+        $item->update_final_grade($other->id, 4, 'gradebook');
+        $studentdata = (object)['a' => 1];
+        $overridden = ['grade' => 9.0, 'maxgrade' => 10, 'comment' => 'Set by hand', 'studentdata' => $studentdata,
+            'overridden' => true];
+        $this->assertEquals($overridden, grades::export_for_student($miniapp, $student->id));
+        $otherexport = ['grade' => 4.0, 'maxgrade' => 10, 'comment' => null, 'studentdata' => null, 'overridden' => true];
+        $this->assertEquals($otherexport, grades::export_for_student($miniapp, $other->id));
+        // With the review "none", the grade is left out as before.
+        $nograde = ['grade' => null, 'maxgrade' => 10, 'comment' => null, 'studentdata' => $studentdata, 'overridden' => false];
+        $this->assertEquals($nograde, grades::export_for_student($miniapp, $student->id, false));
+        $this->assertNull(grades::export_for_student($miniapp, $other->id, false));
+
+        // A change of an overridden grade is saved without a notification, and the gradebook keeps the override.
+        $messages->clear();
+        grades::save($cm, [['userid' => $student->id, 'grade' => 0.7]]);
+        $this->assertCount(0, $this->get_sent($messages));
+        $this->assertSame([9.0, '<p>Set by hand</p>'], self::get_gradebook($cm, $student->id));
+        $this->assertEquals(0.7, (float)grades::get($cm->instance)[$student->id]->grade);
+
+        // A locked grade stays as it is in the gradebook and in the student view, without a notification.
+        \grade_grade::fetch(['itemid' => $item->id, 'userid' => $locked->id])->set_locked(1);
+        grades::save($cm, [['userid' => $locked->id, 'grade' => 0.8]]);
+        $this->assertCount(0, $this->get_sent($messages));
+        $lockedexport = ['grade' => 5.0, 'maxgrade' => 10, 'comment' => null, 'studentdata' => null, 'overridden' => true];
+        $this->assertEquals($lockedexport, grades::export_for_student($miniapp, $locked->id));
+
+        // A hidden grade is not shown, and a hidden item hides every grade, without notifications.
+        \grade_grade::fetch(['itemid' => $item->id, 'userid' => $student->id])->set_hidden(1);
+        $this->assertEquals($nograde, grades::export_for_student($miniapp, $student->id));
+        $item->set_hidden(1);
+        $this->assertNull(grades::export_for_student($miniapp, $other->id));
+        grades::save($cm, [['userid' => $new->id, 'grade' => 1.0, 'released' => true]]);
+        $this->assertCount(0, $this->get_sent($messages));
+        $this->assertNull(grades::export_for_student($miniapp, $new->id));
     }
 
     /**

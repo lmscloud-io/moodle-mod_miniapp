@@ -60,6 +60,7 @@ final class skill_test extends \advanced_testcase {
         $sentences = [
             'A grade that a teacher gives in the teacher view meets "Receive a grade" only once it is released',
             'Every grader can read and change graderdata and studentdata through the JavaScript of the page',
+            'The gradebook has the last word',
         ];
         foreach ($sentences as $sentence) {
             // The Markdown marks the names with backticks, which the instructions of the JSON skill do not have.

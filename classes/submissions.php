@@ -450,7 +450,8 @@ class submissions {
      * @return array[] each with userid and fullname, and from the record of the grade that a teacher gave: grade (in
      *     points, also a draft), feedback, released, graderdata (null for a user who cannot grade), studentdata (each an
      *     object or null), grader (full name) and timegraded (null without a grade or comment), and timemodified; the
-     *     values are null or false without a record; sorted by name
+     *     values are null or false without a record; then finalgrade (the grade in the gradebook in points, or null) and
+     *     overridden (true when the grade is overridden or locked in the gradebook); sorted by name
      */
     public static function get_participants(\cm_info $cm): array {
         global $DB;
@@ -465,7 +466,8 @@ class submissions {
             $params + $sortparams
         );
         $grades = grades::get($cm->instance);
-        $miniapp = $DB->get_record('miniapp', ['id' => $cm->instance], 'id, grade', MUST_EXIST);
+        $miniapp = $DB->get_record('miniapp', ['id' => $cm->instance], 'id, course, grade', MUST_EXIST);
+        $gradebook = grades::get_gradebook($miniapp, array_keys($records));
         $graderids = array_diff(array_unique(array_column($grades, 'graderid')), array_keys($records), [0]);
         $fields = 'id, ' . implode(', ', \core_user\fields::get_name_fields());
         $graders = $records + ($graderids ? $DB->get_records_list('user', 'id', $graderids, '', $fields) : []);
@@ -485,6 +487,8 @@ class submissions {
                 'grader' => isset($graders[$grade->graderid ?? 0]) ? fullname($graders[$grade->graderid], $viewfullnames) : null,
                 'timegraded' => empty($grade->timegraded) ? null : (int)$grade->timegraded,
                 'timemodified' => $grade ? (int)$grade->timemodified : null,
+                'finalgrade' => $gradebook[$id]['grade'] ?? null,
+                'overridden' => $gradebook[$id]['overridden'] ?? false,
             ];
         }
         return $participants;
