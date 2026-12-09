@@ -14,6 +14,7 @@ If you have tools for the web service functions of Moodle, directly or through M
 - Students see the student view. Teachers who can view submissions see the teacher view by default and can switch to the student view to try the app. When the teacher view is empty, everybody sees the student view.
 - The backend receives the data the app sends, stores it, and calculates grades and completion. With no backend the app only displays its content: nothing a student does is saved, and the app does not know who the student is.
 - The app talks to its backend through `window.miniapp`, described in "Talking to the backend". Each backend's instructions say what it receives and returns.
+- The app can do only what its backend allows: what the backend stores, who can read it and what it calculates. For example, with the questionnaire students never see each other's answers, only the statistics of all students. When the teacher asks for something that the backends of this site cannot do, say so before you write the app, and suggest what is possible instead.
 
 ## The fields to fill in
 
