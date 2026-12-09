@@ -19,8 +19,9 @@ Feature: Students work together on the board of a mini app, and teachers moderat
       | student2 | C1     | student        |
       | teacher1 | C1     | editingteacher |
     And the following config values are set as admin:
-      | enabled       | phppoll | tool_realtime          |
-      | checkinterval | 200     | realtimeplugin_phppoll |
+      | enabled        | phppoll | tool_realtime          |
+      | checkinterval  | 200     | realtimeplugin_phppoll |
+      | requesttimeout | 1       | realtimeplugin_phppoll |
     And the following "activities" exist:
       | activity | name | course | section | backend       | grade | backendconfig                                                                                                                                                                         | contentfile                                                | teachercontentfile                                         |
       | miniapp  | Chat | C1     | 1       | collaboration | 10    | {"collections": [{"id": "messages", "fields": {"text": {"type": "text", "limit": 500}}, "write": ["participants", "contributors"], "ratelimit": {"count": 5, "seconds": 10}, "visible": ["text", "author"]}]} | mod/miniapp/backend/collaboration/tests/fixtures/chat.html | mod/miniapp/backend/collaboration/tests/fixtures/chat.html |
