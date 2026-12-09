@@ -29,6 +29,7 @@
     * views - list of views, each with url, name and active
     * note - text next to the switch in the student view: whether the attempts of the user are stored or are a preview
     * groupselector - HTML of the group selector, for an activity with a group mode when the backend shows it to the user
+    * unavailable - why the backend is not available on this site, for the users who can edit the activity; empty otherwise
     * hascontent - whether there is content to display
     * content - HTML displayed in the frame, escaped for the attribute
     * config - JSON configuration of the bridge between the frame and the page, for mod_miniapp/bridge, escaped for the attribute;
@@ -53,6 +54,7 @@
         ],
         "note": "Preview only: you are not enrolled in this course.",
         "groupselector": "",
+        "unavailable": "",
         "hascontent": true,
         "content": "&lt;p&gt;Hello world&lt;/p&gt;",
         "config": "{&quot;cmid&quot;: 1, &quot;view&quot;: &quot;student&quot;, &quot;nonce&quot;: &quot;abc&quot;, &quot;interval&quot;: 1000, &quot;autoheight&quot;: true, &quot;initdata&quot;: null}",
@@ -116,6 +118,9 @@
         {{/note}}
     </div>
     {{/hasviewbar}}
+    {{#unavailable}}
+    <div class="alert alert-warning">{{unavailable}}</div>
+    {{/unavailable}}
     {{{groupselector}}}
     {{#hascontent}}
     <iframe id="{{uniqid}}-frame" class="mod_miniapp-frame d-block mw-100 mx-auto border-0" sandbox="{{sandbox}}"

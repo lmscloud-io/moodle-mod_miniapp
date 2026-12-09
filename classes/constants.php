@@ -91,6 +91,18 @@ class constants {
     /** @var string File area of the files of the submissions, with the id of the submission as the item id */
     public const SUBMISSION_FILEAREA = 'submission';
 
+    /** @var string File area of the files of the items on the boards, the item id is the id in miniapp_item */
+    public const ITEM_FILEAREA = 'item';
+
+    /** @var int State of an item on a board: on the board */
+    public const ITEM_ACTIVE = 0;
+
+    /** @var int State of an item on a board: deleted by a user who could delete it, purged later */
+    public const ITEM_DELETED = 1;
+
+    /** @var int State of an item on a board: hidden by a teacher, kept for the teachers, purged later */
+    public const ITEM_HIDDEN = 2;
+
     /** @var string[] File areas of the activity, which do not depend on the backend and are not user data */
     public const ACTIVITY_FILEAREAS = ['intro', self::FILEAREA, self::ICON_FILEAREA];
 
@@ -102,10 +114,10 @@ class constants {
      * maps the ids of the table under the name of the table. file.php serves the files of these areas when
      * backend::can_view_app_file() allows it, and backend::delete_user_data() deletes those of single users.
      */
-    public const APP_FILEAREAS = [self::SUBMISSION_FILEAREA => 'miniapp_submission'];
+    public const APP_FILEAREAS = [self::SUBMISSION_FILEAREA => 'miniapp_submission', self::ITEM_FILEAREA => 'miniapp_item'];
 
     /** @var string[] Tables with user data, with the field miniappid: the backend cannot change while one has records */
-    public const USER_DATA_TABLES = ['miniapp_submission', 'miniapp_grade'];
+    public const USER_DATA_TABLES = ['miniapp_submission', 'miniapp_grade', 'miniapp_itemlog', 'miniapp_item', 'miniapp_board'];
 
     /** @var string Script of the user keys that give the content access to the files */
     public const USER_KEY_SCRIPT = 'mod_miniapp';

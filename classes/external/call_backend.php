@@ -49,6 +49,7 @@ class call_backend extends external_api {
                 ]),
                 'Calls of the app, handled in order'
             ),
+            'groupid' => new external_value(PARAM_INT, 'The group of the page, see backend::get_page_group()', VALUE_DEFAULT, 0),
         ]);
     }
 
@@ -58,12 +59,13 @@ class call_backend extends external_api {
      * @param int $cmid
      * @param string $view
      * @param array $calls
+     * @param int $groupid
      * @return array
      */
-    public static function execute(int $cmid, string $view, array $calls): array {
-        ['cmid' => $cmid, 'view' => $view, 'calls' => $calls] = self::validate_parameters(
+    public static function execute(int $cmid, string $view, array $calls, int $groupid = 0): array {
+        ['cmid' => $cmid, 'view' => $view, 'calls' => $calls, 'groupid' => $groupid] = self::validate_parameters(
             self::execute_parameters(),
-            ['cmid' => $cmid, 'view' => $view, 'calls' => $calls]
+            ['cmid' => $cmid, 'view' => $view, 'calls' => $calls, 'groupid' => $groupid]
         );
         [$cm, $context, $miniapp] = helper::validate_cm($cmid);
         require_capability('mod/miniapp:view', $context);
@@ -71,6 +73,10 @@ class call_backend extends external_api {
             require_capability('mod/miniapp:viewsubmissions', $context);
         } else if ($view !== constants::VIEW_STUDENT) {
             throw new \moodle_exception('invalidview', 'mod_miniapp');
+        }
+        $groups = $groupid && groups_get_activity_groupmode($cm) ? groups_get_activity_allowed_groups($cm) : [];
+        if ($groupid && !array_key_exists($groupid, $groups)) {
+            throw new \moodle_exception('invalidgroupid', 'mod_miniapp');
         }
 
         foreach ($calls as $i => $call) {
@@ -81,7 +87,7 @@ class call_backend extends external_api {
         }
 
         $backend = backend::create($miniapp);
-        $results = $backend->handle_calls($cm, $view, $calls);
+        $results = $backend->handle_calls($cm, $view, $calls, $groupid);
         if (!array_is_list($results) || count($results) !== count($calls)) {
             throw new \coding_exception('The backend must return one result for each call');
         }

@@ -79,13 +79,38 @@ class backend {
     }
 
     /**
-     * Installed backend subplugins with their instructions for writing mini apps
+     * Installed backend subplugins that this site can run, see get_unavailable_reason()
+     *
+     * @return array name => display name, sorted by display name
+     */
+    public static function get_available_backends(): array {
+        return array_filter(
+            self::get_installed_backends(),
+            fn(string $name) => ($classname = self::get_class_name($name)) && $classname::get_unavailable_reason() === null,
+            ARRAY_FILTER_USE_KEY
+        );
+    }
+
+    /**
+     * Why this site cannot run the backend, for example when a plugin that it needs is missing or disabled
+     *
+     * A new activity cannot use an unavailable backend; an activity that uses it keeps it, and its editors see the
+     * reason above the frame.
+     *
+     * @return string|null the reason to show, null if the backend is available
+     */
+    public static function get_unavailable_reason(): ?string {
+        return null;
+    }
+
+    /**
+     * Available backend subplugins with their instructions for writing mini apps
      *
      * @return array[] each with name, displayname and instructions, sorted by display name
      */
     public static function get_installed_backends_instructions(): array {
         $result = [];
-        foreach (self::get_installed_backends() as $name => $displayname) {
+        foreach (self::get_available_backends() as $name => $displayname) {
             $classname = self::get_class_name($name);
             $result[] = [
                 'name' => $name,
@@ -211,9 +236,10 @@ class backend {
      * @param \cm_info $cm
      * @param string $filearea one of constants::APP_FILEAREAS
      * @param int $itemid the id of a record of this activity in the table of the file area
+     * @param string $filename the name of the file, for a record that lists the files it keeps
      * @return bool
      */
-    public function can_view_app_file(\cm_info $cm, string $filearea, int $itemid): bool {
+    public function can_view_app_file(\cm_info $cm, string $filearea, int $itemid, string $filename): bool {
         global $DB, $USER;
         if ($filearea !== constants::SUBMISSION_FILEAREA) {
             return false;
@@ -250,8 +276,10 @@ class backend {
     /**
      * AMD module on the page that handles the calls of the app
      *
-     * The module exports init(frame), where frame has cmid, view, interval and post(name, data), which posts
-     * a message that the app receives with miniapp.on(name, handler). It returns a function (action, data)
+     * The module exports init(frame), where frame has cmid, view, groupid (see get_page_group()), interval, options
+     * (see get_page_module_options()) and post(name, data), which posts a message that the app receives with
+     * miniapp.on(name, handler), and returns false when the app has not connected yet, so the message is lost.
+     * It returns a function (action, data)
      * that returns the result of the call or a promise of it; an error or a rejection with a message is
      * the error of the call. The module can answer calls itself or send them to the server in any way.
      *
@@ -259,6 +287,31 @@ class backend {
      */
     public function get_page_module(): string {
         return constants::BRIDGE_DEFAULT_MODULE;
+    }
+
+    /**
+     * Options for the page module, given to it as frame.options, see get_page_module()
+     *
+     * Called while the page is rendered, before get_init_data().
+     *
+     * @param \cm_info $cm
+     * @param string $view constants::VIEW_STUDENT or constants::VIEW_TEACHER
+     * @return array options that JSON can encode
+     */
+    public function get_page_module_options(\cm_info $cm, string $view): array {
+        return [];
+    }
+
+    /**
+     * The group that the page fixes while it is rendered; the page sends it with every call, see handle_calls()
+     *
+     * mod_miniapp_call_backend accepts 0, and a group that the user can see in the activity when it has a group mode.
+     *
+     * @param \cm_info $cm
+     * @return int the group id, 0 when the backend does not work by group
+     */
+    public function get_page_group(\cm_info $cm): int {
+        return 0;
     }
 
     /**
@@ -289,10 +342,12 @@ class backend {
      *     user who can view the submissions
      * @param array[] $calls each with action (letters, digits, underscores and hyphens) and data (decoded from
      *     JSON with arrays for objects), in the order the app made them
+     * @param int $groupid the group of the page, see get_page_group(): 0, or a group that the user can see in the
+     *     activity
      * @return array[] one per call, in the same order: ['result' => data that JSON can encode, with arrays or
      *     \stdClass for objects] or ['error' => message for the app]
      */
-    public function handle_calls(\cm_info $cm, string $view, array $calls): array {
+    public function handle_calls(\cm_info $cm, string $view, array $calls, int $groupid = 0): array {
         $results = [];
         foreach ($calls as $call) {
             try {

@@ -1,0 +1,1159 @@
+<?php
+// This file is part of Moodle - http://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+
+namespace miniappbackend_collaboration;
+
+use mod_miniapp\board_change;
+use mod_miniapp\boards;
+use mod_miniapp\constants;
+use mod_miniapp\event;
+use mod_miniapp\field_types;
+use mod_miniapp\grades;
+use mod_miniapp\submissions;
+
+/**
+ * Collaboration backend: a shared board for each group, with changes that reach the other users in real time
+ *
+ * @package    miniappbackend_collaboration
+ * @copyright  Marina Glancy
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+class backend extends \mod_miniapp\backend {
+    /** @var int The version of tool_realtime with the events, the resync and the checks that this backend uses */
+    public const REALTIME_VERSION = 2026120900;
+
+    /** @var string[] Calls that need no board, so that the teacher lists and grades the participants of all groups */
+    public const CALLS_WITHOUT_BOARD = ['participation', 'setgrades'];
+
+    /** @var int Items that a read returns when the app gives no limit */
+    public const READ_LIMIT = 100;
+
+    /** @var int Largest limit of a read */
+    public const READ_LIMIT_MAX = 1000;
+
+    /** @var int|null the board's number after the last change of the request, for the ping */
+    protected ?int $changedseq = null;
+
+    #[\Override]
+    public static function get_instructions(): string {
+        return <<<'MD'
+Keeps one shared board for each group, or one for the whole course without group mode. Everybody on a board reads
+and writes the same items, and the changes of the others reach every open page by themselves within a few seconds. Use
+it for a chat, a pixel board, pins on a map, a noticeboard, a kanban board or a wiki. Moderators hide what others
+wrote, teachers lock and clear the board, and teachers grade each student by hand. A participant's first write meets
+the condition "Make a submission".
+
+**Configuration**, a JSON object with `collections`, the list of collections, and optionally `userquota` (see
+"Files"). A collection is a named set of items of one kind, like a table that the app declares. Each collection is an
+object with these keys and no others:
+
+- `id`: letters, digits, underscores and hyphens, unique in the configuration. The app uses it in its calls.
+- `fields` (required): field id => definition. A field id has letters, digits, underscores and hyphens, and is none of
+  `author`, `creator`, `key`, `action` and `time`. Each definition has a `type`, and anything else in a write is
+  refused:
+  - `text`, `html` or `rawtext`, with `limit`, the maximum length in characters, from 1 to 100000, 255 by default.
+    Always set it, to the longest value the field needs, and give the input the same `maxlength`.
+    - `text` is plain text. A value with an HTML tag is refused: a `<` followed by a letter, `/`, `!` or `?`. Use it
+      for names, messages and labels.
+    - `html` is formatted text. The backend cleans it before storing it, so the app can show it as HTML.
+    - `rawtext` is stored exactly as the app sends it and must never be shown as HTML. Use it only for data that the
+      app produces, such as a saved drawing.
+  - `int` and `number`, with optional `min` and `max`; `bool`; `choice`, with `options`, a list of strings.
+  - `file`, see "Files".
+- `key` (optional): the fields that identify an item, of the types `text`, `int` or `choice`. Writing an item with the
+  same values in these fields changes that item, so painting a pixel replaces the pixel. Keys are compared exactly,
+  after trimming. Without `key`, each write without an `id` adds an item.
+- `write`: who creates and changes items: `["participants"]` (the default), `["contributors"]` or both. Participants
+  are the students: their writes are counted and graded. Contributors are teachers who write without being graded,
+  for example announcements in a noticeboard.
+- `edit` and `delete`: `"own"` (the default), `"any"` or `"none"`, for the users that `write` allows. "Own" means the
+  items that the user created. In a collection with a `key`, writing to a key that another user created is an edit,
+  so a pixel board or a wiki needs `"edit": "any"`.
+- `ratelimit`: `{"count", "seconds"}`, at most `count` writes in `seconds` for each user in the collection; 30 in 60
+  seconds by default, at most 1000 writes and 86400 seconds. Set it to what a person does by hand, such as 5 messages
+  in 10 seconds in a chat.
+- `maxitems`: the most items on one board, from 1 to 10000, 1000 by default. Deleted and hidden items do not count.
+- `visible` (required): what everyone reads of an item, a list of field ids with `"author"` (who changed the item
+  last) and `"creator"` (who created it) where the app shows them. A chat lists `"author"`, a pixel board neither.
+  Teachers who can view the submissions always read everything.
+- `preload`: the number of the most recently changed items in the initial data, from 0 (none) to `maxitems`; 200 by
+  default, or `maxitems` when it is lower.
+- `preloadfields`: the entries of `visible` that the preloaded items and the changes have, all of them by default. A
+  wiki preloads the titles and reads the content of a page when the user opens it.
+- `log`: a history of the changes, see "The log". Leave it out unless the app needs a history.
+
+The initial data is part of the page: a configuration whose preloaded items could be larger than 1,000,000 characters
+is refused, counting 150 for each item, `limit` for each preloaded text field, 100 for each of `"author"` and
+`"creator"`, 300 for each file and 20 for each other field.
+
+Example, a chat:
+
+```json
+{"collections": [{"id": "messages", "fields": {"text": {"type": "text", "limit": 500}},
+  "write": ["participants", "contributors"], "ratelimit": {"count": 5, "seconds": 10}, "visible": ["text", "author"]}]}
+```
+
+A pixel board:
+
+```json
+{"collections": [{"id": "pixels", "key": ["x", "y"],
+  "fields": {"x": {"type": "int", "min": 0, "max": 31}, "y": {"type": "int", "min": 0, "max": 31},
+    "colour": {"type": "choice", "options": ["red", "blue", "green"]}},
+  "edit": "any", "ratelimit": {"count": 1, "seconds": 5}, "maxitems": 1024, "preload": 1024,
+  "visible": ["x", "y", "colour"]}]}
+```
+
+**Items.** The app gets each item as `{"id", "collection", "seq", "values", "author", "creator", "mine",
+"timecreated", "timemodified"}`. `values` has the visible fields that have a value. `author` and `creator` are
+`{"id", "name"}`, present only when `visible` lists them; an item can have neither, after the data of a user was
+deleted. `mine` is true on the items that the user created, even when authors are hidden: offer "edit" and "delete"
+on them, as the rules allow. `seq` changes with every change of the item; `timecreated` and `timemodified` are Unix
+times. Sort the items as the app shows them, for example by `id` or `timecreated` in a chat.
+
+**Student view and teacher view.** `miniapp.ready()` gives `{"collections", "can", "locked", "live", "nogroup",
+"noboard", "overallgrade"}`:
+
+- `collections`: collection id => `{"items", "more"}`, the most recently changed items first, and whether the board
+  has more of them. Read the rest with `read`.
+- `can`: what the user may do on this board: `participate` (a student, whose writes count), `contribute`, `write`
+  (the ids of the collections in which the user may write), `hide`, `lock`, `clear` and `viewall` (a teacher who
+  reads everything, deleted and hidden items included). Offer each action only to the users who may do it.
+- `locked`: a locked board takes no writes and no deletions; hiding still works. Show it, and disable the editing.
+- `live`: false when the board does not update by itself, for guests and for users whom the site does not keep up to
+  date. Offer them a button that reads the newest items again with `read`.
+- `nogroup`: true for a student in no group, under a group mode. They cannot take part: show a message such as "You
+  are not in a group".
+- `noboard`: true when the page has no board, for a teacher who selected "All participants" above the frame. Ask them
+  to select a group; only the calls of grading work there. It is true with `nogroup` too, so check `nogroup` first.
+- `overallgrade`: see "Grades".
+
+With a group mode, the group selector above the frame chooses the board, and each call acts on the board of the page.
+Students see the boards of their own groups, and with visible groups also the others, read-only.
+
+**Changes.** The page keeps the app up to date with messages. Register the handler when the app starts, next to
+`miniapp.ready()`: a message that arrives while the app has no handler is lost.
+
+```js
+miniapp.on("changes", ({items, deleted, cleared, locked}) => { /* apply them */ });
+```
+
+Apply `cleared` first: it lists the collections whose items were all deleted; remove their items. Then apply
+`deleted` and `items` by `id`: `items` are created and changed items, which replace the items with the same `id`;
+`deleted` are deleted and hidden items, which most users get as markers `{"id", "collection", "seq", "deleted": true,
+"hidden"}` without values: remove the item, or show "Hidden by a moderator" when `hidden` is true. `locked` is the
+state of the lock. A page that was too far behind gets every collection in `cleared`, then the newest items. The
+result of the user's own call comes back at once: apply it then. When the same change arrives again in `changes`,
+applying it by `id` changes nothing.
+
+**Calls**, each with the collection's `id` as `collection`. A call that is refused rejects with a message for the user,
+for example when the board is locked, the collection is full (`maxitems`), the user writes too fast (the rate limit,
+"try again in N seconds"), a value is wrong, or the user may not do it. Show the message, as text.
+
+- `miniapp.call("write", {"collection": "messages", "values": {"text": "Hello"}})` creates an item, or changes the item
+  with the same key. `{"collection", "id", "values"}` changes the item with that `id`; the key fields of an item never
+  change. Fields left out keep their values; null removes a value, and so does an empty text. With `"seq"`, the `seq`
+  of the item as the app last read it, the write is refused when somebody else changed the item since: a wiki sends
+  it, so that two edits never overwrite each other; show the message, read the item again and let the user merge. It
+  returns the item.
+- `miniapp.call("delete", {"collection", "id"})` deletes an item under the rule `delete`, and returns it as the user
+  reads it: a marker for most users.
+- `miniapp.call("read", {"collection", "since", "key", "author", "before", "limit", "fields", "deleted"})`, every key
+  but `collection` optional, returns `{"items", "more"}`: the active items, the most recently changed first, at most
+  `limit` (100 by default, at most 1000). `before` is a `seq`: give the smallest `seq` of the items you have, to page
+  back through a long chat. `key` is an object with the values of the key fields, `author` a user id (only where
+  `visible` lists `"author"`, otherwise only the user's own id), `fields` a list of the entries of `visible` to
+  return. `since`, a `seq`, returns the changes after it, the oldest first, with the markers. `"deleted": true`, for
+  `viewall` only, adds the deleted and hidden items with their values, `"deleted": true`, `hidden`, `stateuser` (who
+  deleted or hid it, `{"id", "name"}`) and `timestate`: the initial data of the teacher view has the active items only,
+  so read the hidden ones this way to let teachers show them again.
+- `miniapp.call("hide", {"collection", "id"})` hides an item of anybody, and returns it as the user reads it, a marker
+  for a student who moderates. `{"collection", "author"}` hides every item of that user id on the board, for example
+  after spam, and returns `{"seq", "items"}`: apply the items. Hiding by author needs `"author"` in `visible`, or
+  `viewall`. `miniapp.call("unhide", {"collection", "id"})` shows a hidden item again, with its values and authors,
+  and returns it. Both need `can.hide`. Hidden items keep their values for 30 days, then they are deleted.
+- `miniapp.call("lock", {"locked": true})` locks the board, false unlocks it; it returns `{"seq", "locked"}`. Needs
+  `can.lock`.
+- `miniapp.call("clear", {"collection"})` deletes every item of the collection on this board, deleted and hidden ones
+  included, and returns `{"seq"}`: remove the items yourself. Needs `can.clear`. The counts of the students and their
+  completion stay.
+- The page asks the user to confirm `clear` and hiding by author, in a dialog outside the frame. When the user cancels,
+  the call rejects with a message.
+
+**Files.** A field `{"type": "file", "accept": ["web_image"], "maxfiles": 1, "maxbytes": 2097152}` holds files.
+`accept` is required: a list of Moodle file types, such as `["web_image"]` for photos, `["web_audio"]` for voice
+messages, `["web_video"]`, `["document"]`, or `["*"]` for any file. `maxfiles` is from 1 to 20, 1 by default, and
+`maxbytes` the size of each file in bytes, the course limit by default. A file field cannot be a key field and cannot
+be in the log.
+
+- Upload each file with `miniapp.upload(file, {filename, onprogress})`, or record with `miniapp.record({video,
+  maxseconds, maxbytes, onprogress})`, and write the field as the list of its files: the uploads as they returned,
+  and the files that the item keeps as the item gave them, `{"filename", "filesize", "mimetype", "url"}`. A file left
+  out of the list is deleted; an empty list or null removes all files of the field. A type that `accept` does not
+  list, a file larger than `maxbytes` or more files than `maxfiles` fail the write with a message.
+- `userquota` is the size of the files of each user in the activity, in bytes: 100 MB by default, at most 1 GB. A write
+  that would take the user's files above it is refused with a message. The files of deleted and hidden items count
+  until they are deleted after 30 days: tell the teacher.
+- Resize photos before uploading them: draw the photo on a canvas with its longest side at most 1600 px, and upload the
+  result of `canvas.toBlob(callback, "image/jpeg", 0.85)` with a name ending in `.jpg`.
+- The items of other users come with their files: show an image with `<img>`, audio with `<audio controls>` and video
+  with `<video controls>`, with the `url` as `src`, and any other file as a link to its `url`. Show filenames as text.
+  The `url` works for the users who may read the item, until the end of the next day.
+
+**The log** keeps every change of an item, which the counts of participation do not need. Use it only for a history,
+such as the revisions of a wiki page:
+`"log": {"store": ["key", "content", "action", "time"], "visible": ["key", "content", "time", "author"]}`. `store`
+lists what is kept of each change: fields, `"key"` (the key fields), `"action"` ("create", "update" or "delete") and
+`"time"`. `visible` lists what everyone reads, among `store` and `"author"`; without it, only teachers read the log.
+`miniapp.call("log", {"collection", "key", "author", "from", "to", "before", "limit"})` returns `{"entries", "more"}`,
+the newest first, each `{"id", "item", "seq", "values", "action", "time", "author"}` as far as they are readable;
+`before` is the `id` of an entry, `from` and `to` are times. The filters `from` and `to` need `"time"` among what the
+user reads of the log, and an `author` other than the user needs `"author"`. With `"count": true` it returns
+`{"counts"}`, a list of `{"author", "action", "count"}`. When a moderator hides an item, its log is hidden too from the
+users without `viewall`. Restoring an old revision is a normal write of its content.
+
+**Grades.** Students get `overallgrade` in the initial data: what they see of the grade that a teacher gave,
+`{"grade", "maxgrade", "comment", "studentdata", "overridden"}`, or null when there is nothing to show. `grade` and
+`comment` are null until the teacher releases the grade, and while the grade is hidden in the gradebook;
+`studentdata` comes in all cases. `overridden` is true when `grade` and `comment` come from the gradebook, where a
+teacher overrode or locked the grade: say that the grade was set in the gradebook. A grade or its release is not a
+change of the board: an open page of the student shows it after a reload, and never in `changes`.
+
+The teacher view also gets `cangrade` (whether the user can grade), `maxgrade` (the maximum grade of the activity in
+points, 0 when it is not graded in points) and `students`: every participant of the selected group, or of all the
+groups that the teacher sees, also those who never wrote. Each student has `userid`, `fullname`, the record of the
+grade that a teacher gave: `grade` (in points, also a draft), `comment`, `released`, `graderdata` (null for a user who
+cannot grade), `studentdata`, `grader`, `timegraded` and `timemodified`, each null, and `released` false, without a
+record; `finalgrade`, the grade in points in the gradebook, which is the one that counts, or null, and `overridden`,
+true when a teacher overrode or locked it in the gradebook; `counts`, collection id => `{"writes", "hidden"}`: the
+student's creations and changes, and how many of their items moderators hid; and `lastwrite`, the time of the last
+write, or null. The counts are for the whole activity, so a student in two groups has the same counts under both.
+Show which grades are drafts, which are released and which are overridden.
+
+- `miniapp.call("participation")` returns `{"students"}`, for example for a refresh button.
+MD . "\n" . grades::get_instructions() . "\n" . <<<'MD'
+- Here `setgrades` returns `{"students"}`: replace the list. Offer grading with `cangrade`; the grade and the release
+  need a `maxgrade` above 0, while the two data fields and the comment work without. Without it, the comment stays a
+  note for the graders, as it reaches the student only with a released grade: give feedback in `studentdata`.
+- `participation` and `setgrades` work in the teacher view only, also on a page without a board.
+
+**Showing what users wrote.** Everything on a board was written by other users. Show `text` and `rawtext` values,
+names, filenames and comments as text (`textContent`, or the `value` of a form field), never as HTML, and never inside
+attributes or code: a script in a value would run in the frame of everyone who sees it, and could write, hide or grade
+as them. Only `html` values are cleaned: show them with `innerHTML`.
+
+**Settings to recommend**: a group mode for a board for each group; the completion "Make a submission" when taking
+part is enough; the grade type "Point" and "Receive a grade" when the teacher grades each student, with grading in the
+teacher view.
+MD;
+    }
+
+    #[\Override]
+    public static function get_unavailable_reason(): ?string {
+        if ((int)get_config('tool_realtime', 'version') < self::REALTIME_VERSION) {
+            return get_string('realtimemissing', 'miniappbackend_collaboration', self::REALTIME_VERSION);
+        }
+        if (!\tool_realtime\manager::is_enabled('miniappbackend_collaboration')) {
+            return get_string('realtimedisabled', 'miniappbackend_collaboration');
+        }
+        return null;
+    }
+
+    #[\Override]
+    public function validate_config(string $config): ?string {
+        try {
+            config::parse($config);
+        } catch (\moodle_exception $e) {
+            return $e->getMessage();
+        }
+        return null;
+    }
+
+    #[\Override]
+    public function allows_submissions(): bool {
+        return true;
+    }
+
+    #[\Override]
+    public function show_group_selector(\cm_info $cm): bool {
+        return true;
+    }
+
+    #[\Override]
+    public function get_page_module(): string {
+        return 'miniappbackend_collaboration/page';
+    }
+
+    /**
+     * The largest file that the user can upload: the largest limit of the file fields in the collections that the
+     * user can write to on a board, as a participant or a contributor
+     *
+     * @param \cm_info $cm
+     * @param string $view
+     * @return int the size in bytes, 0 if the user writes to no file field
+     */
+    #[\Override]
+    public function get_upload_limit(\cm_info $cm, string $view): int {
+        try {
+            $config = $this->get_config();
+        } catch (\moodle_exception $e) {
+            return 0;
+        }
+        $participant = submissions::can_submit($cm);
+        $contributor = has_capability('mod/miniapp:contribute', $cm->context);
+        $filelimit = items::get_file_limit($cm);
+        $limit = 0;
+        foreach ($config->collections as $collection) {
+            if (
+                ($participant && in_array(config::WRITE_PARTICIPANTS, $collection->write, true))
+                || ($contributor && in_array(config::WRITE_CONTRIBUTORS, $collection->write, true))
+            ) {
+                foreach (config::get_file_fields($collection) as $field) {
+                    $limit = max($limit, field_types::get_maxbytes($field, $filelimit));
+                }
+            }
+        }
+        return $limit;
+    }
+
+    /**
+     * Whether the current user can open a file of an item: on a board that the user can open, of an item that is
+     * neither deleted nor hidden, in a visible field; users with mod/miniapp:viewsubmissions open every file
+     *
+     * The board comes from the item, never from the session.
+     *
+     * @param \cm_info $cm
+     * @param string $filearea
+     * @param int $itemid
+     * @param string $filename
+     * @return bool
+     */
+    #[\Override]
+    public function can_view_app_file(\cm_info $cm, string $filearea, int $itemid, string $filename): bool {
+        global $DB;
+        if ($filearea !== constants::ITEM_FILEAREA) {
+            return false;
+        }
+        try {
+            $item = $DB->get_record('miniapp_item', ['id' => $itemid, 'miniappid' => $cm->instance]);
+            $board = $item ? $DB->get_record('miniapp_board', ['id' => $item->boardid]) : null;
+            $collection = $board ? $this->get_config()->get_collection($item->collection) : null;
+            $access = $collection ? new access($cm, (int)$board->groupid) : null;
+        } catch (\moodle_exception $e) {
+            return false;
+        }
+        if (!$access) {
+            return false;
+        }
+        $viewall = $access->can_view_all();
+        if ((int)$item->state !== constants::ITEM_ACTIVE && !$viewall) {
+            return false;
+        }
+        $data = json_decode($item->data, true) ?: [];
+        foreach (array_keys(config::get_file_fields($collection)) as $id) {
+            if (in_array($filename, items::get_filenames($collection, [$id => $data[$id] ?? []]), true)) {
+                return $viewall || in_array((string)$id, $collection->visible, true);
+            }
+        }
+        return false;
+    }
+
+    #[\Override]
+    public function get_page_group(\cm_info $cm): int {
+        return groups_get_activity_groupmode($cm) ? (int)groups_get_activity_group($cm, true) : 0;
+    }
+
+    /**
+     * Options for the page module: the board's sequence number, and whether the page updates by itself
+     *
+     * The page subscribes to the board's channel before the number is read, so a change in between arrives twice
+     * and not never. A page without a board gets the number 0 and no updates.
+     *
+     * @param \cm_info $cm
+     * @param string $view
+     * @return array ['seq' => int, 'live' => bool]
+     */
+    #[\Override]
+    public function get_page_module_options(\cm_info $cm, string $view): array {
+        $groupid = $this->get_page_group($cm);
+        if (!access::has_board($cm, $groupid)) {
+            return ['seq' => 0, 'live' => false];
+        }
+        $live = $this->is_live();
+        if ($live) {
+            $this->get_realtime()->subscribe($cm, $groupid);
+        }
+        $board = boards::get_board($cm->instance, $groupid);
+        return ['seq' => (int)($board->seq ?? 0), 'live' => $live];
+    }
+
+    /**
+     * Initial data of the app
+     *
+     * @param \cm_info $cm
+     * @param string $view
+     * @return array with collections (id => items, the newest first with the fields of "preloadfields", and more,
+     *     whether the board has more), can (what the user can do on the board), locked, live, nogroup (a participant
+     *     in no group), noboard (a page without a board) and overallgrade (the user's part of their grade, for a user
+     *     who can submit); the teacher view adds cangrade, maxgrade (0 when the activity is not graded in points) and
+     *     students, see get_students()
+     */
+    #[\Override]
+    public function get_init_data(\cm_info $cm, string $view): mixed {
+        global $USER;
+        $groupid = $this->get_page_group($cm);
+        $access = access::has_board($cm, $groupid) ? new access($cm, $groupid) : null;
+        $board = $access ? boards::get_board($cm->instance, $groupid) : null;
+        $config = $this->get_config();
+        $write = $access ? array_filter($config->collections, fn($collection) => $access->can_write($collection)) : [];
+        $data = [
+            'collections' => $access ? $this->get_initial_items($cm, $access) : new \stdClass(),
+            'can' => [
+                'participate' => $access?->is_participant() ?? false,
+                'contribute' => $access?->is_contributor() ?? false,
+                'write' => array_values(array_map(fn($collection) => $collection->id, $write)),
+                'hide' => $access?->can_hide() ?? false,
+                'lock' => $access?->can_lock() ?? false,
+                'clear' => $access?->can_clear() ?? false,
+                'viewall' => has_capability('mod/miniapp:viewsubmissions', $cm->context),
+            ],
+            'locked' => !empty($board->locked),
+            'live' => $access && $this->is_live(),
+            'nogroup' => access::is_without_group($cm),
+            'noboard' => $access === null,
+            'overallgrade' => submissions::can_submit($cm) ? grades::export_for_student($this->miniapp, $USER->id) : null,
+        ];
+        if ($view === constants::VIEW_TEACHER) {
+            $data += [
+                'cangrade' => has_capability('mod/miniapp:grade', $cm->context),
+                'maxgrade' => max(0, (int)$this->miniapp->grade),
+                'students' => $this->get_students($cm, $groupid),
+            ];
+        }
+        return $data;
+    }
+
+    /**
+     * The participants of the page's group with their grades and their participation in the whole activity
+     *
+     * @param \cm_info $cm
+     * @param int $groupid the group of the page, 0 for every group that the user can see
+     * @return array[] each as submissions::get_participants() gives it, with comment in place of feedback, and counts
+     *     (collection id => writes and hidden, for the whole activity) and lastwrite (the time of the last write, or
+     *     null), from the finished submission
+     */
+    protected function get_students(\cm_info $cm, int $groupid): array {
+        global $DB;
+        $collections = array_map(fn($collection) => $collection->id, $this->get_config()->collections);
+        $submissions = $DB->get_records_menu(
+            'miniapp_submission',
+            ['miniappid' => $cm->instance, 'status' => constants::SUBMISSION_STATUS_FINISHED],
+            '',
+            'userid, data'
+        );
+        return array_map(function (array $participant) use ($collections, $submissions): array {
+            $data = submissions::decode($submissions[$participant['userid']] ?? null);
+            $counts = [];
+            $lastwrite = 0;
+            foreach ($collections as $collection) {
+                $collectioncounts = participation::get_counts(is_array($data) ? $data : [], $collection);
+                $counts[$collection] = ['writes' => $collectioncounts['writes'], 'hidden' => $collectioncounts['hidden']];
+                $lastwrite = max($lastwrite, (int)$collectioncounts['last']);
+            }
+            return [
+                'userid' => $participant['userid'],
+                'fullname' => $participant['fullname'],
+                'grade' => $participant['grade'],
+                'comment' => $participant['feedback'],
+                'released' => $participant['released'],
+                'graderdata' => $participant['graderdata'],
+                'studentdata' => $participant['studentdata'],
+                'grader' => $participant['grader'],
+                'timegraded' => $participant['timegraded'],
+                'timemodified' => $participant['timemodified'],
+                'finalgrade' => $participant['finalgrade'],
+                'overridden' => $participant['overridden'],
+                'counts' => (object)$counts,
+                'lastwrite' => $lastwrite ?: null,
+            ];
+        }, submissions::get_participants($cm, $groupid));
+    }
+
+    /**
+     * Handles a call of the teacher view that needs no board: "participation", or "setgrades" as in the questionnaire
+     *
+     * @param \cm_info $cm
+     * @param string $view
+     * @param int $groupid the group of the page, 0 for every group that the user can see
+     * @param string $action
+     * @param mixed $data for "setgrades", see grades::handle_call()
+     * @return array students, see get_students()
+     */
+    protected function handle_teacher_call(\cm_info $cm, string $view, int $groupid, string $action, mixed $data): array {
+        if ($view !== constants::VIEW_TEACHER) {
+            throw new \moodle_exception('backendactionnotsupported', 'mod_miniapp', '', $action);
+        }
+        if ($action === 'setgrades') {
+            grades::handle_call($cm, $this->miniapp, $data);
+        }
+        return ['students' => $this->get_students($cm, $groupid)];
+    }
+
+    /**
+     * The newest items of each collection, with the fields of "preloadfields", as the initial data gives them
+     *
+     * @param \cm_info $cm
+     * @param access $access
+     * @return \stdClass collection id => ['items' => array[], the newest first, 'more' => whether the board has more]
+     */
+    protected function get_initial_items(\cm_info $cm, access $access): \stdClass {
+        $board = boards::get_board($cm->instance, $access->groupid);
+        $collections = new \stdClass();
+        foreach ($this->get_config()->collections as $collection) {
+            $filters = ['limit' => $collection->preload + 1];
+            $items = $collection->preload ? boards::read($cm->instance, $access->groupid, $collection->id, $filters) : [];
+            $more = $collection->preload ? count($items) > $collection->preload
+                : $board && boards::count_active($board->id, $collection->id) > 0;
+            $items = array_slice($items, 0, $collection->preload);
+            $collections->{$collection->id} = [
+                'items' => items::export_list($cm, $access, $collection, $items, $collection->preloadfields),
+                'more' => $more,
+            ];
+        }
+        return $collections;
+    }
+
+    /**
+     * The changes of a board since a number, as the page module posts them to the app
+     *
+     * Items come with the fields of "preloadfields", as in the initial data. A page that is too far behind, see
+     * boards::get_changes(), gets every collection as cleared and the items of the initial data.
+     *
+     * @param \cm_info $cm
+     * @param access $access
+     * @param int $since the number up to which the page has every change
+     * @return array seq, locked, items (changed items, by number), deleted (deleted and hidden items, markers for
+     *     most users) and cleared (the ids of the collections cleared since then)
+     */
+    public function get_changes(\cm_info $cm, access $access, int $since): array {
+        $config = $this->get_config();
+        $changes = boards::get_changes($cm->instance, $access->groupid, $since);
+        if ($changes === null) {
+            $board = boards::get_board($cm->instance, $access->groupid);
+            $initial = array_column(array_values((array)$this->get_initial_items($cm, $access)), 'items');
+            return [
+                'seq' => (int)($board->seq ?? 0),
+                'locked' => !empty($board->locked),
+                'items' => array_merge([], ...$initial),
+                'deleted' => [],
+                'cleared' => array_values(array_map(fn($collection) => $collection->id, $config->collections)),
+            ];
+        }
+        $bycollection = [];
+        foreach ($changes['items'] as $item) {
+            $bycollection[$item->collection][] = $item;
+        }
+        $exports = [];
+        foreach ($bycollection as $id => $records) {
+            if ($collection = $config->get_collection((string)$id)) {
+                $fields = $collection->preloadfields;
+                $exports = array_merge($exports, items::export_list($cm, $access, $collection, $records, $fields));
+            }
+        }
+        usort($exports, fn($a, $b) => $a['seq'] <=> $b['seq']);
+        return [
+            'seq' => $changes['seq'],
+            'locked' => $changes['locked'],
+            'items' => array_values(array_filter($exports, fn($item) => empty($item['deleted']))),
+            'deleted' => array_values(array_filter($exports, fn($item) => !empty($item['deleted']))),
+            'cleared' => $changes['cleared'],
+        ];
+    }
+
+    /**
+     * Handles the calls of a request on the board of the page
+     *
+     * The calls on the board share one access for the page's group, and are refused on a page without a board.
+     * The calls in CALLS_WITHOUT_BOARD go to handle_teacher_call().
+     *
+     * @param \cm_info $cm
+     * @param string $view
+     * @param array[] $calls
+     * @param int $groupid the group of the page
+     * @return array[]
+     */
+    #[\Override]
+    public function handle_calls(\cm_info $cm, string $view, array $calls, int $groupid = 0): array {
+        $access = null;
+        $this->changedseq = null;
+        $results = [];
+        foreach ($calls as $call) {
+            try {
+                if (in_array($call['action'], self::CALLS_WITHOUT_BOARD, true)) {
+                    $result = $this->handle_teacher_call($cm, $view, $groupid, $call['action'], $call['data']);
+                } else {
+                    if (!access::has_board($cm, $groupid)) {
+                        throw new \moodle_exception('noboard', 'miniappbackend_collaboration');
+                    }
+                    $access = $access ?? new access($cm, $groupid);
+                    $result = $this->handle_board_call($cm, $view, $access, $call['action'], $call['data']);
+                }
+                $results[] = ['result' => $result];
+            } catch (\coding_exception $e) {
+                throw $e;
+            } catch (\moodle_exception $e) {
+                $results[] = ['error' => $e->getMessage()];
+            }
+        }
+        if ($this->changedseq !== null && static::get_unavailable_reason() === null) {
+            $this->get_realtime()->notify($cm, $groupid, $this->changedseq);
+        }
+        return $results;
+    }
+
+    /**
+     * Handles a call of the app on the board of the page
+     *
+     * @param \cm_info $cm
+     * @param string $view constants::VIEW_STUDENT or constants::VIEW_TEACHER
+     * @param access $access what the user can do on the board
+     * @param string $action
+     * @param mixed $data data of the call, decoded from JSON with arrays for objects
+     * @return mixed result for the app
+     * @throws \moodle_exception the app receives its message as the error of the call
+     */
+    protected function handle_board_call(\cm_info $cm, string $view, access $access, string $action, mixed $data): mixed {
+        switch ($action) {
+            case 'write':
+                return $this->write($cm, $access, $this->check_call(
+                    $action,
+                    $data,
+                    ['collection', 'values'],
+                    ['id' => 'is_int', 'seq' => 'is_int']
+                ));
+            case 'delete':
+                return $this->delete($cm, $access, $this->check_call($action, $data, ['collection', 'id'], []));
+            case 'read':
+                return $this->read($cm, $access, $this->check_call($action, $data, ['collection'], [
+                    'since' => 'is_int', 'before' => 'is_int', 'author' => 'is_int', 'key' => 'is_array',
+                    'deleted' => 'is_bool',
+                    'limit' => fn($limit) => is_int($limit) && $limit >= 1 && $limit <= self::READ_LIMIT_MAX,
+                    'fields' => fn($fields) => is_array($fields) && array_is_list($fields)
+                        && !array_filter($fields, fn($field) => !is_string($field)),
+                ]));
+            case 'hide':
+                return $this->hide($cm, $access, $this->check_call($action, $data, ['collection'], [
+                    'id' => 'is_int', 'author' => 'is_int',
+                ]));
+            case 'unhide':
+                return $this->unhide($cm, $access, $this->check_call($action, $data, ['collection', 'id'], []));
+            case 'lock':
+                return $this->lock($cm, $access, $this->check_call($action, $data, ['locked'], []));
+            case 'clear':
+                return $this->clear($cm, $access, $this->check_call($action, $data, ['collection'], []));
+            case 'log':
+                return $this->log($cm, $access, $this->check_call($action, $data, ['collection'], [
+                    'key' => 'is_array', 'author' => 'is_int', 'from' => 'is_int', 'to' => 'is_int', 'before' => 'is_int',
+                    'limit' => fn($limit) => is_int($limit) && $limit >= 1 && $limit <= self::READ_LIMIT_MAX,
+                    'count' => 'is_bool',
+                ]));
+        }
+        throw new \moodle_exception('backendactionnotsupported', 'mod_miniapp', '', $action);
+    }
+
+    /**
+     * Checks the shape of the data of a call
+     *
+     * @param string $action
+     * @param mixed $data
+     * @param string[] $required keys that the call needs: "collection" a string, "id" an integer, "values" an array,
+     *     "locked" a boolean
+     * @param callable[] $optional other keys, each with the check of its value
+     * @return array the data
+     * @throws \moodle_exception invalidcall
+     */
+    protected function check_call(string $action, mixed $data, array $required, array $optional): array {
+        $checks = array_intersect_key(
+            ['collection' => 'is_string', 'id' => 'is_int', 'values' => 'is_array', 'locked' => 'is_bool'],
+            array_flip($required)
+        ) + $optional;
+        $valid = is_array($data) && !array_diff(array_keys($data), array_keys($checks));
+        foreach ($valid ? $checks : [] as $key => $check) {
+            $isrequired = in_array($key, $required, true);
+            $valid = $valid && (array_key_exists($key, $data) ? $check($data[$key]) : !$isrequired);
+        }
+        if (!$valid) {
+            throw new \moodle_exception('invalidcall', 'miniappbackend_collaboration', '', $action);
+        }
+        return $data;
+    }
+
+    /**
+     * The collection of a call
+     *
+     * @param string $id
+     * @return \stdClass
+     * @throws \moodle_exception unknowncollection
+     */
+    protected function get_call_collection(string $id): \stdClass {
+        $collection = $this->get_config()->get_collection($id);
+        if (!$collection) {
+            throw new \moodle_exception('unknowncollection', 'miniappbackend_collaboration', '', $id);
+        }
+        return $collection;
+    }
+
+    /**
+     * Checks the rule "edit" or "delete" of a collection for an item
+     *
+     * @param string $rule config::RULE_OWN (created by the user), RULE_ANY or RULE_NONE
+     * @param \stdClass $item
+     * @param int $userid
+     * @param string $error the string of the refusal
+     * @throws \moodle_exception
+     */
+    protected static function check_rule(string $rule, \stdClass $item, int $userid, string $error): void {
+        $own = $item->creatorid && (int)$item->creatorid === $userid;
+        if ($rule !== config::RULE_ANY && !($rule === config::RULE_OWN && $own)) {
+            throw new \moodle_exception($error, 'miniappbackend_collaboration');
+        }
+    }
+
+    /**
+     * The call "write": creates or changes an item
+     *
+     * In a collection with a key, the key fields of the values choose the item; with "id", the item with this id.
+     * On a change, the fields left out keep their values. With "seq", the write fails when the item changed since.
+     *
+     * @param \cm_info $cm
+     * @param access $access
+     * @param array $data collection, values, id (optional), seq (optional)
+     * @return array the item as the user reads it, with its new sequence number
+     */
+    protected function write(\cm_info $cm, access $access, array $data): array {
+        global $USER;
+        $collection = $this->get_call_collection($data['collection']);
+        if (!$access->can_write($collection)) {
+            throw new \moodle_exception('nowrite', 'miniappbackend_collaboration', '', $collection->id);
+        }
+        $id = $data['id'] ?? null;
+        $values = items::clean_values($collection, $data['values'], $id !== null);
+        items::check_uploads($cm, $collection, $values);
+        $quota = $this->get_config()->userquota;
+        $userid = (int)$USER->id;
+        $participant = $access->is_participant();
+        $needsgrading = $participant && (int)($this->miniapp->grade ?? 0) > 0;
+        submissions::prepare_shared($cm, $userid);
+
+        $item = boards::change($cm, $access->groupid, function (board_change $change) use (
+            $cm,
+            $collection,
+            $data,
+            $id,
+            $values,
+            $userid,
+            $participant,
+            $needsgrading,
+            $quota
+) {
+            $submission = submissions::lock_shared($cm, $userid);
+            if (!$submission) {
+                throw new \moodle_exception('invalidrecord', 'error', '', 'miniapp_submission');
+            }
+            if ($change->board->locked) {
+                throw new \moodle_exception('boardlocked', 'miniappbackend_collaboration');
+            }
+            $counts = participation::check_and_count(submissions::decode($submission->data) ?? [], $collection, time());
+
+            if ($id !== null) {
+                $item = $change->get_item_by_id($id);
+                if (!$item || $item->collection !== $collection->id || (int)$item->state !== constants::ITEM_ACTIVE) {
+                    throw new \moodle_exception('itemnotfound', 'miniappbackend_collaboration');
+                }
+                $itemkey = $item->itemkey;
+                $row = $item;
+            } else {
+                $itemkey = items::get_itemkey($collection, $values);
+                $row = $collection->key ? $change->get_item($collection->id, $itemkey) : null;
+                $item = $row && (int)$row->state === constants::ITEM_ACTIVE ? $row : null;
+            }
+            if ($item) {
+                self::check_rule($collection->edit, $item, $userid, 'noedit');
+                $values = array_replace(json_decode($item->data, true) ?: [], $values);
+            } else if (boards::count_active($change->board->id, $collection->id) >= $collection->maxitems) {
+                $a = ['collection' => $collection->id, 'max' => $collection->maxitems];
+                throw new \moodle_exception('maxitems', 'miniappbackend_collaboration', '', $a);
+            }
+            if (isset($data['seq']) && (!$item || (int)$item->seq !== $data['seq'])) {
+                throw new \moodle_exception('itemchanged', 'miniappbackend_collaboration');
+            }
+            $values = array_filter($values, fn($value) => $value !== null);
+            if ($id !== null && $collection->key && items::get_itemkey($collection, $values) !== $itemkey) {
+                throw new \moodle_exception('keychange', 'miniappbackend_collaboration');
+            }
+
+            $itemid = $row ? (int)$row->id : 0;
+            if (!$itemid && items::has_uploads($collection, $values)) {
+                $itemid = (int)$change->save_item($collection->id, $itemkey, [], $userid)->id;
+            }
+            $values = items::store_files(
+                $change,
+                $cm,
+                $collection,
+                $itemid,
+                $values,
+                $item ? (json_decode($item->data, true) ?: []) : [],
+                $row ? items::get_filenames($collection, json_decode($row->data, true) ?: []) : [],
+                $quota
+            );
+            $saved = $change->save_item($collection->id, $itemkey, $values, $userid);
+            items::add_log($change, $collection, $saved, $item ? items::ACTION_UPDATE : items::ACTION_CREATE, $userid);
+            $finishes = $participant && $submission->status === constants::SUBMISSION_STATUS_INPROGRESS;
+            $submission = submissions::save_shared($submission, $counts, $participant, $needsgrading);
+            if ($finishes) {
+                $change->after_commit(fn() => submissions::finished_shared($cm, $submission));
+            }
+            return $saved;
+        });
+        $this->changedseq = (int)$item->seq;
+        return items::export($cm, $access, $collection, $item);
+    }
+
+    /**
+     * The call "delete": deletes an item under the rule "delete" of its collection
+     *
+     * @param \cm_info $cm
+     * @param access $access
+     * @param array $data collection, id
+     * @return array the deleted item as the user reads it, a marker for most users
+     */
+    protected function delete(\cm_info $cm, access $access, array $data): array {
+        global $USER;
+        $collection = $this->get_call_collection($data['collection']);
+        if (!$access->can_write($collection)) {
+            throw new \moodle_exception('nowrite', 'miniappbackend_collaboration', '', $collection->id);
+        }
+        $userid = (int)$USER->id;
+        $item = boards::change($cm, $access->groupid, function (board_change $change) use ($collection, $data, $userid) {
+            if ($change->board->locked) {
+                throw new \moodle_exception('boardlocked', 'miniappbackend_collaboration');
+            }
+            $item = $change->get_item_by_id($data['id']);
+            if (!$item || $item->collection !== $collection->id || (int)$item->state !== constants::ITEM_ACTIVE) {
+                throw new \moodle_exception('itemnotfound', 'miniappbackend_collaboration');
+            }
+            self::check_rule($collection->delete, $item, $userid, 'nodelete');
+            $deleted = $change->set_state($item, constants::ITEM_DELETED, $userid);
+            items::add_log($change, $collection, $deleted, items::ACTION_DELETE, $userid);
+            return $deleted;
+        });
+        $this->changedseq = (int)$item->seq;
+        return items::export($cm, $access, $collection, $item);
+    }
+
+    /**
+     * The call "read": items of a collection on the board
+     *
+     * With "since", the items changed after this number, the oldest change first, with the markers of the deleted
+     * and hidden ones; otherwise the active items, the newest first, before the number "before".
+     *
+     * @param \cm_info $cm
+     * @param access $access
+     * @param array $data collection, and optionally since, before, key (the values of the key fields), author (a user
+     *     id), limit, fields (the entries of "visible" to return), deleted (true to add the deleted and hidden items)
+     * @return array items, and more: whether more items match
+     */
+    protected function read(\cm_info $cm, access $access, array $data): array {
+        global $USER;
+        $collection = $this->get_call_collection($data['collection']);
+        $limit = $data['limit'] ?? self::READ_LIMIT;
+        $filters = array_intersect_key($data, ['since' => 1, 'before' => 1]) + ['limit' => $limit + 1];
+        if (isset($data['author'])) {
+            $visible = in_array(config::AUTHOR, $collection->visible, true);
+            if ($data['author'] !== (int)$USER->id && !$visible && !$access->can_view_all()) {
+                throw new \moodle_exception('noauthorfilter', 'miniappbackend_collaboration');
+            }
+            $filters['authorid'] = $data['author'];
+        }
+        if (isset($data['key'])) {
+            $filters['itemkey'] = $this->get_call_itemkey('read', $collection, $data['key']);
+        }
+        if (!empty($data['deleted']) && !$access->can_view_all()) {
+            throw new \moodle_exception('nodeleted', 'miniappbackend_collaboration');
+        }
+        if (!empty($data['deleted']) || isset($data['since'])) {
+            $filters['states'] = [constants::ITEM_ACTIVE, constants::ITEM_DELETED, constants::ITEM_HIDDEN];
+        }
+        $items = boards::read($cm->instance, $access->groupid, $collection->id, $filters);
+        return [
+            'items' => items::export_list($cm, $access, $collection, array_slice($items, 0, $limit), $data['fields'] ?? null),
+            'more' => count($items) > $limit,
+        ];
+    }
+
+    /**
+     * The key of the item that a call names by the values of its key fields
+     *
+     * @param string $action
+     * @param \stdClass $collection
+     * @param array $key field id => value, for the key fields only
+     * @return string
+     * @throws \moodle_exception nokey, invalidcall, or a refused value
+     */
+    protected function get_call_itemkey(string $action, \stdClass $collection, array $key): string {
+        if (!$collection->key) {
+            throw new \moodle_exception('nokey', 'miniappbackend_collaboration', '', $collection->id);
+        }
+        if (array_diff(array_keys($key), $collection->key)) {
+            throw new \moodle_exception('invalidcall', 'miniappbackend_collaboration', '', $action);
+        }
+        return items::get_itemkey($collection, items::clean_values($collection, $key, false));
+    }
+
+    /**
+     * The call "hide": hides an item, or all active items of an author in the collection, on a locked board too
+     *
+     * The author's submission counts the hidden items; an author who is 0 or has no submission gets no count.
+     *
+     * @param \cm_info $cm
+     * @param access $access
+     * @param array $data collection, and either id or author (a user id)
+     * @return array with "id", the hidden item as the user reads it; with "author", seq and items
+     */
+    protected function hide(\cm_info $cm, access $access, array $data): array {
+        global $USER;
+        if (!$access->can_hide()) {
+            throw new \moodle_exception('nohide', 'miniappbackend_collaboration');
+        }
+        if (isset($data['id']) === isset($data['author'])) {
+            throw new \moodle_exception('invalidcall', 'miniappbackend_collaboration', '', 'hide');
+        }
+        $collection = $this->get_call_collection($data['collection']);
+        $byauthor = isset($data['author']);
+        if ($byauthor && !in_array(config::AUTHOR, $collection->visible, true) && !$access->can_view_all()) {
+            throw new \moodle_exception('nohideauthor', 'miniappbackend_collaboration');
+        }
+        $userid = (int)$USER->id;
+        [$seq, $hidden] = boards::change($cm, $access->groupid, function (board_change $change) use (
+            $cm,
+            $access,
+            $collection,
+            $data,
+            $byauthor,
+            $userid
+) {
+            if ($byauthor) {
+                $authorid = $data['author'];
+                $items = boards::read($cm->instance, $access->groupid, $collection->id, ['authorid' => $authorid]);
+            } else {
+                $item = $change->get_item_by_id($data['id']);
+                if (!$item || $item->collection !== $collection->id || (int)$item->state !== constants::ITEM_ACTIVE) {
+                    throw new \moodle_exception('itemnotfound', 'miniappbackend_collaboration');
+                }
+                $authorid = (int)$item->authorid;
+                $items = [$item];
+            }
+            $hidden = array_map(fn($item) => $change->set_state($item, constants::ITEM_HIDDEN, $userid), $items);
+            if ($hidden) {
+                self::count_hidden($cm, $collection->id, $authorid, count($hidden));
+                $other = ['collection' => $collection->id] + ($byauthor ? [] : ['itemid' => (int)$item->id]);
+                $event = event\items_hidden::create_from_cm($cm, $access->groupid, count($hidden), $authorid, $other);
+                $change->after_commit(fn() => $event->trigger());
+            }
+            return [(int)$change->board->seq, $hidden];
+        });
+        $this->changedseq = $seq;
+        $items = items::export_list($cm, $access, $collection, $hidden);
+        return $byauthor ? ['seq' => $seq, 'items' => $items] : $items[0];
+    }
+
+    /**
+     * The call "unhide": shows a hidden item again, with its values, creator and author, on a locked board too
+     *
+     * @param \cm_info $cm
+     * @param access $access
+     * @param array $data collection, id
+     * @return array the item as the user reads it
+     */
+    protected function unhide(\cm_info $cm, access $access, array $data): array {
+        global $USER;
+        if (!$access->can_hide()) {
+            throw new \moodle_exception('nohide', 'miniappbackend_collaboration');
+        }
+        $collection = $this->get_call_collection($data['collection']);
+        $userid = (int)$USER->id;
+        $groupid = $access->groupid;
+        $item = boards::change($cm, $groupid, function (board_change $change) use ($cm, $groupid, $collection, $data, $userid) {
+            $item = $change->get_item_by_id($data['id']);
+            if (!$item || $item->collection !== $collection->id || (int)$item->state !== constants::ITEM_HIDDEN) {
+                throw new \moodle_exception('itemnotfound', 'miniappbackend_collaboration');
+            }
+            $shown = $change->set_state($item, constants::ITEM_ACTIVE, $userid);
+            self::count_hidden($cm, $collection->id, (int)$item->authorid, -1);
+            $other = ['collection' => $collection->id, 'itemid' => (int)$item->id];
+            $event = event\items_shown::create_from_cm($cm, $groupid, 1, (int)$item->authorid, $other);
+            $change->after_commit(fn() => $event->trigger());
+            return $shown;
+        });
+        $this->changedseq = (int)$item->seq;
+        return items::export($cm, $access, $collection, $item);
+    }
+
+    /**
+     * Changes the number of an author's items that moderators hid, in the author's submission, locked after the board
+     *
+     * @param \cm_info $cm
+     * @param string $collection
+     * @param int $authorid 0 for no author: no count
+     * @param int $delta
+     */
+    protected static function count_hidden(\cm_info $cm, string $collection, int $authorid, int $delta): void {
+        $submission = $authorid ? submissions::lock_shared($cm, $authorid) : null;
+        if ($submission) {
+            $data = participation::add_hidden(submissions::decode($submission->data) ?? [], $collection, $delta);
+            submissions::save_shared($submission, $data, false, false);
+        }
+    }
+
+    /**
+     * The call "lock": locks or unlocks the board
+     *
+     * @param \cm_info $cm
+     * @param access $access
+     * @param array $data locked
+     * @return array seq and locked
+     */
+    protected function lock(\cm_info $cm, access $access, array $data): array {
+        if (!$access->can_lock()) {
+            throw new \moodle_exception('nolock', 'miniappbackend_collaboration');
+        }
+        $seq = boards::change($cm, $access->groupid, function (board_change $change) use ($cm, $data) {
+            $change->set_locked($data['locked']);
+            $event = $data['locked'] ? event\board_locked::create_from_board($cm, $change->board)
+                : event\board_unlocked::create_from_board($cm, $change->board);
+            $change->after_commit(fn() => $event->trigger());
+            return (int)$change->board->seq;
+        });
+        $this->changedseq = $seq;
+        return ['seq' => $seq, 'locked' => $data['locked']];
+    }
+
+    /**
+     * The call "clear": deletes the items of a collection on the board, in every state, with their log
+     *
+     * @param \cm_info $cm
+     * @param access $access
+     * @param array $data collection
+     * @return array seq
+     */
+    protected function clear(\cm_info $cm, access $access, array $data): array {
+        if (!$access->can_clear()) {
+            throw new \moodle_exception('noclear', 'miniappbackend_collaboration');
+        }
+        $collection = $this->get_call_collection($data['collection']);
+        $seq = boards::change($cm, $access->groupid, function (board_change $change) use ($cm, $collection) {
+            $change->clear($collection->id);
+            $event = event\board_cleared::create_from_board($cm, $change->board, ['collection' => $collection->id]);
+            $change->after_commit(fn() => $event->trigger());
+            return (int)$change->board->seq;
+        });
+        $this->changedseq = $seq;
+        return ['seq' => $seq];
+    }
+
+    /**
+     * The call "log": entries of the log of a collection on the board, the newest first, or their counts
+     *
+     * Users with mod/miniapp:viewsubmissions read everything stored; everyone else reads the entries of "visible",
+     * and not the entries that are hidden with their item.
+     *
+     * @param \cm_info $cm
+     * @param access $access
+     * @param array $data collection, and optionally key (the values of the key fields), author (a user id), from
+     *     and to (times), before (an entry id), limit, count (true for the counts by author and action)
+     * @return array entries and more (whether more entries match), or counts
+     */
+    protected function log(\cm_info $cm, access $access, array $data): array {
+        global $USER;
+        $collection = $this->get_call_collection($data['collection']);
+        if (!$collection->log) {
+            throw new \moodle_exception('nolog', 'miniappbackend_collaboration', '', $collection->id);
+        }
+        $viewall = $access->can_view_all();
+        $readable = $viewall ? array_merge($collection->log->store, [config::AUTHOR]) : $collection->log->visible;
+        if (!$readable) {
+            throw new \moodle_exception('nologaccess', 'miniappbackend_collaboration', '', $collection->id);
+        }
+        $filters = array_intersect_key($data, ['from' => 1, 'to' => 1, 'before' => 1]) + ['hiddenfor' => !$viewall];
+        if ((isset($data['from']) || isset($data['to'])) && !in_array(config::LOG_TIME, $readable, true)) {
+            throw new \moodle_exception('nologtimefilter', 'miniappbackend_collaboration');
+        }
+        if (isset($data['author'])) {
+            if ($data['author'] !== (int)$USER->id && !in_array(config::AUTHOR, $readable, true)) {
+                throw new \moodle_exception('nologauthorfilter', 'miniappbackend_collaboration');
+            }
+            $filters['userid'] = $data['author'];
+        }
+        $count = !empty($data['count']);
+        if (isset($data['key'])) {
+            $states = [constants::ITEM_ACTIVE, constants::ITEM_DELETED, constants::ITEM_HIDDEN];
+            $itemkey = $this->get_call_itemkey('log', $collection, $data['key']);
+            $items = boards::read($cm->instance, $access->groupid, $collection->id, ['itemkey' => $itemkey,
+                'states' => $states, 'limit' => 1]);
+            if (!$items) {
+                return $count ? ['counts' => []] : ['entries' => [], 'more' => false];
+            }
+            $filters['itemid'] = (int)$items[0]->id;
+        }
+        if ($count) {
+            $rows = boards::count_log($cm->instance, $access->groupid, $collection->id, $filters);
+            return ['counts' => items::export_log_counts($cm, $readable, $rows)];
+        }
+        $limit = $data['limit'] ?? self::READ_LIMIT;
+        $entries = boards::read_log($cm->instance, $access->groupid, $collection->id, $filters + ['limit' => $limit + 1]);
+        return [
+            'entries' => items::export_log($cm, $collection, $readable, array_slice($entries, 0, $limit)),
+            'more' => count($entries) > $limit,
+        ];
+    }
+
+    /**
+     * The configuration of the activity
+     *
+     * @return config
+     * @throws \moodle_exception if the configuration is not valid
+     */
+    protected function get_config(): config {
+        return config::parse((string)($this->miniapp->backendconfig ?? ''));
+    }
+
+    /**
+     * Whether the pages of the current user update by themselves through tool_realtime
+     *
+     * @return bool
+     */
+    protected function is_live(): bool {
+        return static::get_unavailable_reason() === null && \tool_realtime\manager::can_subscribe(realtime::COMPONENT);
+    }
+
+    /**
+     * The channels of tool_realtime
+     *
+     * @return realtime
+     */
+    protected function get_realtime(): realtime {
+        return new realtime();
+    }
+}

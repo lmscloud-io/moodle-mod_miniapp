@@ -289,8 +289,6 @@ final class config_test extends \advanced_testcase {
         $this->assertSame([1, 3, 1], [$questions['photo']->maxfiles, $questions['voice']->maxfiles, $questions['any']->maxfiles]);
         $this->assertSame([1000, 5000, 5000], [$questions['photo']->maxbytes, $questions['voice']->maxbytes,
             $questions['any']->maxbytes]);
-        $this->assertSame(1000, config::get_maxbytes($config->get_question('photo'), 5000));
-        $this->assertSame(500, config::get_maxbytes($config->get_question('photo'), 500));
     }
 
     /**

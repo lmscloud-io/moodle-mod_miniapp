@@ -23,4 +23,23 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class mod_miniapp_generator extends testing_module_generator {
+    /**
+     * Creates an instance, with the documents of the two views read from files when the record names them
+     *
+     * @param array|stdClass|null $record as for testing_module_generator, and contentfile and teachercontentfile: paths
+     *     from the Moodle root of the files that become content and teachercontent
+     * @param array|null $options
+     * @return stdClass
+     */
+    public function create_instance($record = null, ?array $options = null) {
+        global $CFG;
+        $record = (array)($record ?? []);
+        foreach (['content', 'teachercontent'] as $field) {
+            if (isset($record[$field . 'file'])) {
+                $record[$field] = file_get_contents($CFG->dirroot . '/' . $record[$field . 'file']);
+                unset($record[$field . 'file']);
+            }
+        }
+        return parent::create_instance($record, $options);
+    }
 }

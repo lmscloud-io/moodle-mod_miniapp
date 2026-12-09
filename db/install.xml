@@ -79,5 +79,82 @@
         <INDEX NAME="miniappid-userid" UNIQUE="true" FIELDS="miniappid, userid"/>
       </INDEXES>
     </TABLE>
+    <TABLE NAME="miniapp_board" COMMENT="Boards of a collaborative mini app, one for the activity or one for each group">
+      <FIELDS>
+        <FIELD NAME="id" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="true"/>
+        <FIELD NAME="miniappid" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="false"/>
+        <FIELD NAME="groupid" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="The group of the board, 0 for the board of the activity without groups"/>
+        <FIELD NAME="seq" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="Sequence number of the last change of the board"/>
+        <FIELD NAME="locked" TYPE="int" LENGTH="1" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="1 when the board takes no writes and no deletions from anyone; hiding still works"/>
+        <FIELD NAME="cleared" TYPE="text" NOTNULL="false" SEQUENCE="false" COMMENT="JSON object: collection id => sequence number of its last clear"/>
+        <FIELD NAME="purgedseq" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="The highest sequence number of the items that were purged"/>
+        <FIELD NAME="timemodified" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
+      </FIELDS>
+      <KEYS>
+        <KEY NAME="primary" TYPE="primary" FIELDS="id"/>
+        <KEY NAME="miniappid" TYPE="foreign" FIELDS="miniappid" REFTABLE="miniapp" REFFIELDS="id"/>
+        <KEY NAME="groupid" TYPE="foreign" FIELDS="groupid" REFTABLE="groups" REFFIELDS="id"/>
+      </KEYS>
+      <INDEXES>
+        <INDEX NAME="miniappid-groupid" UNIQUE="true" FIELDS="miniappid, groupid"/>
+      </INDEXES>
+    </TABLE>
+    <TABLE NAME="miniapp_item" COMMENT="Items on the boards of collaborative mini apps">
+      <FIELDS>
+        <FIELD NAME="id" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="true"/>
+        <FIELD NAME="miniappid" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="false"/>
+        <FIELD NAME="boardid" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="false"/>
+        <FIELD NAME="collection" TYPE="char" LENGTH="100" NOTNULL="true" SEQUENCE="false" COMMENT="Id of the collection of the item in the configuration"/>
+        <FIELD NAME="itemkey" TYPE="char" LENGTH="40" NOTNULL="true" SEQUENCE="false" COMMENT="Key of the item, unique in its collection on the board"/>
+        <FIELD NAME="data" TYPE="text" NOTNULL="false" SEQUENCE="false" COMMENT="JSON object of the values of the fields"/>
+        <FIELD NAME="creatorid" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="The user who created the item, 0 after the deletion of the user's data"/>
+        <FIELD NAME="authorid" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="The user who wrote the item last, 0 after the deletion of the user's data"/>
+        <FIELD NAME="seq" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="Sequence number of the board at the last change of the item"/>
+        <FIELD NAME="state" TYPE="int" LENGTH="1" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="0 active, 1 deleted, 2 hidden"/>
+        <FIELD NAME="stateuserid" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="The user who deleted or hid the item"/>
+        <FIELD NAME="timestate" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="When the item was deleted or hidden"/>
+        <FIELD NAME="loghiddenseq" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="Sequence number of the write that replaced the item after a moderator hid it; the log of the item before it stays hidden"/>
+        <FIELD NAME="timecreated" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
+        <FIELD NAME="timemodified" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
+      </FIELDS>
+      <KEYS>
+        <KEY NAME="primary" TYPE="primary" FIELDS="id"/>
+        <KEY NAME="miniappid" TYPE="foreign" FIELDS="miniappid" REFTABLE="miniapp" REFFIELDS="id"/>
+        <KEY NAME="boardid" TYPE="foreign" FIELDS="boardid" REFTABLE="miniapp_board" REFFIELDS="id"/>
+        <KEY NAME="creatorid" TYPE="foreign" FIELDS="creatorid" REFTABLE="user" REFFIELDS="id"/>
+        <KEY NAME="authorid" TYPE="foreign" FIELDS="authorid" REFTABLE="user" REFFIELDS="id"/>
+        <KEY NAME="stateuserid" TYPE="foreign" FIELDS="stateuserid" REFTABLE="user" REFFIELDS="id"/>
+      </KEYS>
+      <INDEXES>
+        <INDEX NAME="boardid-collection-itemkey" UNIQUE="true" FIELDS="boardid, collection, itemkey"/>
+        <INDEX NAME="boardid-seq" UNIQUE="false" FIELDS="boardid, seq"/>
+        <INDEX NAME="boardid-collection-authorid" UNIQUE="false" FIELDS="boardid, collection, authorid"/>
+      </INDEXES>
+    </TABLE>
+    <TABLE NAME="miniapp_itemlog" COMMENT="Log of the changes of the items on the boards of collaborative mini apps">
+      <FIELDS>
+        <FIELD NAME="id" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="true"/>
+        <FIELD NAME="miniappid" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="false"/>
+        <FIELD NAME="boardid" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="false"/>
+        <FIELD NAME="collection" TYPE="char" LENGTH="100" NOTNULL="true" SEQUENCE="false" COMMENT="Id of the collection of the item"/>
+        <FIELD NAME="itemid" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="false"/>
+        <FIELD NAME="userid" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="The user who made the change, 0 after the deletion of the user's data"/>
+        <FIELD NAME="seq" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="Sequence number that the board gave the change"/>
+        <FIELD NAME="action" TYPE="char" LENGTH="10" NOTNULL="false" SEQUENCE="false" COMMENT="What the change did, null when the configuration does not store it"/>
+        <FIELD NAME="data" TYPE="text" NOTNULL="false" SEQUENCE="false" COMMENT="JSON object of the stored values of the fields, null when nothing is stored"/>
+        <FIELD NAME="timecreated" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="When the change was made, 0 when the configuration does not store it"/>
+      </FIELDS>
+      <KEYS>
+        <KEY NAME="primary" TYPE="primary" FIELDS="id"/>
+        <KEY NAME="miniappid" TYPE="foreign" FIELDS="miniappid" REFTABLE="miniapp" REFFIELDS="id"/>
+        <KEY NAME="boardid" TYPE="foreign" FIELDS="boardid" REFTABLE="miniapp_board" REFFIELDS="id"/>
+        <KEY NAME="itemid" TYPE="foreign" FIELDS="itemid" REFTABLE="miniapp_item" REFFIELDS="id"/>
+        <KEY NAME="userid" TYPE="foreign" FIELDS="userid" REFTABLE="user" REFFIELDS="id"/>
+      </KEYS>
+      <INDEXES>
+        <INDEX NAME="miniappid-userid" UNIQUE="false" FIELDS="miniappid, userid"/>
+        <INDEX NAME="boardid-collection" UNIQUE="false" FIELDS="boardid, collection"/>
+      </INDEXES>
+    </TABLE>
   </TABLES>
 </XMLDB>

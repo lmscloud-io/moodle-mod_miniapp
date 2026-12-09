@@ -298,6 +298,101 @@ class submissions {
     }
 
     /**
+     * Makes sure that a user has the one submission of a shared board, outside any transaction
+     *
+     * On a shared board each user has one submission, number 1, which holds the counts of their participation. It
+     * is created before the transaction of the first change, so that a unique index never fails inside it.
+     *
+     * @param \cm_info $cm
+     * @param int $userid
+     */
+    public static function prepare_shared(\cm_info $cm, int $userid): void {
+        global $DB;
+        if (!$DB->record_exists('miniapp_submission', ['miniappid' => $cm->instance, 'userid' => $userid])) {
+            self::create_shared($cm, $userid);
+        }
+    }
+
+    /**
+     * Creates the one submission of a user on a shared board, in progress, unless another request has just created it
+     *
+     * @param \cm_info $cm
+     * @param int $userid
+     */
+    public static function create_shared(\cm_info $cm, int $userid): void {
+        global $DB;
+        $now = time();
+        try {
+            $DB->insert_record('miniapp_submission', [
+                'miniappid' => $cm->instance,
+                'userid' => $userid,
+                'attempt' => 1,
+                'status' => constants::SUBMISSION_STATUS_INPROGRESS,
+                'timecreated' => $now,
+                'timemodified' => $now,
+            ]);
+        } catch (\dml_write_exception $e) {
+            // The unique index refused it: another request created the submission.
+            return;
+        }
+    }
+
+    /**
+     * Locks the one submission of a user on a shared board until the commit of the caller's transaction
+     *
+     * Called inside the transaction of boards::change(), after the board's row, always in this order.
+     *
+     * @param \cm_info $cm
+     * @param int $userid
+     * @return \stdClass|null the record from the miniapp_submission table, null if the user has none
+     */
+    public static function lock_shared(\cm_info $cm, int $userid): ?\stdClass {
+        global $DB;
+        $params = ['miniappid' => $cm->instance, 'userid' => $userid, 'attempt' => 1];
+        $DB->execute(
+            'UPDATE {miniapp_submission} SET timemodified = :now
+              WHERE miniappid = :miniappid AND userid = :userid AND attempt = :attempt',
+            $params + ['now' => time()]
+        );
+        return $DB->get_record('miniapp_submission', $params) ?: null;
+    }
+
+    /**
+     * Saves the data of the one submission of a user on a shared board, inside the transaction that locked it
+     *
+     * @param \stdClass $submission as lock_shared() returned it
+     * @param mixed $data data of the backend that JSON can encode
+     * @param bool $finish finishes a submission in progress, for the first write of a participant; then call
+     *     finished_shared() after the commit
+     * @param bool $needsgrading for a submission that $finish finishes
+     * @return \stdClass the updated record
+     */
+    public static function save_shared(\stdClass $submission, mixed $data, bool $finish, bool $needsgrading): \stdClass {
+        global $DB;
+        $submission = clone $submission;
+        $submission->data = self::encode($data);
+        $submission->timemodified = time();
+        if ($finish && $submission->status === constants::SUBMISSION_STATUS_INPROGRESS) {
+            $submission->status = constants::SUBMISSION_STATUS_FINISHED;
+            $submission->timefinished = $submission->timemodified;
+            $submission->needsgrading = (int)$needsgrading;
+        }
+        $DB->update_record('miniapp_submission', $submission);
+        return $submission;
+    }
+
+    /**
+     * After the commit of the write that finished a shared submission: the event, the gradebook and the completion
+     *
+     * @param \cm_info $cm
+     * @param \stdClass $submission as save_shared() returned it
+     */
+    public static function finished_shared(\cm_info $cm, \stdClass $submission): void {
+        event\submission_finished::create_from_submission($submission, $cm)->trigger();
+        self::update_user_state($cm, (int)$submission->userid, COMPLETION_COMPLETE);
+    }
+
+    /**
      * Runs a change of an attempt with its lock held, on the attempt as it is stored
      *
      * @param int $attemptid
@@ -394,13 +489,23 @@ class submissions {
      * SQL of the active participants that the current user can see, following the group mode
      *
      * @param \cm_info $cm
+     * @param int|null $groupid the group of the page, 0 for every group that the user can see in the activity; null
+     *     for the group selected in the session
      * @return array|null [$sql, $params] that selects the user ids, null if the user can see nobody
      */
-    protected static function get_participants_sql(\cm_info $cm): ?array {
-        $groupid = (int)groups_get_activity_group($cm, true);
+    protected static function get_participants_sql(\cm_info $cm, ?int $groupid = null): ?array {
         $separate = groups_get_activity_groupmode($cm) == SEPARATEGROUPS;
-        if (!$groupid && $separate && !has_capability('moodle/site:accessallgroups', $cm->context)) {
-            return null;
+        $allgroups = !$separate || has_capability('moodle/site:accessallgroups', $cm->context);
+        if ($groupid === null) {
+            $groupid = (int)groups_get_activity_group($cm, true);
+            if (!$groupid && !$allgroups) {
+                return null;
+            }
+        } else if (!$groupid && !$allgroups) {
+            $groupid = array_keys(groups_get_activity_allowed_groups($cm));
+            if (!$groupid) {
+                return null;
+            }
         }
         return get_enrolled_sql($cm->context, 'mod/miniapp:submit', $groupid, true);
     }
@@ -452,10 +557,12 @@ class submissions {
      *     object or null), grader (full name) and timegraded (null without a grade or comment), and timemodified; the
      *     values are null or false without a record; then finalgrade (the grade in the gradebook in points, or null) and
      *     overridden (true when the grade is overridden or locked in the gradebook); sorted by name
+     * @param int|null $groupid the group of the page, 0 for every group that the user can see in the activity; null
+     *     for the group selected in the session
      */
-    public static function get_participants(\cm_info $cm): array {
+    public static function get_participants(\cm_info $cm, ?int $groupid = null): array {
         global $DB;
-        if (!$users = self::get_participants_sql($cm)) {
+        if (!$users = self::get_participants_sql($cm, $groupid)) {
             return [];
         }
         [$sql, $params] = $users;

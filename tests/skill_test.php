@@ -71,6 +71,44 @@ final class skill_test extends \advanced_testcase {
     }
 
     /**
+     * Both skills describe the messages that the page posts to the app
+     */
+    public function test_messages(): void {
+        global $CFG;
+        $json = json_decode(file_get_contents($CFG->dirroot . '/mod/miniapp/skills/mod_miniapp_building.json'), true);
+        $sentence = 'miniapp.on(name, handler) receives the messages that the page posts to the app';
+        $this->assertStringContainsString($sentence, str_replace("\x60", '', skill::get_markdown()));
+        $this->assertStringContainsString($sentence, $json['instructions']);
+    }
+
+    /**
+     * The instructions of the Collaboration backend are in the skill only while tool_realtime can run it, and they have
+     * the shared text of the call "setgrades"
+     */
+    public function test_collaboration_instructions(): void {
+        $this->resetAfterTest();
+        $heading = "### Collaboration\n\n";
+        $classname = \miniappbackend_collaboration\backend::class;
+        if (!\core_plugin_manager::instance()->get_plugin_info('tool_realtime')) {
+            $this->assertStringNotContainsString($heading, skill::get_markdown());
+            $this->markTestSkipped('tool_realtime is not installed');
+        }
+        set_config('enabled', 'phppoll', 'tool_realtime');
+        $this->assertNull($classname::get_unavailable_reason());
+        $instructions = $classname::get_instructions();
+        $this->assertStringContainsString($heading . $instructions, skill::get_markdown());
+        $this->assertStringContainsString(grades::get_instructions(), $instructions);
+        $this->assertStringContainsString('miniapp.on("changes"', $instructions);
+        $text = preg_replace(['/\s+/', '/\x60/'], [' ', ''], $instructions);
+        $this->assertStringContainsString('It is true with nogroup too, so check nogroup first.', $text);
+        $this->assertStringContainsString('The filters from and to need "time" among what the user reads of the log, and '
+            . 'an author other than the user needs "author".', $text);
+
+        set_config('enabled', '', 'tool_realtime');
+        $this->assertStringNotContainsString($heading, skill::get_markdown());
+    }
+
+    /**
      * Each installed backend is listed with the instructions of its class
      */
     public function test_get_installed_backends_instructions(): void {

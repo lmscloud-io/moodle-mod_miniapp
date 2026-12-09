@@ -169,8 +169,8 @@ final class app_files_test extends \advanced_testcase {
     }
 
     /**
-     * The key of the files of the app is valid until the end of the next day and reused until then; a new key
-     * deletes the expired ones
+     * The key of the files of the app is valid until the end of the next day and reused until then, read once in a
+     * request; a new key deletes the expired ones
      */
     public function test_get_key(): void {
         global $DB;
@@ -189,10 +189,14 @@ final class app_files_test extends \advanced_testcase {
             [constants::APP_FILES_KEY_SCRIPT, (int)$student->id, (int)$cm->id, (intdiv(time(), DAYSECS) + 2) * DAYSECS],
             [$record->script, (int)$record->userid, (int)$record->instance, (int)$record->validuntil]
         );
+        $reads = $DB->perf_get_reads();
         $this->assertSame($key, app_files::get_key($cm));
+        $this->assertSame($reads, $DB->perf_get_reads());
         $this->assertNotEquals(get_user_key(constants::USER_KEY_SCRIPT, $student->id, $cm->id), $key);
 
+        // The key expires before another request.
         $DB->set_field('user_private_key', 'validuntil', time() - 1, ['script' => constants::APP_FILES_KEY_SCRIPT]);
+        \cache::make_from_params(\cache_store::MODE_REQUEST, 'mod_miniapp', 'appfileskeys')->purge();
         $newkey = app_files::get_key($cm);
         $this->assertNotEquals($key, $newkey);
         $this->assertSame([$newkey], $DB->get_fieldset('user_private_key', 'value', ['script' => constants::APP_FILES_KEY_SCRIPT]));
@@ -375,6 +379,24 @@ final class app_files_test extends \advanced_testcase {
     }
 
     /**
+     * The backend decides on a served file knowing its name; the files of the questionnaire are served as before
+     */
+    public function test_served_file_filename(): void {
+        $this->resetAfterTest();
+        $course = $this->getDataGenerator()->create_course();
+        $student = $this->getDataGenerator()->create_and_enrol($course, 'student');
+        $miniapp = $this->getDataGenerator()->create_module('miniapp', ['course' => $course->id, 'backend' => 'questionnaire']);
+        $cm = get_fast_modinfo($course)->get_cm($miniapp->cmid);
+        $this->setUser($student);
+        $attempt = submissions::start($cm, $student->id);
+        app_files::add_from_draft($cm, $attempt->id, $this->create_draft('a.txt', 'a'), 'a.txt');
+
+        $parameters = (new \ReflectionMethod(backend::class, 'can_view_app_file'))->getParameters();
+        $this->assertSame(['cm', 'filearea', 'itemid', 'filename'], array_map(fn($p) => $p->getName(), $parameters));
+        $this->assertSame('a', app_files::get_served_file($cm, "submission/{$attempt->id}/a.txt")->get_content());
+    }
+
+    /**
      * The files of the listed attempts are deleted, the others are kept
      */
     public function test_delete_for_attempts(): void {
@@ -393,5 +415,39 @@ final class app_files_test extends \advanced_testcase {
         app_files::delete_for_attempts($cm->context, [$first->id]);
         $this->assertSame([], app_files::get_files($cm, $first->id));
         $this->assertCount(1, app_files::get_files($cm, $second->id));
+    }
+
+    /**
+     * The files of the items on the boards: another area, drafts kept until the commit, and several records at once
+     */
+    public function test_item_area(): void {
+        $this->resetAfterTest();
+        [$cm, $student] = $this->create_activity();
+        $this->setUser($student);
+        $draftid = $this->create_draft('photo.jpg', 'one');
+        $file = app_files::add_from_draft($cm, 7, $draftid, 'photo.jpg', constants::ITEM_FILEAREA, false);
+        $this->assertSame(
+            [constants::ITEM_FILEAREA, 7, (int)$student->id, 'one'],
+            [$file->get_filearea(), (int)$file->get_itemid(), (int)$file->get_userid(), $file->get_content()]
+        );
+        $this->assertNotNull(app_files::get_draft_file($draftid, 'photo.jpg'));
+        $this->assertSame('photo (1).jpg', app_files::add_from_draft($cm, 7, $draftid, 'photo.jpg', constants::ITEM_FILEAREA)
+            ->get_filename());
+        $this->assertNull(app_files::get_draft_file($draftid, 'photo.jpg'));
+        app_files::add_from_draft($cm, 8, $this->create_draft('b.txt'), 'b.txt', constants::ITEM_FILEAREA);
+
+        // The default area stays the one of the submissions.
+        $this->assertSame([], app_files::get_files($cm, 7));
+        $this->assertSame(['photo (1).jpg', 'photo.jpg'], array_keys(app_files::get_files($cm, 7, constants::ITEM_FILEAREA)));
+        $this->assertSame(
+            [7 => ['photo (1).jpg', 'photo.jpg'], 8 => ['b.txt']],
+            array_map('array_keys', app_files::get_files_for_records($cm, constants::ITEM_FILEAREA, [7, 8, 9]))
+        );
+        $this->assertSame([], app_files::get_files_for_records($cm, constants::ITEM_FILEAREA, []));
+
+        app_files::delete_for_records($cm->context, constants::ITEM_FILEAREA, []);
+        app_files::delete_for_records($cm->context, constants::ITEM_FILEAREA, [7]);
+        $this->assertSame([], app_files::get_files($cm, 7, constants::ITEM_FILEAREA));
+        $this->assertCount(1, app_files::get_files($cm, 8, constants::ITEM_FILEAREA));
     }
 }

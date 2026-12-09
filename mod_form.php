@@ -78,7 +78,14 @@ class mod_miniapp_mod_form extends moodleform_mod {
         // Backend fieldset.
         $mform->addElement('header', 'backendsection', get_string('backend', 'miniapp'));
 
-        $backends = ['' => get_string('nobackend', 'miniapp')] + \mod_miniapp\backend::get_installed_backends();
+        // An unavailable backend is offered only to the activity that uses it.
+        $current = (string)($this->current->backend ?? '');
+        $available = \mod_miniapp\backend::get_available_backends();
+        $backends = ['' => get_string('nobackend', 'miniapp')] + array_filter(
+            \mod_miniapp\backend::get_installed_backends(),
+            fn(string $name) => $name === $current || array_key_exists($name, $available),
+            ARRAY_FILTER_USE_KEY
+        );
         $mform->addElement('select', 'backend', get_string('backend', 'miniapp'), $backends);
         $mform->setType('backend', PARAM_PLUGIN);
         $mform->addHelpButton('backend', 'backend', 'miniapp');

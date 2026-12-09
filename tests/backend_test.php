@@ -50,17 +50,42 @@ final class backend_test extends \advanced_testcase {
         $other = $this->getDataGenerator()->create_module('miniapp', ['course' => $course->id]);
         $otherattempt = submissions::start(get_fast_modinfo($course)->get_cm($other->cmid), $student1->id);
         $this->setUser($student1);
-        $this->assertTrue($backend->can_view_app_file($cm, constants::SUBMISSION_FILEAREA, $attempt->id));
-        $this->assertFalse($backend->can_view_app_file($cm, constants::SUBMISSION_FILEAREA, $otherattempt->id));
-        $this->assertFalse($backend->can_view_app_file($cm, 'board', $attempt->id));
+        $this->assertTrue($backend->can_view_app_file($cm, constants::SUBMISSION_FILEAREA, $attempt->id, 'a.txt'));
+        $this->assertFalse($backend->can_view_app_file($cm, constants::SUBMISSION_FILEAREA, $otherattempt->id, 'a.txt'));
+        $this->assertFalse($backend->can_view_app_file($cm, 'board', $attempt->id, 'a.txt'));
         $this->setUser($student2);
-        $this->assertFalse($backend->can_view_app_file($cm, constants::SUBMISSION_FILEAREA, $attempt->id));
+        $this->assertFalse($backend->can_view_app_file($cm, constants::SUBMISSION_FILEAREA, $attempt->id, 'a.txt'));
         $this->setUser($teacher);
-        $this->assertTrue($backend->can_view_app_file($cm, constants::SUBMISSION_FILEAREA, $attempt->id));
+        $this->assertTrue($backend->can_view_app_file($cm, constants::SUBMISSION_FILEAREA, $attempt->id, 'a.txt'));
         $this->assertSame(
             [['error' => get_string('nobackendcalls', 'mod_miniapp')]],
             $backend->handle_calls($cm, constants::VIEW_STUDENT, [['action' => 'ping', 'data' => null]])
         );
+    }
+
+    /**
+     * By default a backend is available, gives the page module no options and does not fix a group for the page
+     */
+    public function test_default_hooks(): void {
+        $this->resetAfterTest();
+        $course = $this->getDataGenerator()->create_course(['groupmode' => SEPARATEGROUPS, 'groupmodeforce' => 1]);
+        $none = $this->getDataGenerator()->create_module('miniapp', ['course' => $course->id]);
+        $questionnaire = $this->getDataGenerator()->create_module('miniapp', ['course' => $course->id,
+            'backend' => 'questionnaire']);
+        $group = $this->getDataGenerator()->create_group(['courseid' => $course->id]);
+        $student = $this->getDataGenerator()->create_and_enrol($course, 'student');
+        $this->getDataGenerator()->create_group_member(['groupid' => $group->id, 'userid' => $student->id]);
+        $this->setUser($student);
+
+        $this->assertNull(backend::get_unavailable_reason());
+        $this->assertNull(\miniappbackend_questionnaire\backend::get_unavailable_reason());
+        $this->assertSame(backend::get_installed_backends(), backend::get_available_backends());
+        foreach ([$none, $questionnaire] as $instance) {
+            $cm = get_fast_modinfo($course)->get_cm($instance->cmid);
+            $backend = backend::create($instance);
+            $this->assertSame([], $backend->get_page_module_options($cm, constants::VIEW_STUDENT));
+            $this->assertSame(0, $backend->get_page_group($cm));
+        }
     }
 
     /**

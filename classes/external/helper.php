@@ -80,13 +80,13 @@ class helper {
     }
 
     /**
-     * Description of the backend parameter, listing the installed backends
+     * Description of the backend parameter, listing the available backends
      *
      * @return string
      */
     public static function backend_description(): string {
         $backends = ['"" (none: the app only displays its content, with no grades, completion or stored data)'];
-        foreach (backend::get_installed_backends() as $name => $displayname) {
+        foreach (backend::get_available_backends() as $name => $displayname) {
             $backends[] = '"' . $name . '" (' . $displayname . ')';
         }
         return 'Backend that receives the data the app sends to the server and calculates grades and completion. ' .
@@ -115,6 +115,12 @@ class helper {
         $backendname = $params['backend'] ?? '';
         if ($backendname !== '' && !array_key_exists($backendname, backend::get_installed_backends())) {
             throw new \moodle_exception('backendnotinstalled', 'mod_miniapp', '', $backendname);
+        }
+        if ($backendname !== '' && $backendname !== (string)($moduleinfo->backend ?? '')) {
+            $reason = backend::create((object)['backend' => $backendname])::get_unavailable_reason();
+            if ($reason !== null) {
+                throw new \moodle_exception('backendnotavailable', 'mod_miniapp', '', $reason);
+            }
         }
         if (array_key_exists('backend', $params) && !empty($moduleinfo->instance)) {
             user_data::check_backend_change((int)$moduleinfo->instance, (string)($moduleinfo->backend ?? ''), $backendname);

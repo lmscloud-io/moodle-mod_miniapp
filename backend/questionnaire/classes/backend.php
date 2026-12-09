@@ -17,6 +17,7 @@
 namespace miniappbackend_questionnaire;
 
 use mod_miniapp\app_files;
+use mod_miniapp\field_types;
 use mod_miniapp\grades;
 use mod_miniapp\submissions;
 use mod_miniapp\constants;
@@ -305,7 +306,7 @@ MD;
         $limit = 0;
         foreach ($config->questions as $question) {
             if ($question->type === config::TYPE_FILE) {
-                $limit = max($limit, config::get_maxbytes($question, self::get_file_limit($cm)));
+                $limit = max($limit, field_types::get_maxbytes($question, self::get_file_limit($cm)));
             }
         }
         return $limit;
@@ -960,8 +961,7 @@ MD;
      * @throws \moodle_exception if the answer is not valid for the question
      */
     protected function clean_text_answer(\stdClass $question, mixed $value, bool $stored): ?string {
-        $error = function (string $identifier, mixed $a = null) use ($question): \moodle_exception {
-            $expected = get_string($identifier, 'miniappbackend_questionnaire', $a);
+        $error = function (string $expected) use ($question): \moodle_exception {
             return new \moodle_exception(
                 'invalidanswer',
                 'miniappbackend_questionnaire',
@@ -969,25 +969,11 @@ MD;
                 ['id' => $question->id, 'expected' => $expected]
             );
         };
-        if (!is_string($value)) {
-            throw $error('answertext');
+        $limit = !$stored || $question->type !== config::TYPE_HTML ? config::get_text_limit($question) : null;
+        if ($expected = field_types::check_text($question->type, $value, $limit)) {
+            throw $error($expected);
         }
-        $limit = config::get_text_limit($question);
-        $checklimit = !$stored || $question->type !== config::TYPE_HTML;
-        if ($checklimit && \core_text::strlen($value) > $limit) {
-            throw $error('answertextlimit', $limit);
-        }
-        if ($question->type === config::TYPE_RAWTEXT) {
-            return $value === '' ? null : $value;
-        }
-        if ($question->type === config::TYPE_TEXT) {
-            if (config::has_tag($value)) {
-                throw $error('answertextnotags');
-            }
-            return trim($value) === '' ? null : $value;
-        }
-        $value = clean_text($value, FORMAT_HTML);
-        return grader::get_plain_text($value) === '' && stripos($value, '<img') === false ? null : $value;
+        return field_types::clean_text($question->type, $value);
     }
 
     /**
@@ -1006,25 +992,12 @@ MD;
             return new \moodle_exception('invalidanswer', 'miniappbackend_questionnaire', '', ['id' => $question->id,
                 'expected' => $expected]);
         };
-        if (!is_array($value) || !array_is_list($value)) {
+        $files = field_types::parse_files($value);
+        if ($files === null) {
             throw $error('answerfile');
         }
-        $files = [];
-        $kept = [];
-        foreach ($value as $file) {
-            $filename = is_array($file) ? ($file['filename'] ?? null) : null;
-            $draftid = is_array($file) ? ($file['draftid'] ?? null) : null;
-            if (!is_string($filename) || $filename === '' || ($draftid !== null && !is_int($draftid))) {
-                throw $error('answerfile');
-            }
-            if ($draftid === null && isset($kept[$filename])) {
-                continue;
-            }
-            $kept[$filename] = $draftid === null;
-            $files[] = ['filename' => $filename] + ($draftid === null ? [] : ['draftid' => $draftid]);
-        }
-        if (!$stored && count($files) > config::get_maxfiles($question)) {
-            throw $error('answerfiletoomany', config::get_maxfiles($question));
+        if (!$stored && count($files) > field_types::get_maxfiles($question)) {
+            throw $error('answerfiletoomany', field_types::get_maxfiles($question));
         }
         return $files ?: null;
     }
@@ -1046,33 +1019,21 @@ MD;
      */
     protected function store_files(\cm_info $cm, config $config, array $answers, array $changed, ?int $attemptid): array {
         $existing = $attemptid ? app_files::get_files($cm, $attemptid) : [];
-        $util = new \core_form\filetypes_util();
+        $limit = self::get_file_limit($cm);
         foreach ($changed as $question) {
             if ($question->type !== config::TYPE_FILE || !isset($answers[$question->id])) {
                 continue;
             }
-            $maxbytes = config::get_maxbytes($question, self::get_file_limit($cm));
             foreach ($answers[$question->id] as $file) {
-                $error = function (string $identifier, mixed $a) use ($question): \moodle_exception {
-                    $expected = get_string($identifier, 'miniappbackend_questionnaire', $a);
-                    return new \moodle_exception('invalidanswer', 'miniappbackend_questionnaire', '', ['id' => $question->id,
+                if (isset($file['draftid'])) {
+                    $expected = field_types::check_draft($question, $file, $limit);
+                } else {
+                    $expected = isset($existing[$file['filename']]) ? null
+                        : get_string('fieldfilenotfound', 'mod_miniapp', $file['filename']);
+                }
+                if ($expected !== null) {
+                    throw new \moodle_exception('invalidanswer', 'miniappbackend_questionnaire', '', ['id' => $question->id,
                         'expected' => $expected]);
-                };
-                if (!isset($file['draftid'])) {
-                    if (!isset($existing[$file['filename']])) {
-                        throw $error('answerfilenotfound', $file['filename']);
-                    }
-                    continue;
-                }
-                $draft = app_files::get_draft_file($file['draftid'], $file['filename']);
-                if (!$draft) {
-                    throw $error('answerfilenotfound', $file['filename']);
-                }
-                if (!$util->is_allowed_file_type($file['filename'], $question->accept)) {
-                    throw $error('answerfiletype', $file['filename']);
-                }
-                if ($draft->get_filesize() > $maxbytes) {
-                    throw $error('answerfiletoolarge', ['filename' => $file['filename'], 'limit' => display_size($maxbytes)]);
                 }
             }
         }

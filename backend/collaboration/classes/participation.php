@@ -1,0 +1,84 @@
+<?php
+// This file is part of Moodle - http://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+
+namespace miniappbackend_collaboration;
+
+/**
+ * The participation of a user in the data of their submission: the counts and the rate limit of each collection
+ *
+ * The data is {"collections": {"<id>": {"writes", "hidden", "first", "last", "recent"}}}: the writes (creations and
+ * changes), the user's items that moderators hid, the times of the first and the last write, and the times of the
+ * writes in the window of the rate limit. The counts are for the whole activity, all boards together.
+ *
+ * @package    miniappbackend_collaboration
+ * @copyright  Marina Glancy
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+class participation {
+    /**
+     * Counts one more write in a collection, unless the rate limit refuses it
+     *
+     * @param array $data the data of the submission, decoded with arrays
+     * @param \stdClass $collection
+     * @param int $now
+     * @return array the new data
+     * @throws \moodle_exception ratelimited, with the seconds to wait
+     */
+    public static function check_and_count(array $data, \stdClass $collection, int $now): array {
+        $counts = self::get_counts($data, $collection->id);
+        $seconds = $collection->ratelimit->seconds;
+        $recent = array_values(array_filter($counts['recent'], fn($time) => $time > $now - $seconds));
+        if (count($recent) >= $collection->ratelimit->count) {
+            throw new \moodle_exception('ratelimited', 'miniappbackend_collaboration', '', min($recent) + $seconds - $now);
+        }
+        $recent[] = $now;
+        $data['collections'][$collection->id] = [
+            'writes' => $counts['writes'] + 1,
+            'hidden' => $counts['hidden'],
+            'first' => $counts['first'] ?: $now,
+            'last' => $now,
+            'recent' => $recent,
+        ];
+        return $data;
+    }
+
+    /**
+     * Changes the number of the user's items that moderators hid
+     *
+     * @param array $data the data of the submission, decoded with arrays
+     * @param string $collection
+     * @param int $delta
+     * @return array the new data
+     */
+    public static function add_hidden(array $data, string $collection, int $delta): array {
+        $counts = self::get_counts($data, $collection);
+        $counts['hidden'] = max(0, $counts['hidden'] + $delta);
+        $data['collections'][$collection] = $counts;
+        return $data;
+    }
+
+    /**
+     * The counts of a collection
+     *
+     * @param array $data
+     * @param string $collection
+     * @return array writes, hidden, first, last and recent
+     */
+    public static function get_counts(array $data, string $collection): array {
+        return ($data['collections'][$collection] ?? []) + ['writes' => 0, 'hidden' => 0, 'first' => 0, 'last' => 0,
+            'recent' => []];
+    }
+}

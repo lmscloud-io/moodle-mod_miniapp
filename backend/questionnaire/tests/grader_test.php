@@ -80,11 +80,6 @@ final class grader_test extends \advanced_testcase {
         $this->assertTrue(grader::is_correct($html, 'New&nbsp;York'));
         $this->assertTrue(grader::is_correct($html, '<p>Tom &amp; Jerry</p>'));
         $this->assertFalse(grader::is_correct($html, '<p>Pa</p><p>ris</p>'));
-
-        $this->assertSame('a < b', grader::get_plain_text('<p>a &lt; b</p>'));
-        $this->assertSame('Pa ris', grader::get_plain_text('<div>Pa</div><div>ris</div>'));
-        $this->assertSame('one two', grader::get_plain_text('<i>one</i> <b>two</b>'));
-        $this->assertSame('boldly', grader::get_plain_text('<b>bold</b>ly'));
     }
 
     /**

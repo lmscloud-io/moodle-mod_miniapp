@@ -116,17 +116,22 @@ final class file_areas_test extends \advanced_testcase {
     }
 
     /**
-     * Deleting the data of users deletes their files of the app with the default backend, and all users' with the
-     * activity, and keeps the files of the activity
+     * Deleting the data of users deletes the files of their attempts with the default backend and keeps the files of
+     * the items they wrote on a board, which are not theirs only; deleting the data of all users deletes every file of
+     * the app, and keeps the files of the activity
      */
     public function test_privacy_delete(): void {
         $this->resetAfterTest();
         [$cm, $student1, $student2] = $this->create_activity();
 
         provider::delete_data_for_user(new approved_contextlist($student1, 'mod_miniapp', [$cm->context->id]));
-        $this->assertSame($this->expected_files([$student2]), $this->get_files($cm));
+        $this->assertSame($this->expected_files([$student2], [$student1, $student2]), $this->get_files($cm));
+        $this->assertSame(
+            [$student1->username . '.txt' => null, $student2->username . '.txt' => (int)$student2->id],
+            $this->get_item_file_userids($cm)
+        );
         provider::delete_data_for_users(new approved_userlist($cm->context, 'mod_miniapp', [$student2->id]));
-        $this->assertSame($this->expected_files([]), $this->get_files($cm));
+        $this->assertSame($this->expected_files([], [$student1, $student2]), $this->get_files($cm));
 
         $this->add_app_files($cm, $student1);
         provider::delete_data_for_all_users_in_context($cm->context);
@@ -160,8 +165,16 @@ final class file_areas_test extends \advanced_testcase {
      * @param \stdClass $user
      */
     private function add_app_files(\cm_info $cm, \stdClass $user): void {
+        global $DB;
+        $boardid = $DB->get_field('miniapp_board', 'id', ['miniappid' => $cm->instance, 'groupid' => 0])
+            ?: $DB->insert_record('miniapp_board', ['miniappid' => $cm->instance, 'groupid' => 0, 'timemodified' => time()]);
+        $seq = $DB->count_records('miniapp_item') + 1;
         $itemids = [
             constants::SUBMISSION_FILEAREA => submissions::start($cm, $user->id)->id,
+            constants::ITEM_FILEAREA => $DB->insert_record('miniapp_item', ['miniappid' => $cm->instance,
+                'boardid' => $boardid, 'collection' => 'notes', 'itemkey' => 'k' . $seq, 'data' => '{}',
+                'creatorid' => $user->id, 'authorid' => $user->id, 'seq' => $seq, 'timecreated' => time(),
+                'timemodified' => time()]),
         ];
         $this->assertEqualsCanonicalizing(
             array_keys(constants::APP_FILEAREAS),
@@ -169,7 +182,7 @@ final class file_areas_test extends \advanced_testcase {
             'Each file area of the app needs a file in this test'
         );
         foreach ($itemids as $area => $itemid) {
-            $this->create_file($cm, $area, $itemid, $user->username . '.txt');
+            $this->create_file($cm, $area, $itemid, $user->username . '.txt', (int)$user->id);
         }
     }
 
@@ -180,8 +193,9 @@ final class file_areas_test extends \advanced_testcase {
      * @param string $area
      * @param int $itemid
      * @param string $filename
+     * @param int|null $userid the user who uploaded it
      */
-    private function create_file(\cm_info $cm, string $area, int $itemid, string $filename): void {
+    private function create_file(\cm_info $cm, string $area, int $itemid, string $filename, ?int $userid = null): void {
         get_file_storage()->create_file_from_string([
             'contextid' => $cm->context->id,
             'component' => 'mod_miniapp',
@@ -189,19 +203,43 @@ final class file_areas_test extends \advanced_testcase {
             'itemid' => $itemid,
             'filepath' => '/',
             'filename' => $filename,
+            'userid' => $userid,
         ], $filename);
+    }
+
+    /**
+     * The users who uploaded the files of the items on the boards of an activity
+     *
+     * @param \cm_info $cm
+     * @return array filename => user id or null, sorted by filename
+     */
+    private function get_item_file_userids(\cm_info $cm): array {
+        $files = get_file_storage()->get_area_files(
+            $cm->context->id,
+            'mod_miniapp',
+            constants::ITEM_FILEAREA,
+            false,
+            'filename',
+            false
+        );
+        $result = [];
+        foreach ($files as $file) {
+            $result[$file->get_filename()] = $file->get_userid() === null ? null : (int)$file->get_userid();
+        }
+        return $result;
     }
 
     /**
      * The files of the activity, and of the app for the users
      *
-     * @param \stdClass[] $users
+     * @param \stdClass[] $users the users whose files of the app are expected
+     * @param \stdClass[]|null $itemusers the users whose files of board items are expected, if not $users
      * @return string[] AREA/FILENAME, sorted
      */
-    private function expected_files(array $users): array {
+    private function expected_files(array $users, ?array $itemusers = null): array {
         $names = array_map(fn($area) => $area . '/activity.txt', constants::ACTIVITY_FILEAREAS);
         foreach (array_keys(constants::APP_FILEAREAS) as $area) {
-            foreach ($users as $user) {
+            foreach ($area === constants::ITEM_FILEAREA ? ($itemusers ?? $users) : $users as $user) {
                 $names[] = $area . '/' . $user->username . '.txt';
             }
         }

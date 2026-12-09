@@ -675,4 +675,139 @@ final class submissions_test extends \advanced_testcase {
         $this->setUser($users['editor']);
         $this->assertTrue(submissions::can_see_participant($cm, $users['s2']->id));
     }
+
+    /**
+     * Saves the submission of a user on a shared board, the way a write does: locked inside a transaction
+     *
+     * @param \cm_info $cm
+     * @param int $userid
+     * @param mixed $data
+     * @param bool $finish
+     * @param bool $needsgrading
+     * @return \stdClass[] [the submission as it was locked, as it was saved]
+     */
+    private static function save_shared(\cm_info $cm, int $userid, mixed $data, bool $finish, bool $needsgrading = false): array {
+        global $DB;
+        submissions::prepare_shared($cm, $userid);
+        $transaction = $DB->start_delegated_transaction();
+        $locked = submissions::lock_shared($cm, $userid);
+        $saved = submissions::save_shared($locked, $data, $finish, $needsgrading);
+        $transaction->allow_commit();
+        return [$locked, $saved];
+    }
+
+    /**
+     * The first write of a participant finishes their one submission; later writes only change its data
+     */
+    public function test_shared_first_write(): void {
+        $this->resetAfterTest();
+        [$course, $cm, $student] = $this->create_graded_activity();
+        $completion = new \completion_info($course);
+        $sink = $this->redirectEvents();
+
+        [$locked, $saved] = self::save_shared($cm, $student->id, ['count' => 1], true);
+        $this->assertSame([], $sink->get_events());
+        $this->assertSame(constants::SUBMISSION_STATUS_INPROGRESS, $locked->status);
+        $this->assertSame([constants::SUBMISSION_STATUS_FINISHED, 1, ['count' => 1], 0], [$saved->status,
+            (int)$saved->attempt, submissions::decode($saved->data), (int)$saved->needsgrading]);
+        $this->assertGreaterThan(0, $saved->timefinished);
+        $this->assertEquals($saved, submissions::get_last($cm, $student->id));
+        submissions::finished_shared($cm, $saved);
+        $events = array_values(array_filter($sink->get_events(), fn($e) => $e instanceof event\submission_finished));
+        $this->assertCount(1, $events);
+        $this->assertEquals($saved->id, $events[0]->objectid);
+        $this->assertEquals(COMPLETION_COMPLETE, $completion->get_data($cm, false, $student->id)->completionstate);
+
+        $sink->clear();
+        [$locked, $again] = self::save_shared($cm, $student->id, ['count' => 2], true, true);
+        $this->assertSame([], $sink->get_events());
+        $this->assertSame(
+            [constants::SUBMISSION_STATUS_FINISHED, ['count' => 2], (int)$saved->timefinished, 0],
+            [$again->status, submissions::decode($again->data), (int)$again->timefinished, (int)$again->needsgrading]
+        );
+        $this->assertCount(1, submissions::get_user_attempts($cm, $student->id));
+    }
+
+    /**
+     * A contributor's writes keep the submission in progress, outside the gradebook and the completion
+     */
+    public function test_shared_contributor(): void {
+        $this->resetAfterTest();
+        [$course, $cm, $student] = $this->create_graded_activity();
+        $completion = new \completion_info($course);
+
+        [, $saved] = self::save_shared($cm, $student->id, ['count' => 1], false);
+        $this->assertSame(constants::SUBMISSION_STATUS_INPROGRESS, $saved->status);
+        $this->assertEquals(0, $saved->timefinished);
+        $this->assertNull(self::get_grade($cm, $student->id));
+        $this->assertEquals(COMPLETION_INCOMPLETE, $completion->get_data($cm, false, $student->id)->completionstate);
+        $this->assertNull(submissions::lock_shared($cm, $this->getDataGenerator()->create_user()->id));
+    }
+
+    /**
+     * A shared submission that needs grading is counted until a teacher gives a grade, also a draft
+     */
+    public function test_shared_needsgrading(): void {
+        $this->resetAfterTest();
+        [, $cm, $student] = $this->create_graded_activity();
+        $this->setAdminUser();
+
+        self::save_shared($cm, $student->id, ['count' => 1], true, true);
+        $this->assertSame(1, submissions::count_needs_grading($cm));
+        grades::save($cm, [['userid' => $student->id, 'grade' => 0.5]]);
+        $this->assertSame(0, submissions::count_needs_grading($cm));
+        grades::save($cm, [['userid' => $student->id, 'grade' => null]]);
+        $this->assertSame(1, submissions::count_needs_grading($cm));
+    }
+
+    /**
+     * The group of the page chooses the participants instead of the group in the session; 0 gives every group that the
+     * user may see
+     */
+    public function test_get_participants_group(): void {
+        global $SESSION;
+        $this->resetAfterTest();
+        $generator = $this->getDataGenerator();
+        $course = $generator->create_course(['groupmode' => SEPARATEGROUPS, 'groupmodeforce' => 1]);
+        $miniapp = $generator->create_module('miniapp', ['course' => $course->id]);
+        $cm = get_fast_modinfo($course)->get_cm($miniapp->cmid);
+        $group1 = $generator->create_group(['courseid' => $course->id]);
+        $group2 = $generator->create_group(['courseid' => $course->id]);
+        $group3 = $generator->create_group(['courseid' => $course->id]);
+        $users = [];
+        foreach (['s1' => [$group1], 's2' => [$group2], 's3' => [$group3], 'teacher' => [$group1, $group2]] as $name => $groups) {
+            $users[$name] = $generator->create_and_enrol($course, $name === 'teacher' ? 'teacher' : 'student');
+            foreach ($groups as $group) {
+                $generator->create_group_member(['groupid' => $group->id, 'userid' => $users[$name]->id]);
+            }
+        }
+        $users['editor'] = $generator->create_and_enrol($course, 'editingteacher');
+        $ids = fn(?int $groupid) => array_column(submissions::get_participants($cm, $groupid), 'userid');
+
+        $this->setUser($users['editor']);
+        // The group selected above the frame, as groups_get_activity_group() keeps it for a user who can access all groups.
+        $SESSION->activegroup[$course->id] = [SEPARATEGROUPS => [], VISIBLEGROUPS => [], 'aag' => [$cm->groupingid => $group1->id]];
+        $this->assertEquals([$users['s1']->id], $ids(null));
+        $this->assertEquals([$users['s2']->id], $ids($group2->id));
+        $this->assertEqualsCanonicalizing([$users['s1']->id, $users['s2']->id, $users['s3']->id], $ids(0));
+
+        $this->setUser($users['teacher']);
+        $this->assertEqualsCanonicalizing([$users['s1']->id, $users['s2']->id], $ids(0));
+        $this->assertEquals([$users['s2']->id], $ids($group2->id));
+    }
+
+    /**
+     * Creating the shared submission that another request created is not an error
+     */
+    public function test_create_shared_exists(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $this->preventResetByRollback();
+        [, $cm, $student] = $this->create_graded_activity();
+
+        submissions::create_shared($cm, $student->id);
+        submissions::create_shared($cm, $student->id);
+        submissions::prepare_shared($cm, $student->id);
+        $this->assertSame(1, $DB->count_records('miniapp_submission', ['miniappid' => $cm->instance]));
+    }
 }

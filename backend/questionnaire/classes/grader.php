@@ -16,6 +16,8 @@
 
 namespace miniappbackend_questionnaire;
 
+use mod_miniapp\field_types;
+
 /**
  * Grading rules of the questionnaire
  *
@@ -75,21 +77,7 @@ class grader {
      * @return string the plain text of an html answer, the answer itself otherwise
      */
     public static function get_answer_text(\stdClass $question, string $answer): string {
-        return $question->type === config::TYPE_HTML ? self::get_plain_text($answer) : $answer;
-    }
-
-    /**
-     * The plain text of HTML: block elements and line breaks become spaces, the other tags go, entities are decoded
-     *
-     * @param string $html
-     * @return string with the spaces collapsed and trimmed
-     */
-    public static function get_plain_text(string $html): string {
-        $blocks = 'address|article|aside|blockquote|br|dd|div|dl|dt|figcaption|figure|footer|h[1-6]|header|hr|li|ol|p|pre|'
-            . 'section|table|td|th|tr|ul';
-        $text = preg_replace('~<(?:/?(?:' . $blocks . '))\b[^>]*>~i', ' ', $html);
-        $text = html_entity_decode(strip_tags($text), ENT_QUOTES | ENT_HTML5, 'UTF-8');
-        return trim(preg_replace('/\s+/u', ' ', $text));
+        return $question->type === config::TYPE_HTML ? field_types::get_plain_text($answer) : $answer;
     }
 
     /**

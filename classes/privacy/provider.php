@@ -50,6 +50,17 @@ class provider implements
         ['miniapp_submission', 'graderid'],
         ['miniapp_grade', 'userid'],
         ['miniapp_grade', 'graderid'],
+        ['miniapp_item', 'creatorid'],
+        ['miniapp_item', 'authorid'],
+        ['miniapp_item', 'stateuserid'],
+        ['miniapp_itemlog', 'userid'],
+    ];
+
+    /** @var string[] Names of the states of the items on the boards, in the export */
+    protected const ITEM_STATES = [
+        constants::ITEM_ACTIVE => 'active',
+        constants::ITEM_DELETED => 'deleted',
+        constants::ITEM_HIDDEN => 'hidden',
     ];
 
     /**
@@ -84,6 +95,22 @@ class provider implements
             'timegraded' => 'privacy:metadata:miniapp_grade:timegraded',
             'timemodified' => 'privacy:metadata:miniapp_grade:timemodified',
         ], 'privacy:metadata:miniapp_grade');
+        $collection->add_database_table('miniapp_item', [
+            'creatorid' => 'privacy:metadata:miniapp_item:creatorid',
+            'authorid' => 'privacy:metadata:miniapp_item:authorid',
+            'data' => 'privacy:metadata:miniapp_item:data',
+            'state' => 'privacy:metadata:miniapp_item:state',
+            'stateuserid' => 'privacy:metadata:miniapp_item:stateuserid',
+            'timestate' => 'privacy:metadata:miniapp_item:timestate',
+            'timecreated' => 'privacy:metadata:miniapp_item:timecreated',
+            'timemodified' => 'privacy:metadata:miniapp_item:timemodified',
+        ], 'privacy:metadata:miniapp_item');
+        $collection->add_database_table('miniapp_itemlog', [
+            'userid' => 'privacy:metadata:miniapp_itemlog:userid',
+            'action' => 'privacy:metadata:miniapp_itemlog:action',
+            'data' => 'privacy:metadata:miniapp_itemlog:data',
+            'timecreated' => 'privacy:metadata:miniapp_itemlog:timecreated',
+        ], 'privacy:metadata:miniapp_itemlog');
         $collection->link_subsystem('core_files', 'privacy:metadata:core_files');
         $collection->add_subsystem_link('core_userkey', [], 'privacy:metadata:core_userkey');
         return $collection;
@@ -174,7 +201,14 @@ class provider implements
             $grade = $DB->get_record('miniapp_grade', ['miniappid' => $cm->instance, 'userid' => $user->id]);
             $grade = $grade ? grades::get_student_part($grade) : null;
             $given = $DB->get_records('miniapp_grade', ['miniappid' => $cm->instance, 'graderid' => $user->id], 'id');
-            if (!$records && !$keys && !$graded && !$grade && !$given) {
+            $items = $DB->get_records_select(
+                'miniapp_item',
+                'miniappid = :miniappid AND (creatorid = :creatorid OR authorid = :authorid OR stateuserid = :stateuserid)',
+                ['miniappid' => $cm->instance, 'creatorid' => $user->id, 'authorid' => $user->id, 'stateuserid' => $user->id],
+                'id'
+            );
+            $log = $DB->get_records('miniapp_itemlog', ['miniappid' => $cm->instance, 'userid' => $user->id], 'id');
+            if (!$records && !$keys && !$graded && !$grade && !$given && !$items && !$log) {
                 continue;
             }
             $writer = writer::with_context($context);
@@ -214,6 +248,7 @@ class provider implements
             foreach ($given as $record) {
                 $writer->export_data([get_string('privacy:gradesgiven', 'mod_miniapp'), $record->id], self::export_grade($record));
             }
+            self::export_board_data($writer, (int)$user->id, $items, $log);
             if ($keys) {
                 $writer->export_related_data([], 'userkeys', (object)['keys' => array_map(fn($key) => (object)[
                     'script' => $key->script,
@@ -292,9 +327,11 @@ class provider implements
     }
 
     /**
-     * Deletes the grades of users, and lets the backend of the activity delete their other data
+     * Deletes the grades of users, takes them off the items on the boards, and lets the backend of the activity delete
+     * their other data
      *
-     * The grades and the attempts that the users gave keep them as the graders.
+     * The grades and the attempts that the users gave keep them as the graders. The items, their files and their log
+     * stay, without the users: what users write on a shared board is not theirs only.
      *
      * @param \stdClass $cm the course module
      * @param int[] $userids
@@ -305,8 +342,70 @@ class provider implements
         $DB->delete_records_select('miniapp_grade', "miniappid = :miniappid AND userid $usersql", $params + [
             'miniappid' => $cm->instance,
         ]);
+        foreach (['creatorid', 'authorid', 'stateuserid'] as $field) {
+            $DB->set_field_select('miniapp_item', $field, 0, "miniappid = :miniappid AND $field $usersql", $params + [
+                'miniappid' => $cm->instance,
+            ]);
+        }
+        $DB->set_field_select('miniapp_itemlog', 'userid', 0, "miniappid = :miniappid AND userid $usersql", $params + [
+            'miniappid' => $cm->instance,
+        ]);
+        $DB->set_field_select(
+            'files',
+            'userid',
+            null,
+            "contextid = :contextid AND component = :component AND filearea = :filearea AND userid $usersql",
+            $params + [
+                'contextid' => \context_module::instance($cm->id)->id,
+                'component' => 'mod_miniapp',
+                'filearea' => constants::ITEM_FILEAREA,
+            ]
+        );
         $miniapp = $DB->get_record('miniapp', ['id' => $cm->instance], '*', MUST_EXIST);
         backend::create($miniapp)->delete_user_data(\cm_info::create($cm), $userids);
+    }
+
+    /**
+     * Exports the items on the boards that the user created, wrote last, deleted or hid, with their files, and the
+     * entries of the user in the log, under the ids of their collections
+     *
+     * @param \core_privacy\local\request\content_writer $writer
+     * @param int $userid
+     * @param \stdClass[] $items records from the miniapp_item table
+     * @param \stdClass[] $log records from the miniapp_itemlog table
+     */
+    protected static function export_board_data(
+        \core_privacy\local\request\content_writer $writer,
+        int $userid,
+        array $items,
+        array $log
+    ): void {
+        foreach ($items as $item) {
+            $subcontext = [get_string('privacy:items', 'mod_miniapp'), $item->collection, $item->id];
+            $writer->export_area_files($subcontext, 'mod_miniapp', constants::ITEM_FILEAREA, $item->id);
+            $writer->export_data($subcontext, (object)[
+                'data' => json_decode((string)$item->data),
+                'state' => self::ITEM_STATES[(int)$item->state] ?? (string)$item->state,
+                'createdbyyou' => transform::yesno($item->creatorid == $userid),
+                'lastwrittenbyyou' => transform::yesno($item->authorid == $userid),
+                'statechangedbyyou' => transform::yesno($item->stateuserid == $userid),
+                'timecreated' => transform::datetime($item->timecreated),
+                'timemodified' => transform::datetime($item->timemodified),
+                'timestate' => $item->timestate ? transform::datetime($item->timestate) : null,
+            ]);
+        }
+        $entries = [];
+        foreach ($log as $entry) {
+            $entries[$entry->collection][] = (object)[
+                'item' => (int)$entry->itemid,
+                'action' => $entry->action,
+                'data' => $entry->data === null ? null : json_decode($entry->data),
+                'time' => $entry->timecreated ? transform::datetime($entry->timecreated) : null,
+            ];
+        }
+        foreach ($entries as $collection => $list) {
+            $writer->export_data([get_string('privacy:log', 'mod_miniapp'), $collection], (object)['entries' => $list]);
+        }
     }
 
     /**

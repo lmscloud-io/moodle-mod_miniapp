@@ -1,0 +1,367 @@
+<?php
+// This file is part of Moodle - http://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+
+namespace mod_miniapp;
+
+/**
+ * Boards that users share, one for the activity or one for each group, with their items and the log of the items
+ *
+ * Every change of a board is one transaction that starts by adding one to the board's sequence number. The update
+ * holds the board's row until the commit, so the changes of a board commit in the order of their numbers, and a page
+ * that has a number has every change up to it. A board has no row before its first change: its number is then 0.
+ *
+ * @package    mod_miniapp
+ * @copyright  Marina Glancy
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+class boards {
+    /** @var int The most changed items in an answer with changes; a page further behind loads the whole board */
+    public const MAX_CHANGES = 500;
+
+    /** @var int The most items that the purge deletes in one query */
+    protected const PURGE_CHUNK = 500;
+
+    /**
+     * The row of a board
+     *
+     * @param int $miniappid
+     * @param int $groupid
+     * @return \stdClass|null null before the first change of the board
+     */
+    public static function get_board(int $miniappid, int $groupid): ?\stdClass {
+        global $DB;
+        return $DB->get_record('miniapp_board', ['miniappid' => $miniappid, 'groupid' => $groupid]) ?: null;
+    }
+
+    /**
+     * Creates the row of a board, outside any transaction, unless another request has just created it
+     *
+     * @param int $miniappid
+     * @param int $groupid
+     */
+    public static function create_board(int $miniappid, int $groupid): void {
+        global $DB;
+        try {
+            $DB->insert_record('miniapp_board', ['miniappid' => $miniappid, 'groupid' => $groupid, 'timemodified' => time()]);
+        } catch (\dml_write_exception $e) {
+            // The unique index refused it: another request created the row.
+            return;
+        }
+    }
+
+    /**
+     * Changes a board in one transaction that holds its row, with the next sequence number
+     *
+     * Must not be called inside another transaction: what is registered with board_change::after_commit() runs after
+     * this commit, and pages are notified only of changes that are committed.
+     *
+     * @param \cm_info $cm
+     * @param int $groupid
+     * @param callable $callback receives the board_change; it may throw to roll the change back
+     * @return mixed what the callback returned
+     */
+    public static function change(\cm_info $cm, int $groupid, callable $callback): mixed {
+        global $DB;
+        $board = self::get_board($cm->instance, $groupid);
+        if (!$board) {
+            self::create_board($cm->instance, $groupid);
+            $board = self::get_board($cm->instance, $groupid);
+        }
+        $transaction = $DB->start_delegated_transaction();
+        try {
+            $DB->execute(
+                'UPDATE {miniapp_board} SET seq = seq + 1, timemodified = :now WHERE id = :id',
+                ['now' => time(), 'id' => $board->id]
+            );
+            $change = new board_change($cm, $DB->get_record('miniapp_board', ['id' => $board->id], '*', MUST_EXIST));
+            $result = $callback($change);
+            $transaction->allow_commit();
+        } catch (\Throwable $e) {
+            $transaction->rollback($e);
+        }
+        $change->run_after_commit();
+        return $result;
+    }
+
+    /**
+     * The changes of a board since a sequence number, for a page that has every change up to it
+     *
+     * The row of the board is read first, so a change that commits meanwhile is in the answer and in the next one.
+     *
+     * @param int $miniappid
+     * @param int $groupid
+     * @param int $since
+     * @return array|null ['seq' => int, 'locked' => bool, 'items' => \stdClass[] in any state, by number,
+     *     'cleared' => string[] the collections cleared since then]; null when the page must load the whole board:
+     *     markers it has not seen were purged, more than MAX_CHANGES items changed, or the board never gave its number
+     */
+    public static function get_changes(int $miniappid, int $groupid, int $since): ?array {
+        global $DB;
+        $board = self::get_board($miniappid, $groupid);
+        if (!$board) {
+            return $since > 0 ? null : ['seq' => 0, 'locked' => false, 'items' => [], 'cleared' => []];
+        }
+        if ($since < $board->purgedseq || $since > $board->seq) {
+            return null;
+        }
+        $items = $DB->get_records_select(
+            'miniapp_item',
+            'boardid = :boardid AND seq > :since',
+            ['boardid' => $board->id, 'since' => $since],
+            'seq, id',
+            '*',
+            0,
+            self::MAX_CHANGES + 1
+        );
+        if (count($items) > self::MAX_CHANGES) {
+            return null;
+        }
+        $cleared = array_filter(json_decode((string)$board->cleared, true) ?: [], fn($seq) => $seq > $since);
+        return [
+            'seq' => (int)$board->seq,
+            'locked' => (bool)$board->locked,
+            'items' => array_values($items),
+            'cleared' => array_map('strval', array_keys($cleared)),
+        ];
+    }
+
+    /**
+     * Items of a collection on a board
+     *
+     * @param int $miniappid
+     * @param int $groupid
+     * @param string $collection
+     * @param array $filters 'since' => int (changed after this number, oldest first), otherwise newest first with
+     *     'before' => int (changed before this number); 'itemkey' => string, 'authorid' => int, 'limit' => int,
+     *     'states' => int[] (default the active items)
+     * @return \stdClass[]
+     */
+    public static function read(int $miniappid, int $groupid, string $collection, array $filters): array {
+        global $DB;
+        $board = self::get_board($miniappid, $groupid);
+        if (!$board) {
+            return [];
+        }
+        [$statesql, $params] = $DB->get_in_or_equal($filters['states'] ?? [constants::ITEM_ACTIVE], SQL_PARAMS_NAMED);
+        $where = ["boardid = :boardid", "collection = :collection", "state $statesql"];
+        $params += ['boardid' => $board->id, 'collection' => $collection];
+        foreach (['itemkey', 'authorid'] as $field) {
+            if (isset($filters[$field])) {
+                $where[] = "$field = :$field";
+                $params[$field] = $filters[$field];
+            }
+        }
+        if (isset($filters['since'])) {
+            $where[] = 'seq > :since';
+            $params['since'] = $filters['since'];
+            $sort = 'seq ASC, id ASC';
+        } else {
+            if (isset($filters['before'])) {
+                $where[] = 'seq < :before';
+                $params['before'] = $filters['before'];
+            }
+            $sort = 'seq DESC, id DESC';
+        }
+        $records = $DB->get_records_select(
+            'miniapp_item',
+            implode(' AND ', $where),
+            $params,
+            $sort,
+            '*',
+            0,
+            $filters['limit'] ?? 0
+        );
+        return array_values($records);
+    }
+
+    /**
+     * Number of active items of a collection on a board
+     *
+     * @param int $boardid
+     * @param string $collection
+     * @return int
+     */
+    public static function count_active(int $boardid, string $collection): int {
+        global $DB;
+        return $DB->count_records('miniapp_item', ['boardid' => $boardid, 'collection' => $collection,
+            'state' => constants::ITEM_ACTIVE]);
+    }
+
+    /**
+     * Entries of the log of a collection on a board, newest first
+     *
+     * @param int $miniappid
+     * @param int $groupid
+     * @param string $collection
+     * @param array $filters 'itemid', 'userid', 'from' and 'to' (times), 'before' (an entry id), 'limit', and
+     *     'hiddenfor' => true to leave out the entries that are hidden with their item
+     * @return \stdClass[]
+     */
+    public static function read_log(int $miniappid, int $groupid, string $collection, array $filters): array {
+        global $DB;
+        $board = self::get_board($miniappid, $groupid);
+        if (!$board) {
+            return [];
+        }
+        [$from, $where, $params] = self::get_log_sql($board, $collection, $filters);
+        return array_values($DB->get_records_sql(
+            "SELECT l.* FROM $from WHERE $where ORDER BY l.id DESC",
+            $params,
+            0,
+            $filters['limit'] ?? 0
+        ));
+    }
+
+    /**
+     * Number of entries of the log of a collection on a board, by user and action
+     *
+     * @param int $miniappid
+     * @param int $groupid
+     * @param string $collection
+     * @param array $filters as in read_log()
+     * @return \stdClass[] each with userid, action and count
+     */
+    public static function count_log(int $miniappid, int $groupid, string $collection, array $filters): array {
+        global $DB;
+        $board = self::get_board($miniappid, $groupid);
+        if (!$board) {
+            return [];
+        }
+        [$from, $where, $params] = self::get_log_sql($board, $collection, $filters);
+        $rs = $DB->get_recordset_sql(
+            "SELECT l.userid, l.action, COUNT(1) AS count FROM $from WHERE $where GROUP BY l.userid, l.action",
+            $params
+        );
+        $result = [];
+        foreach ($rs as $row) {
+            $result[] = $row;
+        }
+        $rs->close();
+        return $result;
+    }
+
+    /**
+     * The FROM, the WHERE and the parameters of a query of the log
+     *
+     * @param \stdClass $board
+     * @param string $collection
+     * @param array $filters see read_log()
+     * @return array [string $from, string $where, array $params]
+     */
+    protected static function get_log_sql(\stdClass $board, string $collection, array $filters): array {
+        $from = '{miniapp_itemlog} l';
+        $where = ['l.boardid = :boardid', 'l.collection = :collection'];
+        $params = ['boardid' => $board->id, 'collection' => $collection];
+        $conditions = ['itemid' => 'l.itemid = :itemid', 'userid' => 'l.userid = :userid', 'from' => 'l.timecreated >= :from',
+            'to' => 'l.timecreated <= :to', 'before' => 'l.id < :before'];
+        foreach ($conditions as $filter => $condition) {
+            if (isset($filters[$filter])) {
+                $where[] = $condition;
+                $params[$filter] = $filters[$filter];
+            }
+        }
+        if (!empty($filters['hiddenfor'])) {
+            $from .= ' JOIN {miniapp_item} i ON i.id = l.itemid';
+            $where[] = 'i.state <> :hiddenstate AND l.seq >= i.loghiddenseq';
+            $params['hiddenstate'] = constants::ITEM_HIDDEN;
+        }
+        return [$from, implode(' AND ', $where), $params];
+    }
+
+    /**
+     * Deletes the boards of a deleted group, with their items, log and files
+     *
+     * Each board goes in one transaction that deletes its row first, after a change that holds it. No page is told:
+     * nobody can open the board of a deleted group.
+     *
+     * @param int $groupid
+     */
+    public static function clear_group(int $groupid): void {
+        global $DB;
+        if ($groupid <= 0) {
+            return;
+        }
+        foreach ($DB->get_records('miniapp_board', ['groupid' => $groupid]) as $board) {
+            $transaction = $DB->start_delegated_transaction();
+            $DB->delete_records('miniapp_board', ['id' => $board->id]);
+            $itemids = $DB->get_fieldset_select('miniapp_item', 'id', 'boardid = ?', [$board->id]);
+            $DB->delete_records('miniapp_itemlog', ['boardid' => $board->id]);
+            $DB->delete_records('miniapp_item', ['boardid' => $board->id]);
+            $transaction->allow_commit();
+            if ($context = self::get_context((int)$board->miniappid)) {
+                app_files::delete_for_records($context, constants::ITEM_FILEAREA, $itemids);
+            }
+        }
+    }
+
+    /**
+     * Purges the items deleted or hidden before a time, with their log and files
+     *
+     * Each board goes in one transaction that holds its row first, so no change revives an item meanwhile, and raises
+     * the number up to which the board's markers are gone: a page that has not seen them loads the whole board.
+     *
+     * @param int $before
+     */
+    public static function purge(int $before): void {
+        global $DB;
+        $select = 'state <> :active AND timestate < :before';
+        $params = ['active' => constants::ITEM_ACTIVE, 'before' => $before];
+        $boardids = $DB->get_fieldset_sql("SELECT DISTINCT boardid FROM {miniapp_item} WHERE $select", $params);
+        foreach ($boardids as $boardid) {
+            $transaction = $DB->start_delegated_transaction();
+            $DB->execute('UPDATE {miniapp_board} SET purgedseq = purgedseq WHERE id = :id', ['id' => $boardid]);
+            $board = $DB->get_record('miniapp_board', ['id' => $boardid]);
+            $items = $DB->get_records_select(
+                'miniapp_item',
+                "boardid = :boardid AND $select",
+                ['boardid' => $boardid] + $params,
+                '',
+                'id, seq'
+            );
+            if (!$board || !$items) {
+                $transaction->allow_commit();
+                continue;
+            }
+            $maxseq = max(array_map(fn($item) => (int)$item->seq, $items));
+            if ($maxseq > $board->purgedseq) {
+                $DB->set_field('miniapp_board', 'purgedseq', $maxseq, ['id' => $boardid]);
+            }
+            $chunks = array_chunk(array_keys($items), self::PURGE_CHUNK);
+            foreach ($chunks as $chunk) {
+                [$idsql, $idparams] = $DB->get_in_or_equal($chunk, SQL_PARAMS_NAMED, 'item');
+                $DB->delete_records_select('miniapp_itemlog', "itemid $idsql", $idparams);
+                $DB->delete_records_select('miniapp_item', "id $idsql AND $select", $idparams + $params);
+            }
+            $transaction->allow_commit();
+            if ($context = self::get_context((int)$board->miniappid)) {
+                foreach ($chunks as $chunk) {
+                    app_files::delete_for_records($context, constants::ITEM_FILEAREA, $chunk);
+                }
+            }
+        }
+    }
+
+    /**
+     * The context of an activity
+     *
+     * @param int $miniappid
+     * @return \context_module|null null if the activity is being deleted
+     */
+    protected static function get_context(int $miniappid): ?\context_module {
+        $cm = get_coursemodule_from_instance('miniapp', $miniappid);
+        return $cm ? \context_module::instance($cm->id, IGNORE_MISSING) ?: null : null;
+    }
+}

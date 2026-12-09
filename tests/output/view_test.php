@@ -97,6 +97,33 @@ final class view_test extends \advanced_testcase {
     }
 
     /**
+     * The page module gets the options of the backend, and the transport the group of the page, 0 for the questionnaire
+     * also under separate groups
+     */
+    public function test_page_module_options(): void {
+        global $DB, $PAGE;
+        $this->resetAfterTest();
+        $course = $this->getDataGenerator()->create_course(['groupmode' => SEPARATEGROUPS, 'groupmodeforce' => 1]);
+        $student = $this->getDataGenerator()->create_and_enrol($course, 'student');
+        $group = $this->getDataGenerator()->create_group(['courseid' => $course->id]);
+        $this->getDataGenerator()->create_group_member(['groupid' => $group->id, 'userid' => $student->id]);
+        $instance = $this->getDataGenerator()->create_module('miniapp', ['course' => $course->id, 'content' => '<p>App</p>',
+            'backend' => 'questionnaire']);
+        $cm = get_fast_modinfo($course)->get_cm($instance->cmid);
+        $this->setUser($student);
+        $PAGE->set_url($cm->url);
+        $record = $DB->get_record('miniapp', ['id' => $instance->id]);
+
+        $html = $PAGE->get_renderer('core')->render(new view($record, $cm, constants::VIEW_STUDENT, false));
+        $doc = new \DOMDocument();
+        $doc->loadHTML('<?xml encoding="utf-8"?>' . $html, LIBXML_NOERROR | LIBXML_NOWARNING);
+        $config = json_decode($doc->getElementsByTagName('iframe')->item(0)->getAttribute('data-config'), true);
+        $this->assertSame([], $config['pagemoduleoptions']);
+        $this->assertSame(0, $config['groupid']);
+        $this->assertNotEquals(0, groups_get_activity_group($cm));
+    }
+
+    /**
      * The buttons that switch between the views have the texts of the activity, or the default ones
      */
     public function test_view_buttons(): void {

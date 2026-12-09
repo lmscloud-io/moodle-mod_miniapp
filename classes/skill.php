@@ -19,7 +19,7 @@ namespace mod_miniapp;
 /**
  * The skill for AI assistants that teachers download from the activity form
  *
- * It is the template skills/mod_miniapp_building.md with the backends installed on the site. Its instructions
+ * It is the template skills/mod_miniapp_building.md with the backends available on the site. Its instructions
  * follow the skill for the AI agent, skills/mod_miniapp_building.json: a change to one usually belongs in both.
  *
  * @package    mod_miniapp
@@ -52,7 +52,7 @@ class skill {
     }
 
     /**
-     * The section of the skill that lists the installed backends with their instructions
+     * The section of the skill that lists the available backends with their instructions
      *
      * @return string
      */

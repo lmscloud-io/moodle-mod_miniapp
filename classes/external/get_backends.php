@@ -41,7 +41,7 @@ class get_backends extends external_api {
     }
 
     /**
-     * List the backends installed on the site with their instructions
+     * List the backends available on the site with their instructions
      *
      * Mini app must be enabled on the site, and the user must be able to add or manage activities in some course.
      *
@@ -71,7 +71,7 @@ class get_backends extends external_api {
                         'its configuration and how the app sends data to it. Empty if it has none.'
                     ),
                 ]),
-                'The installed backends. With no backend (empty backend parameter) the app only displays its content.'
+                'The backends available on the site. With no backend (empty backend parameter) the app only displays its content.'
             ),
         ]);
     }

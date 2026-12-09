@@ -36,6 +36,9 @@ class restore_miniapp_activity_structure_step extends restore_activity_structure
         if ($userinfo) {
             $paths[] = new restore_path_element('miniapp_submission', '/activity/miniapp/submissions/submission');
             $paths[] = new restore_path_element('miniapp_grade', '/activity/miniapp/grades/grade');
+            $paths[] = new restore_path_element('miniapp_board', '/activity/miniapp/boards/board');
+            $paths[] = new restore_path_element('miniapp_item', '/activity/miniapp/boards/board/items/item');
+            $paths[] = new restore_path_element('miniapp_itemlog', '/activity/miniapp/boards/board/logs/log');
         }
 
         // Return the paths wrapped into standard activity structure.
@@ -97,6 +100,71 @@ class restore_miniapp_activity_structure_step extends restore_activity_structure
 
         $newitemid = $DB->insert_record('miniapp_grade', $data);
         $this->set_mapping('miniapp_grade', $oldid, $newitemid);
+    }
+
+    /**
+     * Process the restore of a board; the board of a group that is not restored is left out with its items and log
+     *
+     * @param array $data
+     * @return int|void self::SKIP_ALL_CHILDREN for a board that is left out
+     */
+    protected function process_miniapp_board($data) {
+        global $DB;
+
+        $data = (object)$data;
+        $oldid = $data->id;
+        $data->miniappid = $this->get_new_parentid('miniapp');
+        if ($data->groupid) {
+            $data->groupid = $this->get_mappingid('group', $data->groupid);
+            if (!$data->groupid) {
+                return self::SKIP_ALL_CHILDREN;
+            }
+        }
+
+        $newitemid = $DB->insert_record('miniapp_board', $data);
+        $this->set_mapping('miniapp_board', $oldid, $newitemid);
+    }
+
+    /**
+     * Process the restore of an item on a board
+     *
+     * @param array $data
+     * @return void
+     */
+    protected function process_miniapp_item($data) {
+        global $DB;
+
+        $data = (object)$data;
+        $oldid = $data->id;
+        $data->boardid = $this->get_new_parentid('miniapp_board');
+        $data->miniappid = $this->get_new_parentid('miniapp');
+        foreach (['creatorid', 'authorid', 'stateuserid'] as $field) {
+            $data->$field = $this->get_mappingid('user', $data->$field, 0);
+        }
+
+        $newitemid = $DB->insert_record('miniapp_item', $data);
+        $this->set_mapping('miniapp_item', $oldid, $newitemid, true);
+    }
+
+    /**
+     * Process the restore of an entry in the log of the items on a board
+     *
+     * @param array $data
+     * @return void
+     */
+    protected function process_miniapp_itemlog($data) {
+        global $DB;
+
+        $data = (object)$data;
+        $data->boardid = $this->get_new_parentid('miniapp_board');
+        $data->itemid = $this->get_mappingid('miniapp_item', $data->itemid);
+        if (!$data->itemid) {
+            return;
+        }
+        $data->miniappid = $this->get_new_parentid('miniapp');
+        $data->userid = $this->get_mappingid('user', $data->userid, 0);
+
+        $DB->insert_record('miniapp_itemlog', $data);
     }
 
     /**

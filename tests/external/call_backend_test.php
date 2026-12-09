@@ -86,6 +86,36 @@ final class call_backend_test extends \advanced_testcase {
     }
 
     /**
+     * The group of the page is 0 without a group mode, and a group that the user can see in the activity with one
+     */
+    public function test_groupid(): void {
+        $this->resetAfterTest();
+        $generator = $this->getDataGenerator();
+        $course = $generator->create_course();
+        $student = $generator->create_and_enrol($course, 'student');
+        $group1 = $generator->create_group(['courseid' => $course->id]);
+        $group2 = $generator->create_group(['courseid' => $course->id]);
+        $generator->create_group_member(['groupid' => $group1->id, 'userid' => $student->id]);
+        $nogroups = $generator->create_module('miniapp', ['course' => $course->id]);
+        $separate = $generator->create_module('miniapp', ['course' => $course->id, 'groupmode' => SEPARATEGROUPS]);
+        $visible = $generator->create_module('miniapp', ['course' => $course->id, 'groupmode' => VISIBLEGROUPS]);
+        $this->setUser($student);
+        $call = ['action' => 'ping', 'data' => 'null'];
+        $passed = [['result' => '', 'error' => get_string('nobackendcalls', 'mod_miniapp')]];
+        $request = fn(\stdClass $instance, ?int $groupid) => self::call(['cmid' => $instance->cmid, 'view' => 'student',
+            'calls' => [$call]] + ($groupid === null ? [] : ['groupid' => $groupid]));
+
+        $this->assertSame($passed, $request($nogroups, null)['results']);
+        $this->assertSame($passed, $request($nogroups, 0)['results']);
+        $this->assertSame('invalidgroupid', $request($nogroups, $group1->id)['errorcode']);
+        $this->assertSame($passed, $request($separate, 0)['results']);
+        $this->assertSame($passed, $request($separate, $group1->id)['results']);
+        $this->assertSame('invalidgroupid', $request($separate, $group2->id)['errorcode']);
+        $this->assertSame('invalidgroupid', $request($separate, -1)['errorcode']);
+        $this->assertSame($passed, $request($visible, $group2->id)['results']);
+    }
+
+    /**
      * The request is refused for the teacher view without the capability, an unknown view and data that is not JSON
      */
     public function test_refused(): void {

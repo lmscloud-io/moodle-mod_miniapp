@@ -33,7 +33,7 @@ function miniappbackend_questionnaire_strip_text_tags(): void {
     global $CFG, $DB;
     require_once($CFG->dirroot . '/mod/miniapp/lib.php');
 
-    // The same rule as config::has_tag(), kept here so that the step does not change with the class.
+    // The same rule as field_types::has_tag(), kept here so that the step does not change with the class.
     $strip = function (mixed $text, bool &$changed): mixed {
         if (!is_string($text) || !preg_match('~<[a-z/!?]~i', $text)) {
             return $text;

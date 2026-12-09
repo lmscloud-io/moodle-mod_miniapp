@@ -30,24 +30,46 @@ namespace mod_miniapp;
  */
 class app_files {
     /**
-     * The files of an attempt
+     * The files of a record, such as an attempt
      *
      * @param \cm_info $cm
-     * @param int $attemptid
+     * @param int $itemid the id of the record
+     * @param string $filearea one of constants::APP_FILEAREAS
      * @return \stored_file[] filename => file, by filename
      */
-    public static function get_files(\cm_info $cm, int $attemptid): array {
-        $files = get_file_storage()->get_area_files(
-            $cm->context->id,
-            'mod_miniapp',
-            constants::SUBMISSION_FILEAREA,
-            $attemptid,
-            'filename',
-            false
-        );
+    public static function get_files(\cm_info $cm, int $itemid, string $filearea = constants::SUBMISSION_FILEAREA): array {
+        $files = get_file_storage()->get_area_files($cm->context->id, 'mod_miniapp', $filearea, $itemid, 'filename', false);
         $result = [];
         foreach ($files as $file) {
             $result[$file->get_filename()] = $file;
+        }
+        return $result;
+    }
+
+    /**
+     * The files of several records, in one query
+     *
+     * @param \cm_info $cm
+     * @param string $filearea one of constants::APP_FILEAREAS
+     * @param int[] $itemids the ids of the records
+     * @return \stored_file[][] item id => filename => file, by filename, for the records that have files
+     */
+    public static function get_files_for_records(\cm_info $cm, string $filearea, array $itemids): array {
+        global $DB;
+        if (!$itemids) {
+            return [];
+        }
+        [$sql, $params] = $DB->get_in_or_equal($itemids, SQL_PARAMS_NAMED);
+        $records = $DB->get_records_select(
+            'files',
+            "contextid = :contextid AND component = :component AND filearea = :filearea AND itemid $sql AND filename <> '.'",
+            $params + ['contextid' => $cm->context->id, 'component' => 'mod_miniapp', 'filearea' => $filearea],
+            'itemid, filename'
+        );
+        $fs = get_file_storage();
+        $result = [];
+        foreach ($records as $record) {
+            $result[(int)$record->itemid][$record->filename] = $fs->get_file_instance($record);
         }
         return $result;
     }
@@ -76,23 +98,36 @@ class app_files {
     }
 
     /**
-     * Moves a draft file of the current user into an attempt
+     * Moves a draft file of the current user into a record, such as an attempt
+     *
+     * The copy writes no file content, so it can run inside a transaction; the deletion of the draft cannot, as it may
+     * move the content to the trash: a caller in a transaction keeps the draft and deletes it after the commit.
      *
      * @param \cm_info $cm
-     * @param int $attemptid
+     * @param int $itemid the id of the record
      * @param int $draftid
      * @param string $filename name of the draft file
-     * @return \stored_file the file of the attempt, renamed if the attempt has a file with this name
+     * @param string $filearea one of constants::APP_FILEAREAS
+     * @param bool $deletedraft whether to delete the draft file
+     * @return \stored_file the file of the record, owned by the current user, renamed if the record has a file with
+     *     this name
      * @throws \moodle_exception filenotfound if the current user has no such draft file
      */
-    public static function add_from_draft(\cm_info $cm, int $attemptid, int $draftid, string $filename): \stored_file {
+    public static function add_from_draft(
+        \cm_info $cm,
+        int $itemid,
+        int $draftid,
+        string $filename,
+        string $filearea = constants::SUBMISSION_FILEAREA,
+        bool $deletedraft = true
+    ): \stored_file {
         global $USER;
         $draft = self::get_draft_file($draftid, $filename);
         if (!$draft) {
             throw new \moodle_exception('filenotfound', 'mod_miniapp', '', $filename);
         }
         $fs = get_file_storage();
-        $record = self::get_file_record($cm, $attemptid) + ['userid' => $USER->id];
+        $record = self::get_file_record($cm, $itemid, $filearea) + ['userid' => $USER->id];
         $record['filename'] = $fs->get_unused_filename(
             $record['contextid'],
             $record['component'],
@@ -102,7 +137,9 @@ class app_files {
             $filename
         );
         $file = $fs->create_file_from_storedfile($record, $draft);
-        $draft->delete();
+        if ($deletedraft) {
+            $draft->delete();
+        }
         return $file;
     }
 
@@ -164,7 +201,7 @@ class app_files {
      * The key of the current user in the URLs of the files of the app, see file.php
      *
      * The key is valid until the end of the next day (UTC), so a page that stays open overnight keeps its files, and
-     * the user gets the same key all day. Creating a key deletes the expired ones.
+     * the user gets the same key all day. Creating a key deletes the expired ones. The key is read once in a request.
      *
      * @param \cm_info $cm
      * @return string
@@ -172,17 +209,23 @@ class app_files {
     public static function get_key(\cm_info $cm): string {
         global $DB, $USER;
         $validuntil = (intdiv(time(), DAYSECS) + 2) * DAYSECS;
-        $params = ['script' => constants::APP_FILES_KEY_SCRIPT, 'userid' => $USER->id, 'instance' => $cm->id,
-            'iprestriction' => null, 'validuntil' => $validuntil];
-        if ($key = $DB->get_field('user_private_key', 'value', $params)) {
+        $cache = \cache::make_from_params(\cache_store::MODE_REQUEST, 'mod_miniapp', 'appfileskeys');
+        $cachekey = $USER->id . '_' . $cm->id . '_' . $validuntil;
+        if ($key = $cache->get($cachekey)) {
             return $key;
         }
-        $DB->delete_records_select(
-            'user_private_key',
-            'script = :script AND validuntil < :now',
-            ['script' => constants::APP_FILES_KEY_SCRIPT, 'now' => time()]
-        );
-        return create_user_key(constants::APP_FILES_KEY_SCRIPT, $USER->id, $cm->id, null, $validuntil);
+        $params = ['script' => constants::APP_FILES_KEY_SCRIPT, 'userid' => $USER->id, 'instance' => $cm->id,
+            'iprestriction' => null, 'validuntil' => $validuntil];
+        if (!$key = $DB->get_field('user_private_key', 'value', $params)) {
+            $DB->delete_records_select(
+                'user_private_key',
+                'script = :script AND validuntil < :now',
+                ['script' => constants::APP_FILES_KEY_SCRIPT, 'now' => time()]
+            );
+            $key = create_user_key(constants::APP_FILES_KEY_SCRIPT, $USER->id, $cm->id, null, $validuntil);
+        }
+        $cache->set($cachekey, $key);
+        return $key;
     }
 
     /**
@@ -209,7 +252,7 @@ class app_files {
             return null;
         }
         $miniapp = $DB->get_record('miniapp', ['id' => $cm->instance], '*', MUST_EXIST);
-        if (!backend::create($miniapp)->can_view_app_file($cm, $area, (int)$itemid)) {
+        if (!backend::create($miniapp)->can_view_app_file($cm, $area, (int)$itemid, $filename)) {
             return null;
         }
         $file = get_file_storage()->get_file($cm->context->id, 'mod_miniapp', $area, (int)$itemid, '/', $filename);
@@ -297,33 +340,39 @@ class app_files {
      * @param int[] $attemptids
      */
     public static function delete_for_attempts(\context_module $context, array $attemptids): void {
-        global $DB;
-        if (!$attemptids) {
-            return;
-        }
-        [$sql, $params] = $DB->get_in_or_equal($attemptids, SQL_PARAMS_NAMED);
-        get_file_storage()->delete_area_files_select(
-            $context->id,
-            'mod_miniapp',
-            constants::SUBMISSION_FILEAREA,
-            $sql,
-            $params
-        );
+        self::delete_for_records($context, constants::SUBMISSION_FILEAREA, $attemptids);
     }
 
     /**
-     * The file record of a new file in an attempt, without the filename
+     * Deletes the files of records, such as attempts or items
+     *
+     * @param \context_module $context
+     * @param string $filearea one of constants::APP_FILEAREAS
+     * @param int[] $itemids the ids of the records
+     */
+    public static function delete_for_records(\context_module $context, string $filearea, array $itemids): void {
+        global $DB;
+        if (!$itemids) {
+            return;
+        }
+        [$sql, $params] = $DB->get_in_or_equal($itemids, SQL_PARAMS_NAMED);
+        get_file_storage()->delete_area_files_select($context->id, 'mod_miniapp', $filearea, $sql, $params);
+    }
+
+    /**
+     * The file record of a new file in a record, without the filename
      *
      * @param \cm_info $cm
-     * @param int $attemptid
+     * @param int $itemid the id of the record
+     * @param string $filearea one of constants::APP_FILEAREAS
      * @return array
      */
-    protected static function get_file_record(\cm_info $cm, int $attemptid): array {
+    protected static function get_file_record(\cm_info $cm, int $itemid, string $filearea = constants::SUBMISSION_FILEAREA): array {
         return [
             'contextid' => $cm->context->id,
             'component' => 'mod_miniapp',
-            'filearea' => constants::SUBMISSION_FILEAREA,
-            'itemid' => $attemptid,
+            'filearea' => $filearea,
+            'itemid' => $itemid,
             'filepath' => '/',
         ];
     }

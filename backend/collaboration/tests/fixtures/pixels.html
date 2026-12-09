@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Pixel board</title>
+<!--
+A pixel board for the Collaboration backend, for the student and the teacher view. Configuration:
+{"collections": [{"id": "pixels", "key": ["x", "y"],
+  "fields": {"x": {"type": "int", "min": 0, "max": 7}, "y": {"type": "int", "min": 0, "max": 7},
+             "colour": {"type": "choice", "options": ["red", "blue", "green"]}},
+  "edit": "any", "ratelimit": {"count": 10, "seconds": 10}, "maxitems": 64, "preload": 64,
+  "visible": ["x", "y", "colour"]}]}
+-->
+<style>
+body { font-family: system-ui, sans-serif; margin: 0; padding: 1rem; }
+main { max-width: 30rem; margin: 0 auto; }
+#grid { display: grid; grid-template-columns: repeat(8, 2.5rem); gap: 2px; }
+#grid button { width: 2.5rem; height: 2.5rem; border: 1px solid #999; background: #fff; padding: 0; }
+#grid button.red { background: #d32f2f; }
+#grid button.blue { background: #1976d2; }
+#grid button.green { background: #388e3c; }
+#error { color: #b00020; }
+:root[data-colourmode="dark"] { color-scheme: dark; background: #1d2125; color: #e6e6e6; }
+:root[data-colourmode="dark"] #grid button:not(.red):not(.blue):not(.green) { background: #333; }
+</style>
+</head>
+<body>
+<main>
+<p><label for="colour">Colour</label>
+  <select id="colour"><option value="red">Red</option><option value="blue">Blue</option><option value="green">Green</option></select>
+</p>
+<div id="grid"></div>
+<p id="count" aria-live="polite"></p>
+<p id="error" role="alert"></p>
+<p><button id="clear" type="button" hidden>Clear the board</button></p>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const COLLECTION = 'pixels';
+const SIZE = 8;
+const pixels = new Map();
+let data = null;
+
+const showError = (error) => {
+    $('error').textContent = error ? error.message : '';
+};
+
+const keyof = (x, y) => x + ',' + y;
+
+const put = (item) => {
+    if (item.collection !== COLLECTION) {
+        return;
+    }
+    // Remove the pixel that the item was before by its id, then set it by its key.
+    for (const [key, pixel] of pixels) {
+        if (pixel.id === item.id) {
+            pixels.delete(key);
+        }
+    }
+    if (item.values && !item.deleted) {
+        pixels.set(keyof(item.values.x, item.values.y), item);
+    }
+};
+
+const render = () => {
+    $('grid').querySelectorAll('button').forEach((cell) => {
+        const pixel = pixels.get(keyof(cell.dataset.x, cell.dataset.y));
+        cell.className = pixel ? pixel.values.colour : '';
+        cell.disabled = !data || data.noboard || data.locked || !data.can.write.includes(COLLECTION);
+    });
+    $('count').textContent = pixels.size === 1 ? '1 pixel painted' : pixels.size + ' pixels painted';
+    $('clear').hidden = !data || data.noboard || !data.can.clear;
+};
+
+for (let y = 0; y < SIZE; y++) {
+    for (let x = 0; x < SIZE; x++) {
+        const cell = document.createElement('button');
+        cell.type = 'button';
+        cell.dataset.x = x;
+        cell.dataset.y = y;
+        cell.setAttribute('aria-label', 'Pixel ' + x + ', ' + y);
+        cell.addEventListener('click', () => {
+            showError(null);
+            miniapp.call('write', {collection: COLLECTION, values: {x, y, colour: $('colour').value}})
+                .then((item) => {
+                    put(item);
+                    render();
+                }).catch(showError);
+        });
+        $('grid').append(cell);
+    }
+}
+
+$('clear').addEventListener('click', () => {
+    showError(null);
+    miniapp.call('clear', {collection: COLLECTION}).then(() => {
+        pixels.clear();
+        render();
+    }).catch(showError);
+});
+
+miniapp.on('changes', ({items, deleted, cleared, locked}) => {
+    if (!data) {
+        return;
+    }
+    if (cleared.includes(COLLECTION)) {
+        pixels.clear();
+    }
+    deleted.forEach(put);
+    items.forEach(put);
+    data.locked = locked;
+    render();
+});
+
+miniapp.ready().then((initial) => {
+    data = initial;
+    if (!data.noboard) {
+        data.collections[COLLECTION].items.forEach(put);
+    }
+    render();
+});
+</script>
+</body>
+</html>

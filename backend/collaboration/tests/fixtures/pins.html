@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Pin the map</title>
+<!--
+Pin-the-map with photos for the Collaboration backend, for the student and the teacher view. Configuration:
+{"collections": [{"id": "pins",
+  "fields": {"x": {"type": "number", "min": 0, "max": 100}, "y": {"type": "number", "min": 0, "max": 100},
+             "label": {"type": "text", "limit": 100}, "photo": {"type": "file", "accept": ["web_image"]}},
+  "ratelimit": {"count": 10, "seconds": 60}, "maxitems": 200,
+  "visible": ["x", "y", "label", "photo", "author"]}],
+ "userquota": 10485760}
+-->
+<style>
+body { font-family: system-ui, sans-serif; margin: 0; padding: 1rem; }
+main { max-width: 40rem; margin: 0 auto; }
+#map { position: relative; height: 15rem; border: 1px solid #999; cursor: crosshair;
+  background: linear-gradient(135deg, #cfe8c8, #a9d3e8); }
+.pin { position: absolute; transform: translate(-50%, -100%); font-size: 1.5rem; pointer-events: none; }
+#pins { list-style: none; padding: 0; }
+#pins img { display: block; max-width: 12rem; max-height: 9rem; }
+#error { color: #b00020; }
+:root[data-colourmode="dark"] { color-scheme: dark; background: #1d2125; color: #e6e6e6; }
+</style>
+</head>
+<body>
+<main>
+<div id="map" role="img" aria-label="Map: click to choose where the pin goes"></div>
+<form id="add" hidden>
+  <p><label for="label">Label</label> <input id="label" maxlength="100" required></p>
+  <p><label for="photo">Photo</label> <input id="photo" type="file" accept="image/*"></p>
+  <p><button>Add pin</button> <span id="progress"></span></p>
+</form>
+<p id="error" role="alert"></p>
+<ul id="pins"></ul>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const COLLECTION = 'pins';
+const pins = new Map();
+let data = null;
+let spot = {x: 50, y: 50};
+
+const showError = (error) => {
+    $('error').textContent = error ? error.message : '';
+};
+
+const put = (item) => {
+    if (item.collection !== COLLECTION) {
+        return;
+    }
+    if (item.deleted) {
+        pins.delete(item.id);
+    } else {
+        pins.set(item.id, item);
+    }
+};
+
+const render = () => {
+    const map = $('map');
+    const list = $('pins');
+    map.replaceChildren();
+    list.replaceChildren();
+    [...pins.values()].sort((a, b) => a.id - b.id).forEach((pin) => {
+        const marker = document.createElement('span');
+        marker.className = 'pin';
+        marker.textContent = '📍';
+        marker.style.left = pin.values.x + '%';
+        marker.style.top = pin.values.y + '%';
+        map.append(marker);
+
+        const li = document.createElement('li');
+        li.append(pin.values.label + (pin.author ? ' by ' + pin.author.name : ''));
+        (pin.values.photo || []).forEach((file) => {
+            const img = document.createElement('img');
+            const status = document.createElement('span');
+            img.alt = 'Photo of ' + pin.values.label;
+            img.addEventListener('load', () => {
+                status.textContent = ' (photo shown)';
+            }, {once: true});
+            img.src = file.url;
+            li.append(img, status);
+        });
+        if (pin.mine && data.can.write.includes(COLLECTION) && !data.locked) {
+            const remove = document.createElement('button');
+            remove.type = 'button';
+            remove.textContent = 'Delete';
+            remove.addEventListener('click', () => {
+                showError(null);
+                miniapp.call('delete', {collection: COLLECTION, id: pin.id}).then((item) => {
+                    put(item);
+                    render();
+                }).catch(showError);
+            });
+            li.append(' ', remove);
+        }
+        list.append(li);
+    });
+    $('add').hidden = !data || data.noboard || data.locked || !data.can.write.includes(COLLECTION);
+};
+
+$('map').addEventListener('click', (event) => {
+    const box = event.currentTarget.getBoundingClientRect();
+    spot = {
+        x: Math.round((event.clientX - box.left) / box.width * 1000) / 10,
+        y: Math.round((event.clientY - box.top) / box.height * 1000) / 10,
+    };
+});
+
+$('add').addEventListener('submit', async(event) => {
+    event.preventDefault();
+    showError(null);
+    const values = Object.assign({label: $('label').value.trim()}, spot);
+    try {
+        const file = $('photo').files[0];
+        if (file) {
+            const upload = await miniapp.upload(file, {
+                onprogress: (loaded, total) => {
+                    $('progress').textContent = Math.round(loaded / total * 100) + '%';
+                },
+            });
+            values.photo = [upload];
+        }
+        put(await miniapp.call('write', {collection: COLLECTION, values}));
+        $('add').reset();
+        render();
+    } catch (error) {
+        showError(error);
+    } finally {
+        $('progress').textContent = '';
+    }
+});
+
+miniapp.on('changes', ({items, deleted, cleared, locked}) => {
+    if (!data) {
+        return;
+    }
+    if (cleared.includes(COLLECTION)) {
+        pins.clear();
+    }
+    deleted.forEach(put);
+    items.forEach(put);
+    data.locked = locked;
+    render();
+});
+
+miniapp.ready().then((initial) => {
+    data = initial;
+    if (!data.noboard) {
+        data.collections[COLLECTION].items.forEach(put);
+    }
+    render();
+});
+</script>
+</body>
+</html>

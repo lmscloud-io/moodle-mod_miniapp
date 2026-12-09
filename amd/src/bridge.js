@@ -131,11 +131,15 @@ export const init = (frameid, pagemodule) => {
     const handle = pagemodule.init({
         cmid: config.cmid,
         view: config.view,
+        groupid: config.groupid || 0,
         interval: config.interval,
+        options: config.pagemoduleoptions || {},
         post: (name, data) => {
-            if (port) {
-                port.postMessage({type: 'message', name: String(name), data});
+            if (!port) {
+                return false;
             }
+            port.postMessage({type: 'message', name: String(name), data});
+            return true;
         },
     });
 

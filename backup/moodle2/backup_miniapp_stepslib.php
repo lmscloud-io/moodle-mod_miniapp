@@ -54,17 +54,36 @@ class backup_miniapp_activity_structure_step extends backup_activity_structure_s
             'userid', 'grade', 'feedback', 'released', 'graderdata', 'studentdata', 'graderid', 'timegraded', 'timemodified',
         ]);
 
+        $boards = new backup_nested_element('boards');
+        $board = new backup_nested_element('board', ['id'], ['groupid', 'seq', 'locked', 'cleared', 'purgedseq', 'timemodified']);
+        $items = new backup_nested_element('items');
+        $item = new backup_nested_element('item', ['id'], [
+            'collection', 'itemkey', 'data', 'creatorid', 'authorid', 'seq', 'state', 'stateuserid', 'timestate',
+            'loghiddenseq', 'timecreated', 'timemodified',
+        ]);
+        $logs = new backup_nested_element('logs');
+        $log = new backup_nested_element('log', ['id'], ['collection', 'itemid', 'userid', 'seq', 'action', 'data', 'timecreated']);
+
         // Build the tree.
         $miniapp->add_child($submissions);
         $submissions->add_child($submission);
         $miniapp->add_child($grades);
         $grades->add_child($grade);
+        $miniapp->add_child($boards);
+        $boards->add_child($board);
+        $board->add_child($items);
+        $items->add_child($item);
+        $board->add_child($logs);
+        $logs->add_child($log);
 
         // Define sources.
         $miniapp->set_source_table('miniapp', ['id' => backup::VAR_ACTIVITYID]);
         if ($userinfo) {
             $submission->set_source_table('miniapp_submission', ['miniappid' => backup::VAR_PARENTID], 'id ASC');
             $grade->set_source_table('miniapp_grade', ['miniappid' => backup::VAR_PARENTID], 'id ASC');
+            $board->set_source_table('miniapp_board', ['miniappid' => backup::VAR_PARENTID], 'id ASC');
+            $item->set_source_table('miniapp_item', ['boardid' => backup::VAR_PARENTID], 'id ASC');
+            $log->set_source_table('miniapp_itemlog', ['boardid' => backup::VAR_PARENTID], 'id ASC');
         }
 
         // Define id annotations.
@@ -72,12 +91,18 @@ class backup_miniapp_activity_structure_step extends backup_activity_structure_s
         $submission->annotate_ids('user', 'graderid');
         $grade->annotate_ids('user', 'userid');
         $grade->annotate_ids('user', 'graderid');
+        $board->annotate_ids('group', 'groupid');
+        $item->annotate_ids('user', 'creatorid');
+        $item->annotate_ids('user', 'authorid');
+        $item->annotate_ids('user', 'stateuserid');
+        $log->annotate_ids('user', 'userid');
 
         // Define file annotations.
         $miniapp->annotate_files('mod_miniapp', 'intro', null);
         $miniapp->annotate_files('mod_miniapp', \mod_miniapp\constants::FILEAREA, null);
         $miniapp->annotate_files('mod_miniapp', \mod_miniapp\constants::ICON_FILEAREA, null);
         $submission->annotate_files('mod_miniapp', \mod_miniapp\constants::SUBMISSION_FILEAREA, 'id');
+        $item->annotate_files('mod_miniapp', \mod_miniapp\constants::ITEM_FILEAREA, 'id');
 
         // Return the root element (miniapp), wrapped into standard activity structure.
         return $this->prepare_activity_structure($miniapp);

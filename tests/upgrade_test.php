@@ -29,7 +29,8 @@ namespace mod_miniapp;
 final class upgrade_test extends \advanced_testcase {
     /**
      * Upgrading adds the fields of teacher grading with their defaults, renames the table of the attempts to
-     * miniapp_submission and moves their files into its file area, then adds the table of the grades
+     * miniapp_submission and moves their files into its file area, then adds the table of the grades and the tables of
+     * the boards
      */
     public function test_upgrade(): void {
         global $CFG, $DB;
@@ -39,7 +40,9 @@ final class upgrade_test extends \advanced_testcase {
         // DDL commits the transaction on MySQL.
         $this->preventResetByRollback();
         $dbman = $DB->get_manager();
-        $dbman->drop_table(new \xmldb_table('miniapp_grade'));
+        foreach (['miniapp_itemlog', 'miniapp_item', 'miniapp_board', 'miniapp_grade'] as $name) {
+            $dbman->drop_table(new \xmldb_table($name));
+        }
         $dbman->rename_table(new \xmldb_table('miniapp_submission'), 'miniapp_attempt');
         $table = new \xmldb_table('miniapp_attempt');
         $dbman->drop_key($table, new \xmldb_key('graderid', XMLDB_KEY_FOREIGN, ['graderid'], 'user', ['id']));
@@ -79,7 +82,16 @@ final class upgrade_test extends \advanced_testcase {
             new \xmldb_table('miniapp_grade'),
             new \xmldb_index('miniappid-userid', XMLDB_INDEX_UNIQUE, ['miniappid', 'userid'])
         ));
-        $this->assertEquals(2026120803, get_config('mod_miniapp', 'version'));
+        $this->assertTrue($dbman->table_exists('miniapp_itemlog'));
+        $this->assertTrue($dbman->index_exists(
+            new \xmldb_table('miniapp_board'),
+            new \xmldb_index('miniappid-groupid', XMLDB_INDEX_UNIQUE, ['miniappid', 'groupid'])
+        ));
+        $this->assertTrue($dbman->index_exists(
+            new \xmldb_table('miniapp_item'),
+            new \xmldb_index('boardid-collection-itemkey', XMLDB_INDEX_UNIQUE, ['boardid', 'collection', 'itemkey'])
+        ));
+        $this->assertEquals(2026120900, get_config('mod_miniapp', 'version'));
     }
 
     /**
@@ -118,6 +130,6 @@ final class upgrade_test extends \advanced_testcase {
         $other = $DB->insert_record('miniapp_grade', ['miniappid' => 1, 'userid' => 3, 'grade' => null]);
         $this->assertNull($DB->get_field('miniapp_grade', 'grade', ['id' => $other]));
         $this->assertEquals(0, $DB->get_field('miniapp_grade', 'released', ['id' => $other]));
-        $this->assertEquals(2026120803, get_config('mod_miniapp', 'version'));
+        $this->assertEquals(2026120900, get_config('mod_miniapp', 'version'));
     }
 }

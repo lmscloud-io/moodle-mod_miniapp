@@ -424,4 +424,121 @@ final class provider_test extends \core_privacy\tests\provider_testcase {
         provider::delete_data_for_all_users_in_context($this->cm2->context);
         $this->assertEquals([$this->cm1->instance], $DB->get_fieldset('miniapp_grade', 'miniappid', []));
     }
+
+    /**
+     * The items on a board are found through their creator, their last author, the moderator who hid them and the log;
+     * deleting a user takes the user off them and keeps them, also when the backend of the activity is missing
+     */
+    public function test_board_data(): void {
+        global $DB;
+        $generator = $this->getDataGenerator();
+        $a = $generator->create_and_enrol($this->course, 'student');
+        $b = $generator->create_and_enrol($this->course, 'student');
+        $t = $generator->create_and_enrol($this->course, 'teacher');
+        $miniapp = $generator->create_module('miniapp', ['course' => $this->course->id]);
+        $missing = $generator->create_module('miniapp', ['course' => $this->course->id]);
+        $DB->set_field('miniapp', 'backend', 'nosuchbackend', ['id' => $missing->id]);
+        $cm = get_fast_modinfo($this->course->id)->get_cm($miniapp->cmid);
+        $cmmissing = get_fast_modinfo($this->course->id)->get_cm($missing->cmid);
+        $items = [];
+        foreach ([$cm, $cmmissing] as $activity) {
+            submissions::prepare_shared($activity, $a->id);
+            $write = fn(string $key, \stdClass $user, string $text, string $action, int $time) => \mod_miniapp\boards::change(
+                $activity,
+                0,
+                function (\mod_miniapp\board_change $change) use ($key, $user, $text, $action, $time) {
+                    $item = $change->save_item('notes', $key, ['text' => $text], $user->id);
+                    $change->add_log($item->id, 'notes', $user->id, $action, $time, ['text' => $text]);
+                    return $item;
+                }
+            );
+            $k1 = $write('k1', $a, 'by a', 'create', 100);
+            get_file_storage()->create_file_from_string(['contextid' => $activity->context->id, 'component' => 'mod_miniapp',
+                'filearea' => constants::ITEM_FILEAREA, 'itemid' => $k1->id, 'filepath' => '/', 'filename' => 'k1.txt',
+                'userid' => $a->id], 'k1');
+            $write('k1', $b, 'by b', 'update', 200);
+            $k2 = $write('k2', $a, 'two', 'create', 300);
+            \mod_miniapp\boards::change($activity, 0, fn(\mod_miniapp\board_change $change) => $change->set_state(
+                $k2,
+                constants::ITEM_HIDDEN,
+                $t->id
+            ));
+            $items[$activity->id] = [$k1->id, $k2->id];
+        }
+        $this->setAdminUser();
+        \mod_miniapp\grades::save($cm, [['userid' => $a->id, 'grade' => 0.5]]);
+        [$k1, $k2] = $items[$cm->id];
+
+        foreach ([$a, $b, $t] as $user) {
+            $this->assertEqualsCanonicalizing(
+                [$cm->context->id, $cmmissing->context->id],
+                provider::get_contexts_for_userid($user->id)->get_contextids()
+            );
+        }
+        $userlist = new userlist($cm->context, 'mod_miniapp');
+        provider::get_users_in_context($userlist);
+        $this->assertEqualsCanonicalizing([$a->id, $b->id, $t->id, get_admin()->id], $userlist->get_userids());
+
+        // The export of the creator has both items with the file and the log; the moderator's has the hidden item.
+        $itemspath = get_string('privacy:items', 'mod_miniapp');
+        $logpath = [get_string('privacy:log', 'mod_miniapp'), 'notes'];
+        $this->export_context_data_for_user($a->id, $cm->context, 'mod_miniapp');
+        $writer = writer::with_context($cm->context);
+        $exported = $writer->get_data([$itemspath, 'notes', $k1]);
+        $this->assertEquals((object)['text' => 'by b'], $exported->data);
+        $this->assertSame(['active', 'Yes', 'No', 'No'], [$exported->state, $exported->createdbyyou, $exported->lastwrittenbyyou,
+            $exported->statechangedbyyou]);
+        $this->assertSame(['k1.txt'], array_keys($writer->get_files([$itemspath, 'notes', $k1])));
+        $this->assertSame('hidden', $writer->get_data([$itemspath, 'notes', $k2])->state);
+        $log = $writer->get_data($logpath)->entries;
+        $this->assertSame(['create', 'create'], array_column($log, 'action'));
+        $this->assertEquals([(object)['text' => 'by a'], (object)['text' => 'two']], array_column($log, 'data'));
+        writer::reset();
+        $this->export_context_data_for_user($t->id, $cm->context, 'mod_miniapp');
+        $writer = writer::with_context($cm->context);
+        $this->assertSame(['hidden', 'No', 'Yes'], [$writer->get_data([$itemspath, 'notes', $k2])->state,
+            $writer->get_data([$itemspath, 'notes', $k2])->createdbyyou,
+            $writer->get_data([$itemspath, 'notes', $k2])->statechangedbyyou]);
+        $this->assertEmpty($writer->get_data([$itemspath, 'notes', $k1]));
+        $this->assertEmpty($writer->get_data($logpath));
+
+        // Deleting the creator keeps the items, the file and the log, without the user.
+        provider::delete_data_for_user(new approved_contextlist($a, 'mod_miniapp', [$cm->context->id,
+            $cmmissing->context->id]));
+        foreach ([$cm, $cmmissing] as $activity) {
+            [$k1, $k2] = $items[$activity->id];
+            $item1 = $DB->get_record('miniapp_item', ['id' => $k1]);
+            $item2 = $DB->get_record('miniapp_item', ['id' => $k2]);
+            $this->assertEquals([0, $b->id, 0, 0, $t->id], [$item1->creatorid, $item1->authorid, $item2->creatorid,
+                $item2->authorid, $item2->stateuserid]);
+            $this->assertEquals([0, $b->id, 0], $DB->get_fieldset_select(
+                'miniapp_itemlog',
+                'userid',
+                'miniappid = ? ORDER BY id',
+                [$activity->instance]
+            ));
+            $this->assertSame(['{"text":"by a"}', '{"text":"by b"}', '{"text":"two"}'], $DB->get_fieldset_select(
+                'miniapp_itemlog',
+                'data',
+                'miniappid = ? ORDER BY id',
+                [$activity->instance]
+            ));
+            $file = get_file_storage()->get_file(
+                $activity->context->id,
+                'mod_miniapp',
+                constants::ITEM_FILEAREA,
+                $k1,
+                '/',
+                'k1.txt'
+            );
+            $this->assertNull($file->get_userid());
+            $this->assertFalse($DB->record_exists('miniapp_submission', ['miniappid' => $activity->instance]));
+        }
+        $this->assertFalse($DB->record_exists('miniapp_grade', ['miniappid' => $cm->instance]));
+        $this->assertEqualsCanonicalizing(
+            [$cm->context->id, $cmmissing->context->id],
+            provider::get_contexts_for_userid($t->id)->get_contextids()
+        );
+        $this->assertEmpty(provider::get_contexts_for_userid($a->id)->get_contextids());
+    }
 }

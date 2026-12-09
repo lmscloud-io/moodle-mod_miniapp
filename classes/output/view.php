@@ -98,6 +98,7 @@ class view implements \core\output\named_templatable, \renderable {
         $content = (string)($this->view === constants::VIEW_TEACHER ? $this->miniapp->teachercontent : $this->miniapp->content);
         $hascontent = trim($content) !== '';
         $nonce = random_string(32);
+        $pagemoduleoptions = $hascontent ? $backend->get_page_module_options($this->cm, $this->view) : [];
         $initdata = $hascontent ? $backend->get_init_data($this->cm, $this->view) : null;
         // The page records for the app, which cannot use the camera or the microphone in its frame.
         [$uploadlimit, $uploaderror] = [0, ''];
@@ -111,6 +112,8 @@ class view implements \core\output\named_templatable, \renderable {
         $config = [
             'cmid' => $this->cm->id,
             'view' => $this->view,
+            'groupid' => $hascontent ? $backend->get_page_group($this->cm) : 0,
+            'pagemoduleoptions' => $pagemoduleoptions,
             'nonce' => $nonce,
             'interval' => constants::BRIDGE_INTERVAL,
             'autoheight' => $autoheight,
@@ -129,6 +132,7 @@ class view implements \core\output\named_templatable, \renderable {
             'views' => $views,
             'note' => $note,
             'groupselector' => $groupselector,
+            'unavailable' => $this->get_unavailable_notice($backend),
             'hascontent' => $hascontent,
             'content' => self::escape_attribute(bridge::inject(files::rewrite_urls($content, $this->cm), $nonce)),
             'config' => self::escape_attribute(json_encode($config)),
@@ -138,6 +142,20 @@ class view implements \core\output\named_templatable, \renderable {
             'height' => $autoheight ? constants::INITIAL_HEIGHT : $height,
             'title' => $this->cm->get_formatted_name(),
         ];
+    }
+
+    /**
+     * Why the backend of the activity is not available on this site, for the users who can edit the activity
+     *
+     * @param backend $backend
+     * @return string the notice, empty if the backend is available or the user cannot edit the activity
+     */
+    protected function get_unavailable_notice(backend $backend): string {
+        $reason = $backend::get_unavailable_reason();
+        if ($reason === null || !has_capability('moodle/course:manageactivities', $this->cm->context)) {
+            return '';
+        }
+        return get_string('backendnotavailablenotice', 'mod_miniapp', $reason);
     }
 
     /**

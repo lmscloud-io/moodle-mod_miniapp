@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Chat</title>
+<!--
+A chat for the Collaboration backend, for the student and the teacher view. Configuration:
+{"collections": [{"id": "messages", "fields": {"text": {"type": "text", "limit": 500}},
+  "write": ["participants", "contributors"], "ratelimit": {"count": 5, "seconds": 10}, "visible": ["text", "author"]}]}
+-->
+<style>
+body { font-family: system-ui, sans-serif; margin: 0; padding: 1rem; }
+main { max-width: 40rem; margin: 0 auto; }
+#messages { list-style: none; padding: 0; }
+#messages li { padding: .25rem 0; border-bottom: 1px solid #ccc; }
+.hidden { font-style: italic; opacity: .7; }
+#error { color: #b00020; }
+:root[data-colourmode="dark"] { color-scheme: dark; background: #1d2125; color: #e6e6e6; }
+:root[data-colourmode="dark"] #error { color: #ff8a80; }
+</style>
+</head>
+<body>
+<main>
+<p id="status">Loading</p>
+<p id="error" role="alert"></p>
+<ul id="messages"></ul>
+<form id="send" hidden>
+  <label for="text">Message</label>
+  <input id="text" maxlength="500" autocomplete="off">
+  <button>Send</button>
+</form>
+<p id="tools" hidden>
+  <button id="lock" type="button" hidden></button>
+  <button id="clear" type="button" hidden>Clear the chat</button>
+</p>
+<p id="mygrade" hidden></p>
+<section id="grades" hidden>
+  <h2>Grades</h2>
+  <table>
+    <thead><tr><th>Student</th><th>Messages</th><th>Grade</th><th>Comment</th><th>State</th><th></th></tr></thead>
+    <tbody></tbody>
+  </table>
+</section>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const COLLECTION = 'messages';
+const items = new Map();
+let data = null;
+
+const showError = (error) => {
+    $('error').textContent = error ? error.message : '';
+};
+
+const call = (action, args) => {
+    showError(null);
+    return miniapp.call(action, args).catch((error) => {
+        showError(error);
+        throw error;
+    });
+};
+
+const put = (item) => {
+    if (item.collection !== COLLECTION) {
+        return;
+    }
+    if (item.deleted && !item.hidden) {
+        items.delete(item.id);
+    } else {
+        items.set(item.id, item);
+    }
+};
+
+const element = (tag, text) => {
+    const node = document.createElement(tag);
+    if (text !== undefined) {
+        node.textContent = text;
+    }
+    return node;
+};
+
+const button = (text, onclick) => {
+    const node = element('button', text);
+    node.type = 'button';
+    node.addEventListener('click', onclick);
+    return node;
+};
+
+const renderMessages = () => {
+    const list = $('messages');
+    list.replaceChildren();
+    [...items.values()].sort((a, b) => a.id - b.id).forEach((item) => {
+        const li = element('li');
+        if (!item.values) {
+            li.textContent = 'Hidden by a moderator';
+            li.className = 'hidden';
+        } else {
+            li.textContent = (item.author ? item.author.name : 'A former participant') + ': ' + (item.values.text || '');
+            if (item.hidden) {
+                li.className = 'hidden';
+                li.append(' (hidden)');
+            }
+            if (data.can.hide) {
+                const action = item.hidden ? 'unhide' : 'hide';
+                li.append(' ', button(item.hidden ? 'Show' : 'Hide', () => {
+                    call(action, {collection: COLLECTION, id: item.id}).then((result) => {
+                        put(result);
+                        render();
+                    }).catch(() => null);
+                }));
+            }
+        }
+        list.append(li);
+    });
+};
+
+const renderGrades = () => {
+    const tbody = $('grades').querySelector('tbody');
+    tbody.replaceChildren();
+    data.students.forEach((student) => {
+        const tr = element('tr');
+        tr.append(element('td', student.fullname));
+        tr.append(element('td', String(student.counts[COLLECTION].writes)));
+        const grade = element('input');
+        grade.type = 'number';
+        grade.min = 0;
+        grade.max = data.maxgrade;
+        grade.step = 'any';
+        grade.id = 'grade' + student.userid;
+        grade.value = student.grade === null ? '' : String(student.grade);
+        const gradelabel = element('label', 'Grade for ' + student.fullname);
+        gradelabel.htmlFor = grade.id;
+        const comment = element('input');
+        comment.id = 'comment' + student.userid;
+        comment.maxLength = 5000;
+        comment.value = student.comment || '';
+        const commentlabel = element('label', 'Comment for ' + student.fullname);
+        commentlabel.htmlFor = comment.id;
+        const gradecell = element('td');
+        gradecell.append(gradelabel, ' ', grade);
+        const commentcell = element('td');
+        commentcell.append(commentlabel, ' ', comment);
+        tr.append(gradecell, commentcell);
+        let state = 'Not graded';
+        if (student.overridden) {
+            state = 'Overridden in the gradebook';
+        } else if (student.grade !== null) {
+            state = student.released ? 'Released' : 'Draft';
+        }
+        tr.append(element('td', state));
+        const actions = element('td');
+        const save = (entry) => call('setgrades', {grades: [Object.assign({userid: student.userid}, entry)]})
+            .then((result) => {
+                data.students = result.students;
+                renderGrades();
+            }).catch(() => null);
+        actions.append(button('Save', () => save({
+            grade: grade.value === '' ? null : Number(grade.value),
+            comment: comment.value.trim() === '' ? null : comment.value,
+        })));
+        if (student.grade !== null) {
+            actions.append(' ', button(student.released ? 'Unrelease' : 'Release',
+                () => save({released: !student.released})));
+        }
+        tr.append(actions);
+        tbody.append(tr);
+    });
+    $('grades').hidden = !data.cangrade || data.maxgrade <= 0;
+};
+
+const renderGrade = () => {
+    const grade = data.overallgrade;
+    const node = $('mygrade');
+    node.hidden = !data.can.participate || data.students !== undefined;
+    if (grade && grade.grade !== null) {
+        node.textContent = 'Your grade: ' + grade.grade + ' of ' + grade.maxgrade + (grade.comment ? '. ' + grade.comment : '');
+    } else {
+        node.textContent = 'No grade yet';
+    }
+};
+
+const render = () => {
+    if (data.nogroup) {
+        $('status').textContent = 'You are not in a group, so you cannot take part in the chat.';
+    } else if (data.noboard) {
+        $('status').textContent = 'Select a group to see its chat.';
+    } else if (data.locked) {
+        $('status').textContent = 'The chat is locked.';
+    } else {
+        $('status').textContent = data.live ? 'Chat' : 'Chat (reload the page for new messages)';
+    }
+    renderMessages();
+    $('send').hidden = data.noboard || data.locked || !data.can.write.includes(COLLECTION);
+    $('lock').hidden = data.noboard || !data.can.lock;
+    $('lock').textContent = data.locked ? 'Unlock the chat' : 'Lock the chat';
+    $('clear').hidden = data.noboard || !data.can.clear;
+    $('tools').hidden = $('lock').hidden && $('clear').hidden;
+    renderGrade();
+    if (data.students) {
+        renderGrades();
+    }
+};
+
+$('send').addEventListener('submit', (event) => {
+    event.preventDefault();
+    const text = $('text').value.trim();
+    if (text === '') {
+        return;
+    }
+    call('write', {collection: COLLECTION, values: {text}}).then((item) => {
+        $('text').value = '';
+        put(item);
+        render();
+    }).catch(() => null);
+});
+
+$('lock').addEventListener('click', () => {
+    call('lock', {locked: !data.locked}).then((result) => {
+        data.locked = result.locked;
+        render();
+    }).catch(() => null);
+});
+
+$('clear').addEventListener('click', () => {
+    call('clear', {collection: COLLECTION}).then(() => {
+        items.clear();
+        render();
+    }).catch(() => null);
+});
+
+miniapp.on('changes', ({items: changed, deleted, cleared, locked}) => {
+    if (!data) {
+        return;
+    }
+    if (cleared.includes(COLLECTION)) {
+        items.clear();
+    }
+    deleted.forEach(put);
+    changed.forEach(put);
+    data.locked = locked;
+    render();
+});
+
+miniapp.ready().then(async(initial) => {
+    data = initial;
+    if (!data.noboard) {
+        data.collections[COLLECTION].items.forEach(put);
+        if (data.can.viewall) {
+            // The initial data has the active items only: read the hidden ones too.
+            const result = await call('read', {collection: COLLECTION, deleted: true, limit: 200}).catch(() => null);
+            (result ? result.items : []).forEach(put);
+        }
+    }
+    render();
+});
+</script>
+</body>
+</html>

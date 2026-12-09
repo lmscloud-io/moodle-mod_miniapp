@@ -33,10 +33,11 @@ import Ajax from 'core/ajax';
  * @param {Object} frame The mini app, see backend::get_page_module()
  * @param {number} frame.cmid Course module id
  * @param {string} frame.view The view that displays the app, student or teacher
+ * @param {number} frame.groupid The group of the page, see backend::get_page_group()
  * @param {number} frame.interval Minimum time between two requests, in ms
  * @returns {Function} Takes the action and the data of a call, returns a promise of its result
  */
-export const init = ({cmid, view, interval}) => {
+export const init = ({cmid, view, groupid, interval}) => {
     const queue = [];
     let lastsent = 0;
     let timer = null;
@@ -52,6 +53,7 @@ export const init = ({cmid, view, interval}) => {
             args: {
                 cmid,
                 view,
+                groupid,
                 calls: batch.map((call) => ({action: call.action, data: call.data})),
             },
         }])[0];
