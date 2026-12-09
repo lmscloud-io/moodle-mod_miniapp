@@ -192,3 +192,20 @@ Feature: Students work together on the board of a mini app, and teachers moderat
     And I should see "Cancelled by the user."
     And I switch to the main frame
     And I log out
+
+  @javascript
+  Scenario: The app shows the profile pictures of the authors, or the default picture
+    Given the following "activities" exist:
+      | activity | name     | course | section | backend       | backendconfig                                                                                           | content                                                                                                                                                                                                                                                                                                                                                                       |
+      | miniapp  | Pictures | C1     | 1       | collaboration | {"collections": [{"id": "notes", "fields": {"text": {"type": "text"}}, "visible": ["text", "author"]}]} | <ul id="list"></ul><script>miniapp.ready().then((data) => data.collections.notes.items.forEach((item) => { const li = document.createElement('li'); const img = new Image(); img.alt = item.author.name; img.onload = () => li.append('Picture of ' + item.author.name + ' shown'); img.src = miniapp.userpicture(item.author.id, 'f2'); li.append(img); document.getElementById('list').append(li); }));</script> |
+    And the user "student1" has the profile picture "mod/miniapp/backend/collaboration/tests/fixtures/oak.png"
+    And "student1" writes in the collection "notes" of the mini app "Pictures":
+      | text | With a picture |
+    And "student2" writes in the collection "notes" of the mini app "Pictures":
+      | text | Without a picture |
+    When I am on the "Pictures" "miniapp activity" page logged in as "teacher1"
+    And I switch to "mod_miniapp-frame" class iframe
+    Then I should see "Picture of Sam Student shown"
+    And I should see "Picture of Sue Second shown"
+    And I switch to the main frame
+    And I log out

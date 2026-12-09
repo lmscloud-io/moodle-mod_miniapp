@@ -31,6 +31,21 @@ use Behat\Mink\Exception\ExpectationException;
  */
 class behat_miniappbackend_collaboration extends behat_base {
     /**
+     * Gives a user a profile picture
+     *
+     * @Given the user :username has the profile picture :filepath
+     * @param string $username
+     * @param string $filepath path of an image from the root of the site
+     */
+    public function user_has_profile_picture(string $username, string $filepath): void {
+        global $CFG, $DB;
+        require_once($CFG->libdir . '/gdlib.php');
+        $user = $DB->get_record('user', ['username' => $username], '*', MUST_EXIST);
+        $picture = process_new_icon(\context_user::instance($user->id), 'user', 'icon', 0, $CFG->dirroot . '/' . $filepath);
+        $DB->set_field('user', 'picture', $picture, ['id' => $user->id]);
+    }
+
+    /**
      * Writes an item as a user on the board of a mini app without group mode, as the app of that user would
      *
      * Each row of the table is a field and its value. A value that is JSON, such as a number, is decoded; any other

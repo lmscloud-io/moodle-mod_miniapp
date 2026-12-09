@@ -16,6 +16,7 @@
 
 namespace mod_miniapp\output;
 
+use mod_miniapp\app_files;
 use mod_miniapp\backend;
 use mod_miniapp\constants;
 
@@ -31,7 +32,8 @@ use mod_miniapp\constants;
  */
 final class view_test extends \advanced_testcase {
     /**
-     * The frame gets the app and the bridge gets its configuration exactly as they are, entities included
+     * The frame gets the app and the bridge gets its configuration exactly as they are, entities included, with the
+     * base of the URLs of user pictures
      */
     public function test_attributes_keep_entities(): void {
         global $DB, $PAGE;
@@ -57,6 +59,11 @@ final class view_test extends \advanced_testcase {
         $this->assertStringEndsWith('<p>App</p>' . $script, $frame->getAttribute('srcdoc'));
         $bridgeconfig = json_decode($frame->getAttribute('data-config'), true);
         $this->assertSame($text, $bridgeconfig['initdata']['questions'][0]['display']['text']);
+        $this->assertSame(
+            \moodle_url::make_file_url('/mod/miniapp/file.php', '/' . $cm->id . '/' . app_files::get_key($cm) . '/user/')
+                ->out(false),
+            $bridgeconfig['userpictureurl']
+        );
     }
 
     /**

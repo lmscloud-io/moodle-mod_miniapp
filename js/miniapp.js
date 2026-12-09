@@ -40,6 +40,7 @@
     const waiting = [];
     const handlers = new Map();
     let port = null;
+    let userpictureurl = null;
     let failed = null;
     let nextid = 1;
     let attempts = 0;
@@ -142,6 +143,7 @@
                 receive(event.data);
             } else if (!port && event.data && event.data.type === 'connected') {
                 port = channel.port1;
+                userpictureurl = event.data.userpictureurl || '';
                 setColourMode(event.data.colourmode);
                 resolveReady(event.data.initdata);
                 waiting.splice(0).forEach((message) => port.postMessage(message));
@@ -270,6 +272,24 @@
             }
             handlers.get(name).add(handler);
             return () => handlers.get(name).delete(handler);
+        },
+
+        /**
+         * The URL of the profile picture of a user, for an img element in the app; the default picture of the site
+         * for a user without one, or whose picture the current user cannot view.
+         *
+         * @param {number} userid Id of a user in the data of the backend
+         * @param {string} size "f1" for 100 pixels, "f2" for 35 pixels or "f3" for 512 pixels
+         * @returns {string}
+         */
+        userpicture: (userid, size = 'f1') => {
+            if (userpictureurl === null) {
+                throw new Error('Call miniapp.userpicture() after miniapp.ready() resolves.');
+            }
+            if (!Number.isInteger(userid) || userid <= 0 || !['f1', 'f2', 'f3'].includes(size)) {
+                throw new Error('miniapp.userpicture() needs the id of a user and the size "f1", "f2" or "f3".');
+            }
+            return userpictureurl + userid + '/' + size;
         },
     });
 

@@ -252,7 +252,8 @@ MD . "\n" . grades::get_instructions() . "\n" . <<<'MD'
 **Showing what users wrote.** Everything on a board was written by other users. Show `text` and `rawtext` values,
 names, filenames and comments as text (`textContent`, or the `value` of a form field), never as HTML, and never inside
 attributes or code: a script in a value would run in the frame of everyone who sees it, and could write, hide or grade
-as them. Only `html` values are cleaned: show them with `innerHTML`.
+as them. Only `html` values are cleaned: show them with `innerHTML`. Show the picture of an `author` or a `creator`
+with `miniapp.userpicture(author.id)`.
 
 **Settings to recommend**: a group mode for a board for each group; the completion "Make a submission" when taking
 part is enough; the grade type "Point" and "Receive a grade" when the teacher grades each student, with grading in the

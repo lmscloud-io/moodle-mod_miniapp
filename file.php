@@ -61,6 +61,22 @@ define('USER_KEY_LOGIN', true);
 $cm = files::require_key_login($script, (int)$cmid, clean_param($key, PARAM_ALPHANUM));
 $context = $cm->context;
 
+if ($appfile && str_starts_with($path, 'user/')) {
+    // A user picture: "user/USERID/SIZE", see app_files::get_user_picture(); the URL has no revision.
+    $parts = explode('/', $path);
+    if (count($parts) !== 3 || !ctype_digit($parts[1]) || !in_array($parts[2], app_files::USER_PICTURE_SIZES, true)) {
+        send_file_not_found();
+    }
+    header('Content-Security-Policy: sandbox');
+    header('X-Content-Type-Options: nosniff');
+    $options = ['cacheability' => 'private'];
+    if ($picture = app_files::get_user_picture((int)$parts[1], $parts[2])) {
+        send_stored_file($picture, HOURSECS, 0, false, $options);
+    }
+    $image = theme_config::load($CFG->theme)->resolve_image_location('u/' . $parts[2], 'moodle', null);
+    send_file($image, basename($image), HOURSECS, 0, false, false, '', false, $options);
+}
+
 $file = $appfile ? app_files::get_served_file($cm, $path) : files::get_file($context, substr($path, strlen($prefix)));
 if (!$file) {
     send_file_not_found();

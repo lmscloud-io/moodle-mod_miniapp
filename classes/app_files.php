@@ -29,6 +29,9 @@ namespace mod_miniapp;
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class app_files {
+    /** @var string[] The sizes of the user pictures that file.php serves, as core names them: 100, 35 and 512 pixels */
+    public const USER_PICTURE_SIZES = ['f1', 'f2', 'f3'];
+
     /**
      * The files of a record, such as an attempt
      *
@@ -226,6 +229,35 @@ class app_files {
         }
         $cache->set($cachekey, $key);
         return $key;
+    }
+
+    /**
+     * The profile picture of a user that file.php serves, under the rules of the site for the current user
+     *
+     * As pluginfile.php, it takes a picture of 100 pixels for one of 512 that the user does not have.
+     *
+     * @param int $userid
+     * @param string $size one of self::USER_PICTURE_SIZES
+     * @return \stored_file|null null for an unknown size, a user without a picture, or a picture that the current
+     *     user cannot view: file.php then serves the default picture of the theme
+     */
+    public static function get_user_picture(int $userid, string $size): ?\stored_file {
+        if (!in_array($size, self::USER_PICTURE_SIZES, true) || !\core\output\user_picture::allow_view($userid)) {
+            return null;
+        }
+        $context = \context_user::instance($userid, IGNORE_MISSING);
+        if (!$context) {
+            return null;
+        }
+        $fs = get_file_storage();
+        foreach ($size === 'f3' ? ['f3', 'f1'] : [$size] as $name) {
+            foreach (['png', 'jpg'] as $extension) {
+                if ($file = $fs->get_file($context->id, 'user', 'icon', 0, '/', $name . '.' . $extension)) {
+                    return $file;
+                }
+            }
+        }
+        return null;
     }
 
     /**

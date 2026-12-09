@@ -178,7 +178,7 @@ export const init = (frameid, pagemodule) => {
         port = event.ports[0];
         port.onmessage = receive;
         port.postMessage({type: 'connected', initdata: config.initdata, autoheight: config.autoheight,
-            colourmode: colourMode()});
+            colourmode: colourMode(), userpictureurl: config.userpictureurl});
         new MutationObserver(() => port.postMessage({type: 'colourmode', mode: colourMode()}))
             .observe(document.documentElement, {attributes: true, attributeFilter: ['data-bs-theme']});
     });

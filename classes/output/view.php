@@ -120,6 +120,8 @@ class view implements \core\output\named_templatable, \renderable {
             'initdata' => files::rewrite_urls_in_data($initdata, $this->cm),
             'uploadlimit' => $uploadlimit,
             'uploaderror' => $uploaderror,
+            'userpictureurl' => $hascontent ? \moodle_url::make_file_url('/mod/miniapp/file.php', '/' . $this->cm->id . '/'
+                . app_files::get_key($this->cm) . '/user/')->out(false) : '',
         ];
 
         return [

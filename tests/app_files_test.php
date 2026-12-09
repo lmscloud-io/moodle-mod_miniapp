@@ -204,6 +204,40 @@ final class app_files_test extends \advanced_testcase {
     }
 
     /**
+     * The profile picture of a user, as core serves it to the current user: its size, or none for a user without a
+     * picture, an unknown size, or a picture that the site does not let the current user view
+     */
+    public function test_get_user_picture(): void {
+        global $CFG, $DB;
+        require_once($CFG->libdir . '/gdlib.php');
+        $this->resetAfterTest();
+        $user = $this->getDataGenerator()->create_user();
+        $other = $this->getDataGenerator()->create_user();
+        $image = $CFG->dirroot . '/lib/tests/fixtures/gd-logo.png';
+        $picture = process_new_icon(\context_user::instance($user->id), 'user', 'icon', 0, $image);
+        $DB->set_field('user', 'picture', $picture, ['id' => $user->id]);
+        $this->setUser($other);
+        foreach (app_files::USER_PICTURE_SIZES as $size) {
+            $filename = app_files::get_user_picture($user->id, $size)?->get_filename() ?? '';
+            $this->assertMatchesRegularExpression('/^' . $size . '\.(png|jpg)$/', $filename);
+        }
+        $this->assertNull(app_files::get_user_picture($user->id, 'f4'));
+        $this->assertNull(app_files::get_user_picture($other->id, 'f1'));
+        $this->assertNull(app_files::get_user_picture($other->id + 100, 'f1'));
+
+        // Behind a login, guests see no pictures, and a user without the capability only their own.
+        set_config('forceloginforprofileimage', 1);
+        $this->setGuestUser();
+        $this->assertNull(app_files::get_user_picture($user->id, 'f1'));
+        $role = $DB->get_field('role', 'id', ['shortname' => 'user']);
+        assign_capability('moodle/user:viewprofilepictures', CAP_PROHIBIT, $role, \context_system::instance(), true);
+        $this->setUser($other);
+        $this->assertNull(app_files::get_user_picture($user->id, 'f1'));
+        $this->setUser($user);
+        $this->assertNotNull(app_files::get_user_picture($user->id, 'f1'));
+    }
+
+    /**
      * A backend that accepts no files refuses uploads
      */
     public function test_upload_not_accepted(): void {

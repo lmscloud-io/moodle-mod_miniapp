@@ -221,7 +221,8 @@ so that neither `attemptsgrade` nor `grade` changes it. A released `grade` repla
 show the grades, which one counts, which grades are drafts and which are overridden. Each attempt has `userid`,
 `fullname` and the full review (score, marks, correct answers and feedback), and a finished one `needsgrading`,
 `comment`, `grader` (the full name of the last teacher who graded it, or null) and `timegraded`. File answers come
-as in the student view: show them the same way.
+as in the student view: show them the same way. Show the picture of a student or of the user of an attempt with
+`miniapp.userpicture(userid)`.
 An attempt that needs grading and has a `grader` is being graded: the student can no longer change it.
 `miniapp.call("results")` returns `{"participants", "students", "attempts", "stats", "cangrade", "maxgrade"}` again,
 for example for a refresh button, but not the questions: merge it into the data that `ready()` gave, with
