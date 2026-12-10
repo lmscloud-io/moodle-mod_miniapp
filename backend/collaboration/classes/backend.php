@@ -43,8 +43,12 @@ class backend extends \mod_miniapp\backend {
     /** @var int Largest limit of a read */
     public const READ_LIMIT_MAX = 1000;
 
-    /** @var array|null the ping after the calls of a request: groupid, seq and the channel of the open pages */
-    protected ?array $ping = null;
+    /** @var int Largest payload of a pushed change, in bytes; a larger change is sent as its number, and the pages sync */
+    public const PUSH_MAX_SIZE = 16384;
+
+    /** @var array[] the events of the changes of a request, in their order: groupid, the channel of the open pages, and
+     *     the payload, see change() */
+    protected array $pings = [];
 
     #[\Override]
     public static function get_instructions(): string {
@@ -166,11 +170,18 @@ a moderator" when `hidden` is true. `locked` is the state of the lock and `live`
 message may change only these two. A page that was too far behind gets every collection in `cleared`, then the newest
 items. The result of the user's own call comes back at once: apply it then. Keep the copy of an item with the higher
 `seq`: the result of a slow call can arrive after `changes` brought a newer version of the same item, and the same
-change can arrive twice.
+change can arrive twice. When both copies have the same `seq`, add the fields of the new copy to the one you have, and
+keep the fields that the new copy lacks: the result of a call has every entry of `visible`, and `changes` only those
+of `preloadfields`.
 
-**Live updates.** With `"live": "sync"`, the default, an open page gets every change within a few seconds. With
-`"live": "off"` it gets them only when the app calls `refresh`: use it for a board that people do not watch while
-others write, such as a noticeboard. A page does not update by itself while the board is locked, on a site without
+**Live updates.** With `"live": "sync"`, the default, an open page gets every change within a few seconds, and loads
+it with a request. With `"live": "push"`, the change itself reaches every open page within a second, without a
+request: use it for a board that many people change while they watch it, such as a chat, a pixel board or a drawing
+during a lesson. A push reaches every page that opened the board since its last lock, also of a user who has lost
+access meanwhile, so a push board always locks after `autolock`: 2 hours when the configuration names none, at most 9
+hours (32400). Do not use `push` for content that some users of the course must not read. With `"live": "off"` a page
+gets the changes only when the app calls `refresh`: use it for a board that people do not watch while others write,
+such as a noticeboard. A page does not update by itself while the board is locked, on a site without
 the plugin that sends the updates, and for guests: `live` is false then. Whenever `live` is false, show a button that
 calls `miniapp.call("refresh")`, also on a locked board: after an unlock, the other pages update only after a refresh.
 `autolock`, a number of seconds, locks the board that long after its first change, after the opening time of the
@@ -280,7 +291,8 @@ with `miniapp.userpicture(author.id)`.
 
 **Settings to recommend**: a group mode for a board for each group; the completion "Make a submission" when taking
 part is enough; the grade type "Point" and "Receive a grade" when the teacher grades each student, with grading in the
-teacher view.
+teacher view; for a `push` board, the opening and closing time of the lesson, or a teacher who locks the board after
+it.
 MD;
     }
 
@@ -440,7 +452,8 @@ MD;
     }
 
     /**
-     * Options for the page module: the board's sequence number and state, and the channel that the page is on
+     * Options for the page module: the board's sequence number and state, the channel that the page is on, and what
+     * the page needs to apply pushed changes
      *
      * A page that updates by itself subscribes to the board's channel here. A change between reading the board and
      * subscribing reaches the page with its first sync, a few seconds after it starts. A page without a board gets
@@ -448,20 +461,32 @@ MD;
      *
      * @param \cm_info $cm
      * @param string $view
-     * @return array seq, noboard, the state of get_state(), and hash (of the channel when the page is subscribed to it)
+     * @return array seq, noboard, the state of get_state(), hash (of the channel when the page is subscribed to it),
+     *     userid, viewall (whether the user reads what only teachers read) and mine (the ids of the collections whose
+     *     changes have "mine")
      */
     #[\Override]
     public function get_page_module_options(\cm_info $cm, string $view): array {
+        global $USER;
         $groupid = $this->get_page_group($cm);
+        $mine = array_filter(
+            $this->get_config()->collections,
+            fn($collection) => in_array(config::MINE, $collection->preloadfields, true)
+        );
+        $user = [
+            'userid' => (int)$USER->id,
+            'viewall' => has_capability('mod/miniapp:viewsubmissions', $cm->context),
+            'mine' => array_values(array_map(fn($collection) => $collection->id, $mine)),
+        ];
         if (!access::has_board($cm, $groupid)) {
-            return ['seq' => 0, 'noboard' => true, 'locked' => false, 'live' => false, 'channel' => null, 'timer' => null,
-                'hash' => null];
+            return ['seq' => 0, 'noboard' => true, 'locked' => false, 'live' => false, 'push' => false, 'channel' => null,
+                'timer' => null, 'board' => null, 'fileurl' => null, 'hash' => null] + $user;
         }
         $board = boards::get_board($cm->instance, $groupid);
         $state = $this->get_state($cm, $board);
         $hash = $state['live'] ? $this->get_realtime()->subscribe($cm, $groupid, $state['channel']) : null;
         $state['live'] = $hash !== null;
-        return ['seq' => (int)($board->seq ?? 0), 'noboard' => false] + $state + ['hash' => $hash];
+        return ['seq' => (int)($board->seq ?? 0), 'noboard' => false] + $state + ['hash' => $hash] + $user;
     }
 
     /**
@@ -469,17 +494,23 @@ MD;
      *
      * @param \cm_info $cm
      * @param \stdClass|null $board the row of the board, null before its first change
-     * @return array locked, live (whether the page can update by itself: see is_live()), channel (the details of the
-     *     board's channel, see realtime::get_details()) and timer (the seconds until the clock locks or opens the
-     *     board, or null, see boards::next_clock_change())
+     * @return array locked, live (whether the page can update by itself: see is_live()), push (whether the events
+     *     carry the changes, see get_push()), channel (the details of the board's channel, see realtime::get_details()),
+     *     timer (the seconds until the clock locks or opens the board, or null, see boards::next_clock_change()), board
+     *     (the id of the board, null before its first change) and fileurl (the URL that replaces the placeholder in
+     *     pushed changes, with the key of the user, see files::store_urls(); null without push)
      */
     protected function get_state(\cm_info $cm, ?\stdClass $board): array {
         $locked = $this->is_locked($board);
+        $push = $this->get_config()->live === config::LIVE_PUSH;
         return [
             'locked' => $locked,
             'live' => !$locked && $this->is_live(),
+            'push' => $push,
             'channel' => realtime::get_details($this->miniapp, $cm, $board),
             'timer' => boards::next_clock_change($this->miniapp, $board, $this->get_config()->autolock),
+            'board' => $board ? (int)$board->id : null,
+            'fileurl' => $push ? files::get_base_url($cm) : null,
         ];
     }
 
@@ -783,7 +814,7 @@ MD;
     #[\Override]
     public function handle_calls(\cm_info $cm, string $view, array $calls, int $groupid = 0): array {
         $access = null;
-        $this->ping = null;
+        $this->pings = [];
         $results = [];
         foreach ($calls as $call) {
             try {
@@ -803,9 +834,17 @@ MD;
                 $results[] = ['error' => $e->getMessage()];
             }
         }
-        if ($this->ping !== null) {
-            ['groupid' => $pinggroupid, 'seq' => $seq, 'channel' => $channel] = $this->ping;
-            $this->get_realtime()->notify($cm, $pinggroupid, $channel, ['seq' => $seq]);
+        $pings = $this->pings;
+        if ($this->get_config()->live !== config::LIVE_PUSH) {
+            // The pages load the changes: the last number on each channel is enough.
+            $pings = [];
+            foreach ($this->pings as $ping) {
+                unset($pings[$ping['channel']]);
+                $pings[$ping['channel']] = $ping;
+            }
+        }
+        foreach ($pings as ['groupid' => $pinggroupid, 'channel' => $channel, 'payload' => $payload]) {
+            $this->get_realtime()->notify($cm, $pinggroupid, $channel, $payload);
         }
         return $results;
     }
@@ -1352,11 +1391,11 @@ MD;
     }
 
     /**
-     * Changes the board in one transaction, see boards::change(), and keeps the ping of the change for the open pages
+     * Changes the board in one transaction, see boards::change(), and keeps the event of the change for the open pages
      *
-     * The ping goes to the channel that the pages were on before the change, so that a lock is the last event there.
+     * The event goes to the channel that the pages were on before the change, so that a lock is the last event there.
      * A board that was locked before the change has no open pages to tell: an unlock is not published, and neither
-     * is a change of a locked board, such as hiding an item.
+     * is a change of a locked board, such as hiding an item. handle_calls() sends the events after the calls.
      *
      * @param \cm_info $cm
      * @param int $groupid
@@ -1365,14 +1404,60 @@ MD;
      */
     protected function change(\cm_info $cm, int $groupid, callable $callback): mixed {
         return boards::change($cm, $groupid, function (board_change $change) use ($cm, $groupid, $callback) {
-            $open = !$this->is_locked($change->board) && $this->get_config()->live !== config::LIVE_OFF;
+            $live = $this->get_config()->live;
+            $open = !$this->is_locked($change->board) && $live !== config::LIVE_OFF;
             $channel = realtime::get_details($this->miniapp, $cm, $change->board);
             $result = $callback($change);
             if ($open) {
-                $this->ping = ['groupid' => $groupid, 'seq' => (int)$change->board->seq, 'channel' => $channel];
+                $payload = $live === config::LIVE_PUSH ? $this->get_push($cm, $change)
+                    : ['seq' => (int)$change->board->seq];
+                $this->pings[] = ['groupid' => $groupid, 'channel' => $channel, 'payload' => $payload];
             }
             return $result;
         });
+    }
+
+    /**
+     * The payload of a pushed change: the change as every user on the board reads it, see items::export_push()
+     *
+     * It is built in the transaction, from the rows that the change wrote. A payload larger than PUSH_MAX_SIZE is
+     * only the number, and the pages sync.
+     *
+     * @param \cm_info $cm
+     * @param board_change $change
+     * @return array seq; and items and deleted (\stdClass of collection id => items), cleared (collection ids),
+     *     locked and timer, as in a sync answer, see get_changes() and get_state()
+     */
+    protected function get_push(\cm_info $cm, board_change $change): array {
+        $config = $this->get_config();
+        $seq = (int)$change->board->seq;
+        $bycollection = [];
+        foreach ($change->get_written() as $item) {
+            $bycollection[$item->collection][] = $item;
+        }
+        $items = new \stdClass();
+        $deleted = new \stdClass();
+        foreach ($bycollection as $id => $records) {
+            if (!$collection = $config->get_collection((string)$id)) {
+                continue;
+            }
+            foreach (items::export_push($cm, $collection, $records) as $export) {
+                if (empty($export['deleted'])) {
+                    $items->{$id}[] = $export;
+                } else {
+                    $deleted->{$id}[] = $export;
+                }
+            }
+        }
+        $payload = [
+            'seq' => $seq,
+            'items' => $items,
+            'deleted' => $deleted,
+            'cleared' => $change->get_cleared(),
+            'locked' => $this->is_locked($change->board),
+            'timer' => boards::next_clock_change($this->miniapp, $change->board, $config->autolock),
+        ];
+        return strlen(json_encode($payload)) > self::PUSH_MAX_SIZE ? ['seq' => $seq] : $payload;
     }
 
     /**

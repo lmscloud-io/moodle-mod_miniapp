@@ -134,6 +134,7 @@ export const init = (frameid, pagemodule) => {
         groupid: config.groupid || 0,
         interval: config.interval,
         options: config.pagemoduleoptions || {},
+        initdata: config.initdata,
         post: (name, data) => {
             if (!port) {
                 return false;

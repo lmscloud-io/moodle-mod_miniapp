@@ -46,6 +46,7 @@ $string['collectionunknownkey'] = 'unknown key "{$a->key}". The allowed keys are
 $string['collectionvisible'] = '"visible" is required: a list of different fields, with "author", "creator", "mine", "timecreated" and "timemodified" where the app uses them.';
 $string['collectionwrite'] = '"write" must be a non-empty list of different entries: "participants", "contributors".';
 $string['configautolock'] = '"autolock" must be a number of seconds from 0 to {$a}.';
+$string['configautolockpush'] = 'With "live": "push", "autolock" must be a number of seconds from 1 to {$a}: a push reaches a user who lost access until the board locks.';
 $string['configcollection'] = 'Collection {$a->collection}: {$a->error}';
 $string['configcollections'] = '"collections" must be a list of collections.';
 $string['configinitialdata'] = 'The initial data could have {$a->size} characters, more than {$a->max}: lower "preload" or the "limit" of the preloaded text fields, or leave fields out with "preloadfields".';

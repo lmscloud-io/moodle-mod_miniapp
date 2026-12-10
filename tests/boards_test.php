@@ -333,6 +333,28 @@ final class boards_test extends \advanced_testcase {
     }
 
     /**
+     * A change knows the items that it wrote, as it stored them last, and the collections that it cleared, which drop
+     * the items written before
+     */
+    public function test_written_and_cleared(): void {
+        $this->resetAfterTest();
+        $cm = $this->create_activity();
+        [$written, $cleared] = boards::change($cm, 0, function (board_change $change) {
+            $note = $change->save_item('notes', 'k1', ['t' => 'a'], 5);
+            $vote = $change->save_item('votes', 'v1', ['v' => 1], 5);
+            $change->save_item('votes', 'v1', ['v' => 2], 5);
+            $change->set_state($vote, constants::ITEM_HIDDEN, 6);
+            $change->clear('notes');
+            $change->clear('notes');
+            return [$change->get_written(), $change->get_cleared()];
+        });
+        $this->assertSame(['notes'], $cleared);
+        $this->assertCount(1, $written);
+        $this->assertEquals(['votes', constants::ITEM_HIDDEN, 1], [$written[0]->collection, $written[0]->state,
+            $written[0]->seq]);
+    }
+
+    /**
      * A page that is too far behind gets the whole board: after more than 500 changed items, or after a purge of
      * markers it has not seen
      */

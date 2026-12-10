@@ -39,6 +39,11 @@ final class live_test extends \advanced_testcase {
     /** @var string A configuration with one collection */
     const CONFIG = '{"collections": [{"id": "notes", "fields": {"t": {"type": "text"}}, "edit": "any", "visible": ["t"]}]}';
 
+    /** @var string A push board: a field that only teachers read, files, the author and "mine" */
+    const PUSH_CONFIG = '{"live": "push", "collections": [{"id": "notes", "fields": {"t": {"type": "text", "limit": 20000}, ' .
+        '"secret": {"type": "text"}, "f": {"type": "file", "accept": ["*"]}}, "write": ["participants", "contributors"], ' .
+        '"edit": "any", "preload": 10, "visible": ["t", "f", "author", "mine", "timecreated"]}]}';
+
     /** @var \stdClass */
     protected \stdClass $course;
 
@@ -178,6 +183,110 @@ final class live_test extends \advanced_testcase {
     }
 
     /**
+     * With "live": "sync", the calls of one request ping each channel once, with the last number
+     */
+    public function test_pings_of_a_request(): void {
+        global $DB;
+        $cm = $this->create_activity(NOGROUPS);
+        $this->setUser($this->getDataGenerator()->create_and_enrol($this->course, 'student'));
+        $backend = backend::create($DB->get_record('miniapp', ['id' => $cm->instance]));
+        $write = fn($text) => ['action' => 'write', 'data' => ['collection' => 'notes', 'values' => ['t' => $text]]];
+        $backend->handle_calls($cm, constants::VIEW_STUDENT, [$write('a'), $write('b')], 0);
+        $this->assertSame([[0, '0-0-1-0-0', ['seq' => 2]]], self::events());
+    }
+
+    /**
+     * With "live": "push", each change publishes what every user reads of it: the fields of "preloadfields", users as
+     * ids, and markers, without names, "mine", file keys or what only teachers read, also when a teacher writes
+     */
+    public function test_push(): void {
+        global $DB;
+        $cm = $this->create_activity(NOGROUPS, self::PUSH_CONFIG);
+        $student = $this->getDataGenerator()->create_and_enrol($this->course, 'student');
+        $teacher = $this->getDataGenerator()->create_and_enrol($this->course, 'editingteacher');
+        $channel = '0-0-1-0-0';
+        $this->setUser($student);
+        $draftid = file_get_unused_draft_itemid();
+        get_file_storage()->create_file_from_string(['contextid' => \context_user::instance($student->id)->id,
+            'component' => 'user', 'filearea' => 'draft', 'itemid' => $draftid, 'filepath' => '/',
+            'filename' => 'a.txt', 'userid' => $student->id], 'abc');
+        $values = ['t' => 'hello', 'secret' => 'only teachers', 'f' => [['draftid' => $draftid, 'filename' => 'a.txt']]];
+        $item = self::call($cm, 0, 'write', ['collection' => 'notes', 'values' => $values])['result'];
+        $events = self::events();
+        $this->assertCount(1, $events);
+        [$groupid, $details, $payload] = $events[0];
+        $this->assertSame([0, $channel], [$groupid, $details]);
+        $this->assertEqualsWithDelta(7200, $payload['timer'], 2);
+        $file = ['filename' => 'a.txt', 'filesize' => 3, 'mimetype' => 'text/plain',
+            'url' => '@@FILEURL@@/item/' . $item['id'] . '/a.txt'];
+        $pushed = ['id' => $item['id'], 'seq' => 1, 'values' => ['t' => 'hello', 'f' => [$file]],
+            'author' => (int)$student->id, 'timecreated' => $item['timecreated']];
+        $this->assertSame(['seq' => 1, 'items' => ['notes' => [$pushed]], 'deleted' => [], 'cleared' => [],
+            'locked' => false], array_diff_key($payload, ['timer' => 1]));
+        $json = json_encode($payload);
+        $this->assertStringNotContainsString(\mod_miniapp\app_files::get_key($cm), $json);
+        $this->assertStringNotContainsString(fullname($student), $json);
+
+        // A teacher's write has no more than a student's.
+        $this->setUser($teacher);
+        self::call($cm, 0, 'write', ['collection' => 'notes', 'id' => $item['id'],
+            'values' => ['t' => 'edited', 'secret' => 'teachers again']]);
+        $payload = self::events()[0][2];
+        $this->assertSame(['t' => 'edited', 'f' => $pushed['values']['f']], $payload['items']['notes'][0]['values']);
+        $this->assertSame((int)$teacher->id, $payload['items']['notes'][0]['author']);
+        $this->assertStringNotContainsString('teachers again', json_encode($payload));
+        $this->assertStringNotContainsString(fullname($teacher), json_encode($payload));
+
+        // Each change of a request is its own event, in their order.
+        $this->setUser($student);
+        $backend = backend::create($DB->get_record('miniapp', ['id' => $cm->instance]));
+        $write = fn($text) => ['action' => 'write', 'data' => ['collection' => 'notes', 'values' => ['t' => $text]]];
+        $results = $backend->handle_calls($cm, constants::VIEW_STUDENT, [$write('a'), $write('b')], 0);
+        $this->assertSame([3, 4], array_map(fn($event) => $event[2]['seq'], self::events()));
+
+        // Deleted and hidden items are markers, without who deleted or hid them.
+        self::call($cm, 0, 'delete', ['collection' => 'notes', 'id' => $results[0]['result']['id']]);
+        $this->assertSame(['notes' => [['id' => $results[0]['result']['id'], 'seq' => 5, 'deleted' => true,
+            'hidden' => false]]], self::events()[0][2]['deleted']);
+        $this->setUser($teacher);
+        self::call($cm, 0, 'hide', ['collection' => 'notes', 'id' => $results[1]['result']['id']]);
+        $this->assertSame(['notes' => [['id' => $results[1]['result']['id'], 'seq' => 6, 'deleted' => true,
+            'hidden' => true]]], self::events()[0][2]['deleted']);
+
+        // A change larger than PUSH_MAX_SIZE is only its number.
+        $this->setUser($student);
+        self::call($cm, 0, 'write', ['collection' => 'notes', 'values' => ['t' => str_repeat('x', 17000)]]);
+        $this->assertSame([[0, $channel, ['seq' => 7]]], self::events());
+
+        // A clear, then the lock, the last event on the channel.
+        $this->setUser($teacher);
+        self::call($cm, 0, 'clear', ['collection' => 'notes']);
+        $this->assertSame([[0, $channel, ['seq' => 8, 'items' => [], 'deleted' => [], 'cleared' => ['notes'],
+            'locked' => false, 'timer' => $payload['timer']]]], array_map(
+                fn($event) => [$event[0], $event[1], array_replace($event[2], ['timer' => $payload['timer']])],
+                self::events()
+            ));
+        self::call($cm, 0, 'lock', ['locked' => true]);
+        $this->assertSame([[0, $channel, ['seq' => 9, 'items' => [], 'deleted' => [], 'cleared' => [], 'locked' => true,
+            'timer' => null]]], self::events());
+    }
+
+    /**
+     * Every sync answer of a push board has the URL that fills the placeholders of files, with the key of the user
+     */
+    public function test_push_state(): void {
+        $cm = $this->create_activity(NOGROUPS, self::PUSH_CONFIG);
+        $this->setUser($this->getDataGenerator()->create_and_enrol($this->course, 'student'));
+        $sync = self::sync($cm, 0, 0);
+        $this->assertTrue($sync['push']);
+        $key = \mod_miniapp\app_files::get_key($cm);
+        $this->assertSame(
+            \moodle_url::make_file_url('/mod/miniapp/file.php', '/' . $cm->id . '/' . $key)->out(false),
+            $sync['fileurl']
+        );
+    }
+
+    /**
      * Every sync answer has the board's state: the lock, whether the page can update by itself, the channel and the
      * timer of the clock
      */
@@ -190,7 +299,8 @@ final class live_test extends \advanced_testcase {
         $this->setUser($student);
 
         // Autolock counts from the first change.
-        $this->assertSame([false, true, '0-0-1-1-0', null], array_values(array_slice(self::sync($cm, $groupa, 0), 4)));
+        $sync = self::sync($cm, $groupa, 0);
+        $this->assertSame([false, true, '0-0-1-1-0', null], [$sync['locked'], $sync['live'], $sync['channel'], $sync['timer']]);
         self::call($cm, $groupa, 'write', ['collection' => 'notes', 'values' => ['t' => 'a']]);
         $sync = self::sync($cm, $groupa, 1);
         $this->assertSame([false, true, '0-0-1-1-0'], [$sync['locked'], $sync['live'], $sync['channel']]);

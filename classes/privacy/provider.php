@@ -111,6 +111,11 @@ class provider implements
         ], 'privacy:metadata:miniapp_itemlog');
         $collection->link_subsystem('core_files', 'privacy:metadata:core_files');
         $collection->add_subsystem_link('core_userkey', [], 'privacy:metadata:core_userkey');
+        $collection->add_plugintype_link('realtimeplugin', [
+            'data' => 'privacy:metadata:realtimeplugin:data',
+            'authorid' => 'privacy:metadata:realtimeplugin:authorid',
+            'creatorid' => 'privacy:metadata:realtimeplugin:creatorid',
+        ], 'privacy:metadata:realtimeplugin');
         return $collection;
     }
 

@@ -29,6 +29,12 @@ class board_change {
     /** @var callable[] what to run after the commit */
     protected array $aftercommit = [];
 
+    /** @var \stdClass[] id => the items as this change stored them last, see get_written() */
+    protected array $written = [];
+
+    /** @var string[] the collections that this change cleared */
+    protected array $cleared = [];
+
     /**
      * Constructor, see boards::change()
      *
@@ -104,16 +110,17 @@ class board_change {
         if ($item) {
             $item = (object)($values + (array)$item);
             $DB->update_record('miniapp_item', $item);
-            return $item;
+        } else {
+            $item = (object)([
+                'miniappid' => $this->cm->instance,
+                'boardid' => $this->board->id,
+                'collection' => $collection,
+                'itemkey' => $itemkey,
+                'loghiddenseq' => 0,
+            ] + $values);
+            $item->id = $DB->insert_record('miniapp_item', $item);
         }
-        $item = (object)([
-            'miniappid' => $this->cm->instance,
-            'boardid' => $this->board->id,
-            'collection' => $collection,
-            'itemkey' => $itemkey,
-            'loghiddenseq' => 0,
-        ] + $values);
-        $item->id = $DB->insert_record('miniapp_item', $item);
+        $this->written[(int)$item->id] = $item;
         return $item;
     }
 
@@ -135,6 +142,7 @@ class board_change {
         $item->timestate = $state === constants::ITEM_ACTIVE ? 0 : time();
         $item->seq = (int)$this->board->seq;
         $DB->update_record('miniapp_item', $item);
+        $this->written[(int)$item->id] = $item;
         return $item;
     }
 
@@ -155,6 +163,8 @@ class board_change {
         $cleared[$collection] = (int)$this->board->seq;
         $this->board->cleared = json_encode($cleared);
         $DB->set_field('miniapp_board', 'cleared', $this->board->cleared, ['id' => $this->board->id]);
+        $this->written = array_filter($this->written, fn($item) => $item->collection !== $collection);
+        $this->cleared[] = $collection;
         $context = $this->cm->context;
         $this->after_commit(fn() => app_files::delete_for_records($context, constants::ITEM_FILEAREA, $itemids));
     }
@@ -198,6 +208,26 @@ class board_change {
             'data' => $data === null ? null : json_encode((object)$data),
             'timecreated' => $time,
         ]);
+    }
+
+    /**
+     * The items that this change wrote, deleted, hid or showed again, as it stored them last
+     *
+     * The items of a collection that the change cleared afterwards are not listed.
+     *
+     * @return \stdClass[] records of the miniapp_item table, in the order of their first change
+     */
+    public function get_written(): array {
+        return array_values($this->written);
+    }
+
+    /**
+     * The collections that this change cleared
+     *
+     * @return string[]
+     */
+    public function get_cleared(): array {
+        return array_values(array_unique($this->cleared));
     }
 
     /**

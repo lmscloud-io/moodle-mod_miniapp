@@ -184,19 +184,21 @@ class app_files {
      *
      * @param \cm_info $cm
      * @param \stored_file $file a file in one of constants::APP_FILEAREAS, or a draft file of the current user
+     * @param bool $forall for any user: the URL has the placeholder in place of file.php and a key, which the page
+     *     fills in, see files::store_urls()
      * @return array with draftid (a draft file only), filename, filesize, mimetype and url
      */
-    public static function export(\cm_info $cm, \stored_file $file): array {
-        global $USER;
+    public static function export(\cm_info $cm, \stored_file $file, bool $forall = false): array {
         $isdraft = $file->get_component() === 'user';
-        $key = self::get_key($cm);
+        $key = $forall ? 'key' : self::get_key($cm);
         $area = $isdraft ? 'draft' : $file->get_filearea();
         $path = '/' . $cm->id . '/' . $key . '/' . $area . '/' . $file->get_itemid() . '/' . $file->get_filename();
+        $url = \moodle_url::make_file_url('/mod/miniapp/file.php', $path)->out(false);
         return ($isdraft ? ['draftid' => (int)$file->get_itemid()] : []) + [
             'filename' => $file->get_filename(),
             'filesize' => (int)$file->get_filesize(),
             'mimetype' => (string)$file->get_mimetype(),
-            'url' => \moodle_url::make_file_url('/mod/miniapp/file.php', $path)->out(false),
+            'url' => $forall ? files::store_urls($url, $cm) : $url,
         ];
     }
 

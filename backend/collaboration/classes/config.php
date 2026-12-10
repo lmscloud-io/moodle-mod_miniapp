@@ -119,14 +119,23 @@ class config {
     /** @var string "live": the open pages get the number of each change and load the changes */
     public const LIVE_SYNC = 'sync';
 
+    /** @var string "live": the open pages get each change in its event, see items::export_push() */
+    public const LIVE_PUSH = 'push';
+
     /** @var string "live": the open pages update only when the app asks for it, with the call "refresh" */
     public const LIVE_OFF = 'off';
 
     /** @var string[] Allowed values of "live" */
-    public const LIVE_MODES = [self::LIVE_SYNC, self::LIVE_OFF];
+    public const LIVE_MODES = [self::LIVE_SYNC, self::LIVE_PUSH, self::LIVE_OFF];
 
     /** @var int Maximum "autolock", in seconds */
     public const AUTOLOCK_MAX = 365 * DAYSECS;
+
+    /** @var int "autolock" of a board with "live": "push" when the configuration names none, in seconds */
+    public const PUSH_AUTOLOCK = 2 * HOURSECS;
+
+    /** @var int Maximum "autolock" of a board with "live": "push", in seconds: a push reaches users who lost access */
+    public const PUSH_AUTOLOCK_MAX = 9 * HOURSECS;
 
     /** @var string[] Allowed keys in a collection */
     public const COLLECTION_KEYS = ['id', 'fields', 'key', 'write', 'edit', 'delete', 'ratelimit', 'maxitems', 'visible',
@@ -238,9 +247,16 @@ class config {
         if (!in_array($live, self::LIVE_MODES, true)) {
             throw new \moodle_exception('configlive', 'miniappbackend_collaboration', '', implode('", "', self::LIVE_MODES));
         }
-        $autolock = $data->autolock ?? 0;
-        if (!is_int($autolock) || $autolock < 0 || $autolock > self::AUTOLOCK_MAX) {
-            throw new \moodle_exception('configautolock', 'miniappbackend_collaboration', '', self::AUTOLOCK_MAX);
+        if ($live === self::LIVE_PUSH) {
+            $autolock = $data->autolock ?? self::PUSH_AUTOLOCK;
+            if (!is_int($autolock) || $autolock < 1 || $autolock > self::PUSH_AUTOLOCK_MAX) {
+                throw new \moodle_exception('configautolockpush', 'miniappbackend_collaboration', '', self::PUSH_AUTOLOCK_MAX);
+            }
+        } else {
+            $autolock = $data->autolock ?? 0;
+            if (!is_int($autolock) || $autolock < 0 || $autolock > self::AUTOLOCK_MAX) {
+                throw new \moodle_exception('configautolock', 'miniappbackend_collaboration', '', self::AUTOLOCK_MAX);
+            }
         }
         $list = $data->collections ?? [];
         if (!is_array($list)) {

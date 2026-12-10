@@ -302,29 +302,36 @@ final class access_test extends \advanced_testcase {
         $channel = '0-0-1-' . SEPARATEGROUPS . '-0';
         $hash = (new realtime())->channel($cm, $groupa, $channel)->get_hash();
 
+        $boardid = (int)$DB->get_field('miniapp_board', 'id', ['miniappid' => $cm->instance, 'groupid' => $groupa]);
+        $user = fn($userid, $viewall) => ['userid' => (int)$userid, 'viewall' => $viewall, 'mine' => []];
+
         $this->login($student);
-        $this->assertSame(['seq' => 1, 'noboard' => false, 'locked' => false, 'live' => true, 'channel' => $channel,
-            'timer' => null, 'hash' => $hash], $backend->get_page_module_options($cm, constants::VIEW_STUDENT));
+        $this->assertSame(['seq' => 1, 'noboard' => false, 'locked' => false, 'live' => true, 'push' => false,
+            'channel' => $channel, 'timer' => null, 'board' => $boardid, 'fileurl' => null, 'hash' => $hash]
+            + $user($student->id, false), $backend->get_page_module_options($cm, constants::VIEW_STUDENT));
         $this->assertArrayHasKey($hash, $SESSION->realtimephppollchannels);
 
         // A locked board has a new channel, and the page does not subscribe.
         boards::change($cm, $groupa, fn(board_change $change) => $change->set_locked(true));
         $this->login($student);
         $this->assertSame(
-            ['seq' => 2, 'noboard' => false, 'locked' => true, 'live' => false,
-            'channel' => '0-1-1-' . SEPARATEGROUPS . '-0', 'timer' => null, 'hash' => null],
+            ['seq' => 2, 'noboard' => false, 'locked' => true, 'live' => false, 'push' => false,
+            'channel' => '0-1-1-' . SEPARATEGROUPS . '-0', 'timer' => null, 'board' => $boardid, 'fileurl' => null,
+            'hash' => null] + $user($student->id, false),
             $backend->get_page_module_options($cm, constants::VIEW_STUDENT)
         );
         $this->assertFalse(isset($SESSION->realtimephppollchannels));
 
         // A page without a board: no number and no subscription.
-        $noboard = ['seq' => 0, 'noboard' => true, 'locked' => false, 'live' => false, 'channel' => null, 'timer' => null,
-            'hash' => null];
-        $this->login($this->create_user('editingteacher'));
-        $this->assertSame($noboard, $backend->get_page_module_options($cm, constants::VIEW_TEACHER));
+        $noboard = ['seq' => 0, 'noboard' => true, 'locked' => false, 'live' => false, 'push' => false, 'channel' => null,
+            'timer' => null, 'board' => null, 'fileurl' => null, 'hash' => null];
+        $teacher = $this->create_user('editingteacher');
+        $this->login($teacher);
+        $this->assertSame($noboard + $user($teacher->id, true), $backend->get_page_module_options($cm, constants::VIEW_TEACHER));
         $this->assertFalse(isset($SESSION->realtimephppollchannels));
-        $this->login($this->create_user('student'));
-        $this->assertSame($noboard, $backend->get_page_module_options($cm, constants::VIEW_STUDENT));
+        $other = $this->create_user('student');
+        $this->login($other);
+        $this->assertSame($noboard + $user($other->id, false), $backend->get_page_module_options($cm, constants::VIEW_STUDENT));
         $this->assertFalse(isset($SESSION->realtimephppollchannels));
 
         // A guest reads the board and gets no updates, unless tool_realtime allows guests.

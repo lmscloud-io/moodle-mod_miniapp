@@ -20,6 +20,7 @@ use mod_miniapp\app_files;
 use mod_miniapp\board_change;
 use mod_miniapp\constants;
 use mod_miniapp\field_types;
+use mod_miniapp\files;
 
 /**
  * The values of items, their keys, and what users read of them
@@ -421,6 +422,72 @@ class items {
             $result[] = $export;
         }
         return $result;
+    }
+
+    /**
+     * Items as every user on the board reads them, for a pushed change, see backend::get_push()
+     *
+     * This is the common view: the entries of "preloadfields", authors and creators as user ids, and deleted and hidden
+     * items as markers. It has no names, no "mine" and nothing that only the users who view the submissions read, and
+     * does not depend on the current user. URLs of file.php have the placeholder in place of the key, which each page
+     * fills in with the key of its user.
+     *
+     * @param \cm_info $cm
+     * @param \stdClass $collection
+     * @param \stdClass[] $items records from the miniapp_item table
+     * @return array[] in the order of the items, each with id and seq, and then either deleted and hidden for a
+     *     marker, or values (an object), author and creator (user ids, when set), timecreated and timemodified, where
+     *     "preloadfields" lists them
+     */
+    public static function export_push(\cm_info $cm, \stdClass $collection, array $items): array {
+        $fields = $collection->preloadfields;
+        $filefields = array_intersect_key(
+            config::get_file_fields($collection),
+            array_flip(array_filter($fields, fn($id) => isset($collection->fields[$id])))
+        );
+        $active = array_filter($items, fn($item) => (int)$item->state === constants::ITEM_ACTIVE);
+        $files = $filefields && $active
+            ? app_files::get_files_for_records($cm, constants::ITEM_FILEAREA, array_column($active, 'id')) : [];
+
+        $result = [];
+        foreach ($items as $item) {
+            $export = ['id' => (int)$item->id, 'seq' => (int)$item->seq];
+            if ((int)$item->state !== constants::ITEM_ACTIVE) {
+                $result[] = $export + ['deleted' => true, 'hidden' => (int)$item->state === constants::ITEM_HIDDEN];
+                continue;
+            }
+            $data = json_decode($item->data, true) ?: [];
+            $values = new \stdClass();
+            foreach (array_keys($collection->fields) as $id) {
+                if (!array_key_exists($id, $data) || !in_array((string)$id, $fields, true)) {
+                    continue;
+                }
+                $value = $data[$id];
+                if (isset($filefields[$id])) {
+                    $itemfiles = $files[(int)$item->id] ?? [];
+                    $value = [];
+                    foreach (array_column($data[$id], 'filename') as $filename) {
+                        if (isset($itemfiles[$filename])) {
+                            $value[] = app_files::export($cm, $itemfiles[$filename], true);
+                        }
+                    }
+                    if (!$value) {
+                        continue;
+                    }
+                }
+                $values->$id = $value;
+            }
+            $export['values'] = $values;
+            $properties = [
+                config::AUTHOR => (int)$item->authorid,
+                config::CREATOR => (int)$item->creatorid,
+                config::TIMECREATED => (int)$item->timecreated,
+                config::TIMEMODIFIED => (int)$item->timemodified,
+            ];
+            $export += array_filter(array_intersect_key($properties, array_flip($fields)));
+            $result[] = $export;
+        }
+        return files::store_urls($result, $cm);
     }
 
     /**

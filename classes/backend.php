@@ -326,11 +326,11 @@ class backend {
      * AMD module on the page that handles the calls of the app
      *
      * The module exports init(frame), where frame has cmid, view, groupid (see get_page_group()), interval, options
-     * (see get_page_module_options()) and post(name, data), which posts a message that the app receives with
-     * miniapp.on(name, handler), and returns false when the app has not connected yet, so the message is lost.
-     * It returns a function (action, data)
-     * that returns the result of the call or a promise of it; an error or a rejection with a message is
-     * the error of the call. The module can answer calls itself or send them to the server in any way.
+     * (see get_page_module_options()), initdata (see get_init_data(), as the app receives it) and post(name, data),
+     * which posts a message that the app receives with miniapp.on(name, handler), and returns false when the app has
+     * not connected yet, so the message is lost. It returns a function (action, data) that returns the result of the
+     * call or a promise of it; an error or a rejection with a message is the error of the call. The module can answer
+     * calls itself or send them to the server in any way.
      *
      * @return string name of the module; the default sends the calls to handle_calls() in batches
      */

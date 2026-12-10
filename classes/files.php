@@ -113,7 +113,7 @@ class files {
      * @param \cm_info $cm
      * @return string
      */
-    protected static function get_base_url(\cm_info $cm): string {
+    public static function get_base_url(\cm_info $cm): string {
         $path = '/' . $cm->id . '/' . app_files::get_key($cm);
         return \moodle_url::make_file_url('/mod/miniapp/file.php', $path)->out(false);
     }

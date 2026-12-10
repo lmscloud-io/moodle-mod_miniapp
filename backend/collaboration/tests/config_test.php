@@ -177,6 +177,10 @@ final class config_test extends \advanced_testcase {
         $this->assertSame([104857600, 'sync', 0], [$config->userquota, $config->live, $config->autolock]);
         $config = config::parse('{"live": "off", "autolock": 3600}');
         $this->assertSame(['off', 3600], [$config->live, $config->autolock]);
+        // A push board always locks: after 2 hours unless the configuration says otherwise.
+        $config = config::parse('{"live": "push"}');
+        $this->assertSame(['push', 7200], [$config->live, $config->autolock]);
+        $this->assertSame(32400, config::parse('{"live": "push", "autolock": 32400}')->autolock);
 
         $config = config::parse(json_encode(['userquota' => 1073741824, 'collections' => [[
             'id' => 'gallery',
@@ -245,8 +249,14 @@ final class config_test extends \advanced_testcase {
             'unknown key' => [['colections' => []],
                 'Unknown key "colections" in the configuration. The allowed keys are: collections, userquota, live, autolock.'],
             'collections not a list' => ['{"collections": {}}', '"collections" must be a list of collections.'],
-            'live unknown' => ['{"live": "push"}', '"live" must be one of "sync", "off".'],
-            'live not a string' => ['{"live": true}', '"live" must be one of "sync", "off".'],
+            'live unknown' => ['{"live": "pull"}', '"live" must be one of "sync", "push", "off".'],
+            'live not a string' => ['{"live": true}', '"live" must be one of "sync", "push", "off".'],
+            'push without autolock' => ['{"live": "push", "autolock": 0}',
+                'With "live": "push", "autolock" must be a number of seconds from 1 to 32400: a push reaches a user who ' .
+                'lost access until the board locks.'],
+            'push autolock too long' => ['{"live": "push", "autolock": 32401}',
+                'With "live": "push", "autolock" must be a number of seconds from 1 to 32400: a push reaches a user who ' .
+                'lost access until the board locks.'],
             'autolock negative' => ['{"autolock": -1}', '"autolock" must be a number of seconds from 0 to 31536000.'],
             'autolock not a whole number' => ['{"autolock": 1.5}', '"autolock" must be a number of seconds from 0 to 31536000.'],
             'autolock too long' => ['{"autolock": 31536001}', '"autolock" must be a number of seconds from 0 to 31536000.'],

@@ -48,6 +48,30 @@ Feature: Students work together on the board of a mini app, and teachers moderat
     And I log out
 
   @javascript
+  Scenario: On a push board, the messages of the others reach the open page in the events, until a teacher locks it
+    Given the following "activities" exist:
+      | activity | name      | course | section | backend       | grade | backendconfig                                                                                                                                                                                         | contentfile                                                | teachercontentfile                                         |
+      | miniapp  | Push chat | C1     | 1       | collaboration | 10    | {"live": "push", "collections": [{"id": "messages", "fields": {"text": {"type": "text", "limit": 500}}, "write": ["participants", "contributors"], "ratelimit": {"count": 5, "seconds": 10}, "visible": ["text", "author"]}]} | mod/miniapp/backend/collaboration/tests/fixtures/chat.html | mod/miniapp/backend/collaboration/tests/fixtures/chat.html |
+    When I am on the "Push chat" "miniapp activity" page logged in as "student1"
+    And I switch to "mod_miniapp-frame" class iframe
+    And I should see "No grade yet"
+    And I click on "Message" "field"
+    And I set the field "Message" to "Hello from Sam"
+    And I press "Send"
+    Then I should see "Sam Student: Hello from Sam"
+    And "student2" writes in the collection "messages" of the mini app "Push chat":
+      | text | Hello from Sue |
+    And I wait until "Sue Second: Hello from Sue" "text" exists
+    And "student2" writes in the collection "messages" of the mini app "Push chat":
+      | text | Sue again |
+    And I wait until "Sue Second: Sue again" "text" exists
+    And "teacher1" locks the board of the mini app "Push chat"
+    And I wait until "The chat is locked." "text" exists
+    And I should see "Sam Student: Hello from Sam"
+    And I switch to the main frame
+    And I log out
+
+  @javascript
   Scenario: Without tool_realtime, a student refreshes the chat to read the new messages
     Given the following config values are set as admin:
       | enabled | | tool_realtime |

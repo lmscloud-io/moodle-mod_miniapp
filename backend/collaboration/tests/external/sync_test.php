@@ -78,7 +78,8 @@ final class sync_test extends \advanced_testcase {
         $this->setUser($student);
 
         // A board without a row has the number 0; items and markers are objects, by collection, also when empty.
-        $state = ['locked' => false, 'live' => true, 'channel' => '0-0-1-0-0', 'timer' => null];
+        $state = ['locked' => false, 'live' => true, 'push' => false, 'channel' => '0-0-1-0-0', 'timer' => null,
+            'board' => null, 'fileurl' => null];
         $this->assertSame(
             ['seq' => 0, 'items' => [], 'deleted' => [], 'cleared' => []] + $state,
             self::sync($cm->id, 0, 0)
@@ -90,6 +91,7 @@ final class sync_test extends \advanced_testcase {
         boards::change($cm, 0, fn(board_change $change) => $change->set_state($a, constants::ITEM_DELETED, $student->id));
 
         // Without changes, the number only.
+        $state['board'] = (int)$DB->get_field('miniapp_board', 'id', ['miniappid' => $cm->instance]);
         $this->assertSame(
             ['seq' => 4, 'items' => [], 'deleted' => [], 'cleared' => []] + $state,
             self::sync($cm->id, 0, 4)

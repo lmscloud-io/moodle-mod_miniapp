@@ -29,6 +29,13 @@
  * lock or the live updates changed. The page knows the numbers of its own changes from their results, so the event
  * of its own write needs no sync.
  *
+ * On a board with "live": "push", the event carries the change as every user reads it, see items::export_push(). The
+ * page applies the changes in the order of their numbers, one "changes" message each, its own changes too. It holds
+ * them back while a sync or a call of its own runs, and syncs instead when a number is missing for a while, when the
+ * change names a user whom the page does not know, and on a teacher's page when the change has deleted items, which
+ * teachers read with their values. The page fills in what the event lacks: the names of the users, "mine", and its
+ * own key in the URLs of files.
+ *
  * @module     miniappbackend_collaboration/page
  * @copyright  Marina Glancy
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
@@ -55,8 +62,16 @@ const RETRY_MAX = 300000;
 const CLOCK_MAX = 86400000;
 /** @var {string[]} Errors after which the page cannot sync any more: the user must log in or lost access */
 const STOP_ERRORS = ['requireloginerror', 'servicerequireslogin', 'invalidsesskey', 'nopermissions', 'noboardaccess'];
+/** @var {number} Wait for a missing number before the page syncs, in ms */
+const GAP_WAIT = 2000;
+/** @var {number} Longest random wait added to GAP_WAIT, in ms */
+const GAP_JITTER = 1000;
 /** @var {string} Component of the events */
 const COMPONENT = 'miniappbackend_collaboration';
+/** @var {string} Placeholder for the URL of file.php with the key of the user, see files::store_urls() */
+const FILE_URL_PLACEHOLDER = '@@FILEURL@@';
+/** @var {string} Placeholder for the URL of the files of the activity, see files::rewrite_urls_in_data() */
+const FILES_PLACEHOLDER = '@@PLUGINFILE@@';
 
 /**
  * The HTML of a text, which the dialog shows as it is
@@ -91,14 +106,37 @@ const confirm = (action, data) => {
 };
 
 /**
+ * Replaces the placeholders of file URLs in every string of a value
+ *
+ * @param {*} value
+ * @param {string} fileurl the URL of file.php with the key of the user
+ * @returns {*}
+ */
+const fillUrls = (value, fileurl) => {
+    if (typeof value === 'string') {
+        return value.split(FILE_URL_PLACEHOLDER).join(fileurl).split(FILES_PLACEHOLDER).join(fileurl + '/files');
+    }
+    if (Array.isArray(value)) {
+        return value.map((entry) => fillUrls(entry, fileurl));
+    }
+    if (value && typeof value === 'object') {
+        return Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, fillUrls(entry, fileurl)]));
+    }
+    return value;
+};
+
+/**
  * Start the page module for one mini app.
  *
  * @param {Object} frame The mini app, see backend::get_page_module()
  * @param {number} frame.cmid Course module id
  * @param {number} frame.groupid The group of the board
  * @param {Object} frame.options see backend::get_page_module_options(): seq, the board's number when the page was
- *     rendered; noboard; locked and live, as the app has them; channel, the details of the board's channel; timer, the
- *     seconds until the clock locks or opens the board; and hash, of the channel that the page is subscribed to
+ *     rendered; noboard; locked and live, as the app has them; push, whether the events carry the changes; channel,
+ *     the details of the board's channel; timer, the seconds until the clock locks or opens the board; board, its id;
+ *     fileurl, for the placeholders; hash, of the channel that the page is subscribed to; userid; viewall, whether the
+ *     user reads deleted items; and mine, the collections whose changes have "mine"
+ * @param {Object} frame.initdata The initial data of the app, see backend::get_init_data()
  * @param {Function} frame.post Posts a message to the app; returns false when the app has not connected yet
  * @returns {Function} Takes the action and the data of a call, returns a promise of its result
  */
@@ -109,8 +147,24 @@ export const init = (frame) => {
     // The page has every change up to seq; own holds the numbers of its own changes above it.
     let seq = options.seq || 0;
     const own = new Set();
-    // The highest number that an event announced.
+    // The highest number that an event or a result of the page's own call announced.
     let announced = 0;
+    // The pushed changes that wait for the numbers before them: number => payload.
+    const queue = new Map();
+    // The calls of the page that run: the pushed changes wait for their results.
+    let pending = 0;
+    let push = !!options.push;
+    let board = options.board || null;
+    let fileurl = options.fileurl || null;
+    // The page loads the whole board again at the next sync, after the board was reset.
+    let reload = false;
+    const userid = options.userid;
+    const viewall = !!options.viewall;
+    const mine = new Set(options.mine || []);
+    // The names of the users that the page has seen: id => name.
+    const names = new Map();
+    // The items that the user created, in the collections of mine: id => collection.
+    const ownitems = new Map();
     // What the app has.
     let locked = !!options.locked;
     let live = !!options.live;
@@ -139,6 +193,116 @@ export const init = (frame) => {
             own.delete(seq + 1);
             seq++;
         }
+    };
+
+    /**
+     * Learns the names of the users of an item, and whether the user created it
+     *
+     * @param {string|null} collection
+     * @param {Object} item an item, a marker, or an entry of the log
+     */
+    const learnItem = (collection, item) => {
+        if (!item || typeof item !== 'object') {
+            return;
+        }
+        ['author', 'creator', 'stateuser'].forEach((key) => {
+            const user = item[key];
+            if (user && Number.isInteger(user.id) && typeof user.name === 'string') {
+                names.set(user.id, user.name);
+            }
+        });
+        if (!mine.has(collection) || !Number.isInteger(item.id)) {
+            return;
+        }
+        if (item.mine === true && !item.deleted) {
+            ownitems.set(item.id, collection);
+        } else if (item.mine === false || item.deleted) {
+            ownitems.delete(item.id);
+        }
+    };
+
+    /**
+     * Learns from changes as the app receives them
+     *
+     * @param {Object} changes with items and deleted (collection => items) and cleared (collections)
+     */
+    const learnChanges = (changes) => {
+        (changes.cleared || []).forEach((collection) => {
+            ownitems.forEach((owner, id) => owner === collection && ownitems.delete(id));
+        });
+        [changes.deleted || {}, changes.items || {}].forEach((bycollection) => {
+            Object.entries(bycollection).forEach(([collection, items]) => {
+                (Array.isArray(items) ? items : []).forEach((item) => learnItem(collection, item));
+            });
+        });
+    };
+
+    /**
+     * Learns from the result of a call of the app
+     *
+     * @param {string} action
+     * @param {Object} data
+     * @param {*} result
+     */
+    const learnResult = (action, data, result) => {
+        const collection = data && typeof data.collection === 'string' ? data.collection : null;
+        if (action === 'clear') {
+            learnChanges({cleared: [collection]});
+        }
+        if (!result || typeof result !== 'object') {
+            return;
+        }
+        if (Number.isInteger(result.id)) {
+            learnItem(collection, result);
+        }
+        ['items', 'entries', 'counts'].forEach((key) => {
+            (Array.isArray(result[key]) ? result[key] : []).forEach((item) => learnItem(collection, item));
+        });
+    };
+
+    /**
+     * A pushed item as the app receives it, with the names of its users and "mine", or null for an unknown user
+     *
+     * @param {string} collection
+     * @param {Object} pushed the item with user ids, see items::export_push()
+     * @returns {Object|null}
+     */
+    const prepareItem = (collection, pushed) => {
+        const item = {...pushed};
+        for (const key of ['author', 'creator']) {
+            if (pushed[key] === undefined) {
+                continue;
+            }
+            if (!names.has(pushed[key])) {
+                return null;
+            }
+            item[key] = {id: pushed[key], name: names.get(pushed[key])};
+        }
+        if (mine.has(collection)) {
+            item.mine = pushed.creator !== undefined ? pushed.creator === userid : ownitems.has(item.id);
+        }
+        return item;
+    };
+
+    /**
+     * A pushed change as the app receives it, or null when the page must load it with a sync
+     *
+     * @param {Object} payload see backend::get_push()
+     * @returns {Object|null}
+     */
+    const prepare = (payload) => {
+        const deleted = payload.deleted || {};
+        if (!payload.items || fileurl === null || (viewall && Object.keys(deleted).length)) {
+            return null;
+        }
+        const items = {};
+        for (const [collection, list] of Object.entries(payload.items)) {
+            items[collection] = list.map((pushed) => prepareItem(collection, pushed));
+            if (items[collection].includes(null)) {
+                return null;
+            }
+        }
+        return {items: fillUrls(items, fileurl), deleted, cleared: payload.cleared || [], locked: !!payload.locked};
     };
 
     const warn = async() => {
@@ -219,13 +383,19 @@ export const init = (frame) => {
                 hash === null || event.channeldetails !== channel) {
             return;
         }
-        const number = Number((event.payload || {}).seq) || 0;
-        if (number) {
-            announced = Math.max(announced, number);
-            schedule(Math.random() * PING_JITTER);
-        } else {
+        const payload = event.payload || {};
+        const number = Number(payload.seq) || 0;
+        if (!number) {
             // The board's channel moved.
             schedule(Math.random() * CLOCK_JITTER, true);
+            return;
+        }
+        announced = Math.max(announced, number);
+        if (payload.items && number > seq) {
+            queue.set(number, payload);
+            deliver();
+        } else {
+            schedule(Math.random() * PING_JITTER);
         }
     };
 
@@ -242,6 +412,42 @@ export const init = (frame) => {
             failed = channel;
             leave();
             tellLive(false);
+        }
+    };
+
+    /**
+     * Applies the pushed changes that follow the page's number, unless a sync or a call of the page runs
+     *
+     * A change that the page cannot apply leads to a sync at once, a missing number to a sync after a while.
+     */
+    const deliver = () => {
+        if (running || pending || stopped) {
+            return;
+        }
+        [...queue.keys()].filter((number) => number <= seq).forEach((number) => queue.delete(number));
+        while (queue.has(seq + 1)) {
+            const payload = queue.get(seq + 1);
+            queue.delete(seq + 1);
+            const changes = prepare(payload);
+            if (!changes) {
+                schedule(0, true);
+                return;
+            }
+            if (!tell({...changes, live: live && !changes.locked})) {
+                backoff();
+                schedule(0, true);
+                return;
+            }
+            seq++;
+            learnChanges(changes);
+            setClock(payload.timer);
+            if (changes.locked) {
+                // The lock is the last event on the channel.
+                leave();
+            }
+        }
+        if (announced > seq) {
+            schedule(GAP_WAIT + Math.random() * GAP_JITTER);
         }
     };
 
@@ -300,18 +506,42 @@ export const init = (frame) => {
     };
 
     /**
+     * Takes the board's id and how it updates from a sync answer
+     *
+     * @param {Object} answer
+     * @returns {boolean} false when the board was reset and its numbers started again: the page loads it again
+     */
+    const adopt = (answer) => {
+        if (board !== null && answer.board !== null && answer.board !== board) {
+            board = answer.board;
+            reload = true;
+            forced = true;
+            return false;
+        }
+        reload = false;
+        board = answer.board;
+        push = !!answer.push;
+        fileurl = answer.fileurl || null;
+        return true;
+    };
+
+    /**
      * Syncs once, and follows the board's channel
      *
      * @param {boolean} refreshing whether the app asked for it: the page then joins also a channel that it could not
      * @returns {Promise<boolean>} false when the app has not connected yet: the page keeps its number
      */
     const sync = async(refreshing) => {
-        const since = seq;
+        const reloading = reload;
+        const since = reloading ? -1 : seq;
         const response = await Ajax.call([{
             methodname: 'miniappbackend_collaboration_sync',
             args: {cmid: frame.cmid, groupid: frame.groupid, since},
         }], true, true, true)[0];
         const answer = JSON.parse(response.result);
+        if (!adopt(answer)) {
+            return true;
+        }
         // The page should be on the board's current channel while the board is open.
         const target = answer.live ? answer.channel : null;
         if (hash !== null && channel !== target) {
@@ -326,10 +556,12 @@ export const init = (frame) => {
                 return false;
             }
         }
-        if (answer.seq < since) {
-            // The board started again from a lower number, after a reset: the numbers above it mean nothing now.
+        learnChanges(answer);
+        if (reloading || answer.seq < since) {
+            // The board started again, after a reset: the numbers above it mean nothing now.
             announced = answer.seq;
             own.clear();
+            queue.clear();
         }
         seq = answer.seq;
         own.forEach((number) => {
@@ -382,6 +614,7 @@ export const init = (frame) => {
             backoff();
         }
         finish(error);
+        deliver();
         if (forced || announced > seq) {
             schedule(0);
         }
@@ -408,6 +641,10 @@ export const init = (frame) => {
             notbefore = 0;
             schedule(0, true);
         }
+    });
+
+    Object.entries((frame.initdata || {}).collections || {}).forEach(([collection, loaded]) => {
+        ((loaded && loaded.items) || []).forEach((item) => learnItem(collection, item));
     });
 
     if (hasboard) {
@@ -446,11 +683,27 @@ export const init = (frame) => {
         if (action === 'clear' || (action === 'hide' && data && data.author !== undefined)) {
             await confirm(action, data);
         }
-        const result = await send(action, data);
-        if (result && Number.isInteger(result.seq) && result.seq > seq) {
-            own.add(result.seq);
-            advance();
+        let result = null;
+        pending++;
+        try {
+            result = await send(action, data);
+        } catch (error) {
+            pending--;
+            deliver();
+            throw error;
         }
+        pending--;
+        learnResult(action, data, result);
+        if (result && Number.isInteger(result.seq) && result.seq > seq) {
+            if (push && hash !== null) {
+                // The change comes as an event, as the changes of the others: the page applies it in its order.
+                announced = Math.max(announced, result.seq);
+            } else {
+                own.add(result.seq);
+                advance();
+            }
+        }
+        deliver();
         if (action === 'lock') {
             // The board has a new channel: the page leaves the old one, or joins the new one after an unlock.
             schedule(0, true);
