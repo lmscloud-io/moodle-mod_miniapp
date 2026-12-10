@@ -68,6 +68,26 @@ final class call_backend_test extends \advanced_testcase {
     }
 
     /**
+     * A placeholder in a value that an app sends is removed, so that no reader gets their key in a URL of another site
+     */
+    public function test_placeholders_removed(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $course = $this->getDataGenerator()->create_course();
+        $this->setUser($this->getDataGenerator()->create_and_enrol($course, 'student'));
+        $config = '{"collections": [{"id": "notes", "fields": {"t": {"type": "html"}}, "visible": ["t"]}]}';
+        $miniapp = $this->getDataGenerator()->create_module('miniapp', ['course' => $course->id,
+            'backend' => 'collaboration', 'backendconfig' => $config]);
+        $value = '<img src="https://other.example/?@@FILEURL@@&amp;f=@@PLUGINFILE@@&amp;g=&#64;&#64;FILEURL&#64;&#64;">';
+        $calls = [['action' => 'write', 'data' => json_encode(['collection' => 'notes', 'values' => ['t' => $value]])]];
+
+        $result = self::call(['cmid' => $miniapp->cmid, 'view' => 'student', 'calls' => $calls]);
+        $this->assertSame('', $result['results'][0]['error']);
+        $this->assertStringNotContainsString('file.php', $result['results'][0]['result']);
+        $this->assertStringNotContainsString('@@', $DB->get_field('miniapp_item', 'data', ['miniappid' => $miniapp->id]));
+    }
+
+    /**
      * An error message reaches the app as it is, even when it has a "<", as a translation or a question id can
      */
     public function test_error_message_with_tags(): void {

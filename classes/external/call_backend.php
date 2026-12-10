@@ -81,10 +81,11 @@ class call_backend extends external_api {
         }
 
         foreach ($calls as $i => $call) {
-            $calls[$i]['data'] = json_decode($call['data'], true);
+            $data = json_decode($call['data'], true);
             if (json_last_error() !== JSON_ERROR_NONE) {
                 throw new \moodle_exception('bridgeinvalidjson', 'mod_miniapp');
             }
+            $calls[$i]['data'] = files::remove_placeholders($data);
         }
 
         $backend = backend::create($miniapp);

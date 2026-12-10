@@ -123,6 +123,18 @@ final class files_test extends \advanced_testcase {
     }
 
     /**
+     * The placeholders are removed from what an app sends, also when removing one would join two halves of another
+     */
+    public function test_remove_placeholders(): void {
+        $this->assertSame(
+            ['a' => ['<img src="https://other.example/?/item">', 5], 'b' => null, 'c' => ['d' => 'x']],
+            files::remove_placeholders(['a' => ['<img src="https://other.example/?@@FILEURL@@/item">', 5], 'b' => null,
+                'c' => ['d' => '@@PLUGIN@@FILEURL@@FILE@@@@FILEURL@@x']])
+        );
+        $this->assertEquals((object)['t' => ''], files::remove_placeholders((object)['t' => '@@FILE@@PLUGINFILE@@URL@@']));
+    }
+
+    /**
      * A key logs in its user, the guest included where the course allows guests, and file.php then needs access to the
      * activity
      */

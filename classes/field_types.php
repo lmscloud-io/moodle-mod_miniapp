@@ -128,7 +128,8 @@ class field_types {
         if ($type === self::TYPE_TEXT) {
             return trim($value) === '' ? null : $value;
         }
-        $value = clean_text($value, FORMAT_HTML);
+        // The cleaning decodes entities, which can spell a placeholder, see files::remove_placeholders().
+        $value = files::remove_placeholders(clean_text($value, FORMAT_HTML));
         return self::get_plain_text($value) === '' && stripos($value, '<img') === false ? null : $value;
     }
 

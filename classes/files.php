@@ -108,6 +108,32 @@ class files {
     }
 
     /**
+     * Removes the placeholders from all strings of data that an app sends
+     *
+     * Every reader gets the placeholders replaced with URLs that have their own key, see rewrite_urls_in_data(). A
+     * placeholder that a user typed into a value would send the key of each reader wherever the value points.
+     *
+     * @param mixed $data data that JSON decoded, with arrays or \stdClass for objects
+     * @return mixed
+     */
+    public static function remove_placeholders(mixed $data): mixed {
+        if (is_array($data)) {
+            return array_map(fn($value) => self::remove_placeholders($value), $data);
+        }
+        if ($data instanceof \stdClass) {
+            return (object)self::remove_placeholders((array)$data);
+        }
+        if (!is_string($data)) {
+            return $data;
+        }
+        do {
+            $before = $data;
+            $data = str_replace([constants::FILES_PLACEHOLDER, constants::FILE_URL_PLACEHOLDER], '', $data);
+        } while ($data !== $before);
+        return $data;
+    }
+
+    /**
      * URL of file.php of the activity with the key of the current user, which replaces the placeholders
      *
      * @param \cm_info $cm
