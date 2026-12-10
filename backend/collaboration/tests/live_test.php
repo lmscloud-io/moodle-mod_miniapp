@@ -237,12 +237,18 @@ final class live_test extends \advanced_testcase {
         $this->assertStringNotContainsString('teachers again', json_encode($payload));
         $this->assertStringNotContainsString(fullname($teacher), json_encode($payload));
 
-        // Each change of a request is its own event, in their order.
+        // The changes of a request come in one event, in their order.
         $this->setUser($student);
         $backend = backend::create($DB->get_record('miniapp', ['id' => $cm->instance]));
         $write = fn($text) => ['action' => 'write', 'data' => ['collection' => 'notes', 'values' => ['t' => $text]]];
         $results = $backend->handle_calls($cm, constants::VIEW_STUDENT, [$write('a'), $write('b')], 0);
-        $this->assertSame([3, 4], array_map(fn($event) => $event[2]['seq'], self::events()));
+        $events = self::events();
+        $this->assertCount(1, $events);
+        $this->assertSame([3, 4], array_column($events[0][2]['changes'], 'seq'));
+        $this->assertSame([['t' => 'a'], ['t' => 'b']], array_map(
+            fn($change) => $change['items']['notes'][0]['values'],
+            $events[0][2]['changes']
+        ));
 
         // Deleted and hidden items are markers, without who deleted or hid them.
         self::call($cm, 0, 'delete', ['collection' => 'notes', 'id' => $results[0]['result']['id']]);
@@ -253,21 +259,23 @@ final class live_test extends \advanced_testcase {
         $this->assertSame(['notes' => [['id' => $results[1]['result']['id'], 'seq' => 6, 'deleted' => true,
             'hidden' => true]]], self::events()[0][2]['deleted']);
 
-        // A change larger than PUSH_MAX_SIZE is only its number.
+        // An event larger than PUSH_MAX_SIZE is only the last number, also when its changes are smaller.
         $this->setUser($student);
         self::call($cm, 0, 'write', ['collection' => 'notes', 'values' => ['t' => str_repeat('x', 17000)]]);
         $this->assertSame([[0, $channel, ['seq' => 7]]], self::events());
+        $backend->handle_calls($cm, constants::VIEW_STUDENT, [$write(str_repeat('y', 9000)), $write(str_repeat('z', 9000))], 0);
+        $this->assertSame([[0, $channel, ['seq' => 9]]], self::events());
 
         // A clear, then the lock, the last event on the channel.
         $this->setUser($teacher);
         self::call($cm, 0, 'clear', ['collection' => 'notes']);
-        $this->assertSame([[0, $channel, ['seq' => 8, 'items' => [], 'deleted' => [], 'cleared' => ['notes'],
+        $this->assertSame([[0, $channel, ['seq' => 10, 'items' => [], 'deleted' => [], 'cleared' => ['notes'],
             'locked' => false, 'timer' => $payload['timer']]]], array_map(
                 fn($event) => [$event[0], $event[1], array_replace($event[2], ['timer' => $payload['timer']])],
                 self::events()
             ));
         self::call($cm, 0, 'lock', ['locked' => true]);
-        $this->assertSame([[0, $channel, ['seq' => 9, 'items' => [], 'deleted' => [], 'cleared' => [], 'locked' => true,
+        $this->assertSame([[0, $channel, ['seq' => 11, 'items' => [], 'deleted' => [], 'cleared' => [], 'locked' => true,
             'timer' => null]]], self::events());
     }
 

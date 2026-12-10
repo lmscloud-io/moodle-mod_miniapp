@@ -29,13 +29,13 @@
  * lock or the live updates changed. The page knows the numbers of its own changes from their results, so the event
  * of its own write needs no sync.
  *
- * On a board with "live": "push", the event carries the change as every user reads it, see items::export_push(). The
- * page applies the changes in the order of their numbers, one "changes" message each, its own changes too. It holds
- * them back while a sync runs, and on a page with "mine" while a call of its own runs, so that it learns its own
- * items from the result first. It syncs instead when a number is missing for a while, when the change names a user
- * whom the page does not know, when an item of the user that was hidden comes back, and on a teacher's page when the
- * change has deleted items, which teachers read with their values. The page fills in what the event lacks: the names
- * of the users, "mine", and its own key in the URLs of files.
+ * On a board with "live": "push", the event carries the changes of a request as every user reads them, see
+ * items::export_push(). The page applies the changes in the order of their numbers, one "changes" message each, its
+ * own changes too. It holds them back while a sync runs, and on a page with "mine" while a call of its own runs, so
+ * that it learns its own items from the result first. It syncs instead when a number is missing for a while, when the
+ * change names a user whom the page does not know, when an item of the user that was hidden comes back, and on a
+ * teacher's page when the change has deleted items, which teachers read with their values. The page fills in what
+ * the event lacks: the names of the users, "mine", and its own key in the URLs of files.
  *
  * @module     miniappbackend_collaboration/page
  * @copyright  Marina Glancy
@@ -391,15 +391,17 @@ export const init = (frame) => {
             return;
         }
         const payload = event.payload || {};
-        const number = Number(payload.seq) || 0;
-        if (!number) {
+        // The changes of one request come in one event.
+        const changes = Array.isArray(payload.changes) ? payload.changes : [payload];
+        const last = Number((changes[changes.length - 1] || {}).seq) || 0;
+        if (!last) {
             // The board's channel moved.
             schedule(Math.random() * CLOCK_JITTER, true);
             return;
         }
-        announced = Math.max(announced, number);
-        if (payload.items && number > seq) {
-            queue.set(number, payload);
+        announced = Math.max(announced, last);
+        if (changes.every((change) => change.items)) {
+            changes.forEach((change) => change.seq > seq && queue.set(change.seq, change));
             deliver();
         } else {
             schedule(Math.random() * PING_JITTER);

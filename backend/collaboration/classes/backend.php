@@ -43,11 +43,12 @@ class backend extends \mod_miniapp\backend {
     /** @var int Largest limit of a read */
     public const READ_LIMIT_MAX = 1000;
 
-    /** @var int Largest payload of a pushed change, in bytes; a larger change is sent as its number, and the pages sync */
+    /** @var int Largest payload of an event with pushed changes, in bytes; a larger one is sent as the last number, and
+     *     the pages sync */
     public const PUSH_MAX_SIZE = 16384;
 
-    /** @var array[] the events of the changes of a request, in their order: groupid, the channel of the open pages, and
-     *     the payload, see change() */
+    /** @var array[] the changes of a request, in their order: groupid, the channel of the open pages, and the payload,
+     *     see change() */
     protected array $pings = [];
 
     #[\Override]
@@ -805,6 +806,9 @@ MD;
      * The calls on the board share one access for the page's group, and are refused on a page without a board.
      * The calls in CALLS_WITHOUT_BOARD go to handle_teacher_call().
      *
+     * After the calls, each channel gets one event for the changes of the request: with "push" their payloads, as
+     * {"changes": [...]} when there are several, and otherwise the last number.
+     *
      * @param \cm_info $cm
      * @param string $view
      * @param array[] $calls
@@ -834,17 +838,19 @@ MD;
                 $results[] = ['error' => $e->getMessage()];
             }
         }
-        $pings = $this->pings;
-        if ($this->get_config()->live !== config::LIVE_PUSH) {
-            // The pages load the changes: the last number on each channel is enough.
-            $pings = [];
-            foreach ($this->pings as $ping) {
-                unset($pings[$ping['channel']]);
-                $pings[$ping['channel']] = $ping;
-            }
+        $events = [];
+        foreach ($this->pings as ['groupid' => $pinggroupid, 'channel' => $channel, 'payload' => $payload]) {
+            $events[$channel] ??= ['groupid' => $pinggroupid, 'payloads' => []];
+            $events[$channel]['payloads'][] = $payload;
         }
-        foreach ($pings as ['groupid' => $pinggroupid, 'channel' => $channel, 'payload' => $payload]) {
-            $this->get_realtime()->notify($cm, $pinggroupid, $channel, $payload);
+        $push = $this->get_config()->live === config::LIVE_PUSH;
+        foreach ($events as $channel => ['groupid' => $pinggroupid, 'payloads' => $payloads]) {
+            $last = ['seq' => end($payloads)['seq']];
+            $payload = !$push ? $last : (count($payloads) === 1 ? $payloads[0] : ['changes' => $payloads]);
+            if (strlen(json_encode($payload)) > self::PUSH_MAX_SIZE) {
+                $payload = $last;
+            }
+            $this->get_realtime()->notify($cm, $pinggroupid, (string)$channel, $payload);
         }
         return $results;
     }
@@ -1424,8 +1430,7 @@ MD;
     /**
      * The payload of a pushed change: the change as every user on the board reads it, see items::export_push()
      *
-     * It is built in the transaction, from the rows that the change wrote. A payload larger than PUSH_MAX_SIZE is
-     * only the number, and the pages sync.
+     * It is built in the transaction, from the rows that the change wrote. handle_calls() sends it.
      *
      * @param \cm_info $cm
      * @param board_change $change
@@ -1453,7 +1458,7 @@ MD;
                 }
             }
         }
-        $payload = [
+        return [
             'seq' => $seq,
             'items' => $items,
             'deleted' => $deleted,
@@ -1461,7 +1466,6 @@ MD;
             'locked' => $this->is_locked($change->board),
             'timer' => boards::next_clock_change($this->miniapp, $change->board, $config->autolock),
         ];
-        return strlen(json_encode($payload)) > self::PUSH_MAX_SIZE ? ['seq' => $seq] : $payload;
     }
 
     /**
