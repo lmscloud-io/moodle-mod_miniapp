@@ -1395,7 +1395,8 @@ MD;
      *
      * The event goes to the channel that the pages were on before the change, so that a lock is the last event there.
      * A board that was locked before the change has no open pages to tell: an unlock is not published, and neither
-     * is a change of a locked board, such as hiding an item. handle_calls() sends the events after the calls.
+     * is a change of a locked board, such as hiding an item. handle_calls() sends the events of the changes that were
+     * committed, after the calls.
      *
      * @param \cm_info $cm
      * @param int $groupid
@@ -1411,7 +1412,10 @@ MD;
             if ($open) {
                 $payload = $live === config::LIVE_PUSH ? $this->get_push($cm, $change)
                     : ['seq' => (int)$change->board->seq];
-                $this->pings[] = ['groupid' => $groupid, 'channel' => $channel, 'payload' => $payload];
+                $ping = ['groupid' => $groupid, 'channel' => $channel, 'payload' => $payload];
+                $change->after_commit(function () use ($ping) {
+                    $this->pings[] = $ping;
+                });
             }
             return $result;
         });

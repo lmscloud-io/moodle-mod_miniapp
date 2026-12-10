@@ -31,10 +31,11 @@
  *
  * On a board with "live": "push", the event carries the change as every user reads it, see items::export_push(). The
  * page applies the changes in the order of their numbers, one "changes" message each, its own changes too. It holds
- * them back while a sync or a call of its own runs, and syncs instead when a number is missing for a while, when the
- * change names a user whom the page does not know, and on a teacher's page when the change has deleted items, which
- * teachers read with their values. The page fills in what the event lacks: the names of the users, "mine", and its
- * own key in the URLs of files.
+ * them back while a sync runs, and on a page with "mine" while a call of its own runs, so that it learns its own
+ * items from the result first. It syncs instead when a number is missing for a while, when the change names a user
+ * whom the page does not know, when an item of the user that was hidden comes back, and on a teacher's page when the
+ * change has deleted items, which teachers read with their values. The page fills in what the event lacks: the names
+ * of the users, "mine", and its own key in the URLs of files.
  *
  * @module     miniappbackend_collaboration/page
  * @copyright  Marina Glancy
@@ -151,7 +152,7 @@ export const init = (frame) => {
     let announced = 0;
     // The pushed changes that wait for the numbers before them: number => payload.
     const queue = new Map();
-    // The calls of the page that run: the pushed changes wait for their results.
+    // The calls of the page that run: on a page with "mine", the pushed changes wait for their results.
     let pending = 0;
     let push = !!options.push;
     let board = options.board || null;
@@ -163,7 +164,7 @@ export const init = (frame) => {
     const mine = new Set(options.mine || []);
     // The names of the users that the page has seen: id => name.
     const names = new Map();
-    // The items that the user created, in the collections of mine: id => collection.
+    // The items that the user created, in the collections of mine: id => collection, or null while it is hidden.
     const ownitems = new Map();
     // What the app has.
     let locked = !!options.locked;
@@ -216,6 +217,9 @@ export const init = (frame) => {
         }
         if (item.mine === true && !item.deleted) {
             ownitems.set(item.id, collection);
+        } else if (item.deleted && item.hidden && ownitems.has(item.id)) {
+            // Shown again, the item is the user's; written again under its key by another user, it is not.
+            ownitems.set(item.id, null);
         } else if (item.mine === false || item.deleted) {
             ownitems.delete(item.id);
         }
@@ -279,6 +283,9 @@ export const init = (frame) => {
             item[key] = {id: pushed[key], name: names.get(pushed[key])};
         }
         if (mine.has(collection)) {
+            if (pushed.creator === undefined && ownitems.get(item.id) === null) {
+                return null;
+            }
             item.mine = pushed.creator !== undefined ? pushed.creator === userid : ownitems.has(item.id);
         }
         return item;
@@ -421,7 +428,7 @@ export const init = (frame) => {
      * A change that the page cannot apply leads to a sync at once, a missing number to a sync after a while.
      */
     const deliver = () => {
-        if (running || pending || stopped) {
+        if (running || (pending && mine.size) || stopped) {
             return;
         }
         [...queue.keys()].filter((number) => number <= seq).forEach((number) => queue.delete(number));
@@ -430,7 +437,7 @@ export const init = (frame) => {
             queue.delete(seq + 1);
             const changes = prepare(payload);
             if (!changes) {
-                schedule(0, true);
+                schedule(Math.random() * PING_JITTER, true);
                 return;
             }
             if (!tell({...changes, live: live && !changes.locked})) {
