@@ -18,11 +18,13 @@ namespace mod_miniapp;
 
 #[\PHPUnit\Framework\Attributes\CoversClass(dates::class)]
 #[\PHPUnit\Framework\Attributes\CoversFunction('miniapp_refresh_events')]
+#[\PHPUnit\Framework\Attributes\CoversFunction('mod_miniapp_core_calendar_provide_event_action')]
 /**
  * Tests for the dates of an activity and its calendar event
  *
  * @covers     \mod_miniapp\dates
  * @covers     ::miniapp_refresh_events
+ * @covers     ::mod_miniapp_core_calendar_provide_event_action
  * @package    mod_miniapp
  * @category   test
  * @copyright  Marina Glancy
@@ -60,6 +62,47 @@ final class dates_test extends \advanced_testcase {
         // The same before the opening time and after the closing time.
         $this->assertTrue(dates::changes_channels($dates(1050, 1100), $dates(1050, 1200), 1000));
         $this->assertTrue(dates::changes_channels($dates(900, 950), $dates(900, 1200), 1000));
+    }
+
+    /**
+     * The opening event has the action "Open" on the timeline of a user who sees the activity, until it closes or the
+     * user completes it; before the opening time the action is shown but not actionable
+     */
+    public function test_calendar_event_action(): void {
+        global $CFG, $DB;
+        require_once($CFG->dirroot . '/calendar/lib.php');
+        require_once($CFG->libdir . '/completionlib.php');
+        $this->resetAfterTest();
+        $now = time();
+        $course = $this->getDataGenerator()->create_course(['enablecompletion' => 1]);
+        $student = $this->getDataGenerator()->create_and_enrol($course, 'student');
+        $create = fn(array $record) => $this->getDataGenerator()->create_module('miniapp', $record + ['course' => $course->id]);
+        $open = $create(['timeopen' => $now - 100, 'timeclose' => $now + 1000]);
+        $future = $create(['timeopen' => $now + 1000]);
+        $closed = $create(['timeopen' => $now - 2000, 'timeclose' => $now - 1000]);
+        $hidden = $create(['timeopen' => $now - 100, 'visible' => 0]);
+        $done = $create(['timeopen' => $now - 100, 'completion' => COMPLETION_TRACKING_MANUAL]);
+        $cm = get_fast_modinfo($course)->get_cm($done->cmid);
+        (new \completion_info($course))->update_state($cm, COMPLETION_COMPLETE, $student->id);
+
+        $action = function (\stdClass $miniapp) use ($DB, $student) {
+            $event = $DB->get_record('event', ['modulename' => 'miniapp', 'instance' => $miniapp->id], '*', MUST_EXIST);
+            return mod_miniapp_core_calendar_provide_event_action(
+                \calendar_event::load($event),
+                new \core_calendar\action_factory(),
+                (int)$student->id
+            );
+        };
+        $result = $action($open);
+        $this->assertSame(get_string('calendaraction', 'mod_miniapp'), $result->get_name());
+        $url = new \moodle_url('/mod/miniapp/view.php', ['id' => $open->cmid]);
+        $this->assertSame($url->out(false), $result->get_url()->out(false));
+        $this->assertSame(1, $result->get_item_count());
+        $this->assertTrue($result->is_actionable());
+        $this->assertFalse($action($future)->is_actionable());
+        $this->assertNull($action($closed));
+        $this->assertNull($action($hidden));
+        $this->assertNull($action($done));
     }
 
     /**

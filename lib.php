@@ -489,6 +489,42 @@ function miniapp_refresh_events($courseid = 0, $instance = null, $cm = null) {
 }
 
 /**
+ * The action of the opening event on the timeline: opening the activity, until it closes or the user completes it
+ *
+ * @param calendar_event $event
+ * @param \core_calendar\action_factory $factory
+ * @param int $userid the user whose timeline it is, 0 for the current user
+ * @return \core_calendar\local\event\entities\action_interface|null null when the event has no action for the user
+ */
+function mod_miniapp_core_calendar_provide_event_action(
+    calendar_event $event,
+    \core_calendar\action_factory $factory,
+    int $userid = 0
+) {
+    global $CFG, $USER;
+    require_once($CFG->libdir . '/completionlib.php');
+    $userid = $userid ?: (int)$USER->id;
+    $cm = get_fast_modinfo($event->courseid, $userid)->instances['miniapp'][$event->instance] ?? null;
+    if (!$cm || !$cm->uservisible) {
+        return null;
+    }
+    if ((new completion_info($cm->get_course()))->get_data($cm, false, $userid)->completionstate != COMPLETION_INCOMPLETE) {
+        return null;
+    }
+    $now = time();
+    $dates = (object)['timeopen' => $cm->customdata['timeopen'] ?? 0, 'timeclose' => $cm->customdata['timeclose'] ?? 0];
+    if ($dates->timeclose && $now >= $dates->timeclose) {
+        return null;
+    }
+    return $factory->create_instance(
+        get_string('calendaraction', 'mod_miniapp'),
+        new moodle_url('/mod/miniapp/view.php', ['id' => $cm->id]),
+        1,
+        \mod_miniapp\dates::is_open($dates, $now)
+    );
+}
+
+/**
  * Serves the icon of the activity
  *
  * The icon is displayed on the course page, so the user needs access to the course, not to the activity.

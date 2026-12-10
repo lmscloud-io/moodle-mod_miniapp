@@ -43,6 +43,7 @@ $string['backendlocked'] = 'The backend cannot be changed because the activity h
 $string['backendnotinstalled'] = 'The backend "{$a}" is not installed.';
 $string['backendwarning'] = 'Warning';
 $string['bridgeinvalidjson'] = 'The data of the call is not valid JSON.';
+$string['calendaraction'] = 'Open';
 $string['calendaropen'] = '{$a} opens';
 $string['closebeforeopen'] = 'The closing time must be after the opening time.';
 $string['completiondetail:submit'] = 'Make a submission';
