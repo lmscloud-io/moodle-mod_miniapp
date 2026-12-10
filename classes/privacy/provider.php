@@ -355,8 +355,8 @@ class provider implements
     }
 
     /**
-     * Exports the items on the boards that the user created, wrote last, deleted or hid, with their files, and the
-     * entries of the user in the log, under the ids of their collections
+     * Exports the items on the boards that the user created or wrote last, with their files, the state of the items
+     * that the user only deleted or hid, and the entries of the user in the log, under the ids of their collections
      *
      * @param \core_privacy\local\request\content_writer $writer
      * @param int $userid
@@ -371,9 +371,11 @@ class provider implements
     ): void {
         foreach ($items as $item) {
             $subcontext = [get_string('privacy:items', 'mod_miniapp'), $item->collection, $item->id];
-            $writer->export_area_files($subcontext, 'mod_miniapp', constants::ITEM_FILEAREA, $item->id);
-            $writer->export_data($subcontext, (object)[
-                'data' => json_decode((string)$item->data),
+            $written = $item->creatorid == $userid || $item->authorid == $userid;
+            if ($written) {
+                $writer->export_area_files($subcontext, 'mod_miniapp', constants::ITEM_FILEAREA, $item->id);
+            }
+            $writer->export_data($subcontext, (object)(($written ? ['data' => json_decode((string)$item->data)] : []) + [
                 'state' => self::ITEM_STATES[(int)$item->state] ?? (string)$item->state,
                 'createdbyyou' => transform::yesno($item->creatorid == $userid),
                 'lastwrittenbyyou' => transform::yesno($item->authorid == $userid),
@@ -381,7 +383,7 @@ class provider implements
                 'timecreated' => transform::datetime($item->timecreated),
                 'timemodified' => transform::datetime($item->timemodified),
                 'timestate' => $item->timestate ? transform::datetime($item->timestate) : null,
-            ]);
+            ]));
         }
         $entries = [];
         foreach ($log as $entry) {

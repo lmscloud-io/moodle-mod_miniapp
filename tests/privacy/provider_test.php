@@ -460,6 +460,9 @@ final class provider_test extends \core_privacy\tests\provider_testcase {
                 'userid' => $a->id], 'k1');
             $write('k1', $b, 'by b', 'update', 200);
             $k2 = $write('k2', $a, 'two', 'create', 300);
+            get_file_storage()->create_file_from_string(['contextid' => $activity->context->id, 'component' => 'mod_miniapp',
+                'filearea' => constants::ITEM_FILEAREA, 'itemid' => $k2->id, 'filepath' => '/', 'filename' => 'k2.txt',
+                'userid' => $a->id], 'k2');
             \mod_miniapp\boards::change($activity, 0, fn(\mod_miniapp\board_change $change) => $change->set_state(
                 $k2,
                 constants::ITEM_HIDDEN,
@@ -481,7 +484,8 @@ final class provider_test extends \core_privacy\tests\provider_testcase {
         provider::get_users_in_context($userlist);
         $this->assertEqualsCanonicalizing([$a->id, $b->id, $t->id, get_admin()->id], $userlist->get_userids());
 
-        // The export of the creator has both items with the file and the log; the moderator's has the hidden item.
+        // The export of the creator has both items with their files and the log; the moderator's has the state of the
+        // hidden item, without its content.
         $itemspath = get_string('privacy:items', 'mod_miniapp');
         $logpath = [get_string('privacy:log', 'mod_miniapp'), 'notes'];
         $this->export_context_data_for_user($a->id, $cm->context, 'mod_miniapp');
@@ -492,6 +496,8 @@ final class provider_test extends \core_privacy\tests\provider_testcase {
             $exported->statechangedbyyou]);
         $this->assertSame(['k1.txt'], array_keys($writer->get_files([$itemspath, 'notes', $k1])));
         $this->assertSame('hidden', $writer->get_data([$itemspath, 'notes', $k2])->state);
+        $this->assertEquals((object)['text' => 'two'], $writer->get_data([$itemspath, 'notes', $k2])->data);
+        $this->assertSame(['k2.txt'], array_keys($writer->get_files([$itemspath, 'notes', $k2])));
         $log = $writer->get_data($logpath)->entries;
         $this->assertSame(['create', 'create'], array_column($log, 'action'));
         $this->assertEquals([(object)['text' => 'by a'], (object)['text' => 'two']], array_column($log, 'data'));
@@ -501,6 +507,8 @@ final class provider_test extends \core_privacy\tests\provider_testcase {
         $this->assertSame(['hidden', 'No', 'Yes'], [$writer->get_data([$itemspath, 'notes', $k2])->state,
             $writer->get_data([$itemspath, 'notes', $k2])->createdbyyou,
             $writer->get_data([$itemspath, 'notes', $k2])->statechangedbyyou]);
+        $this->assertObjectNotHasProperty('data', $writer->get_data([$itemspath, 'notes', $k2]));
+        $this->assertEmpty($writer->get_files([$itemspath, 'notes', $k2]));
         $this->assertEmpty($writer->get_data([$itemspath, 'notes', $k1]));
         $this->assertEmpty($writer->get_data($logpath));
 
