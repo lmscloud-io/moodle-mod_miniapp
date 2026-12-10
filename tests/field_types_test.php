@@ -73,12 +73,14 @@ final class field_types_test extends \advanced_testcase {
         $this->assertSame('  ', field_types::clean_text('rawtext', '  '));
         $this->assertSame('<b>x</b>', field_types::clean_text('rawtext', '<b>x</b>'));
 
-        // A placeholder written with entities is removed once the cleaning has decoded them.
+        // A placeholder written with entities is removed once the cleaning has decoded them. Whether the cleaning
+        // decodes a named entity such as &commat; depends on the version of libxml.
         $texts = ['&#64;&#64;FILEURL&#64;&#64;', '&commat;&commat;FILEURL&#x40;&#x40;', '&#64;&#64;PLUGINFILE&#64;&#64;'];
         foreach ($texts as $text) {
             $html = field_types::clean_text('html', '<img src="https://other.example/?' . $text . '" alt=""><p>' . $text . '</p>');
-            $this->assertStringContainsString('<img src="https://other.example/?"', $html);
-            $this->assertStringNotContainsString('@@', $html);
+            $this->assertStringContainsString('<img src="https://other.example/?', $html);
+            $this->assertStringNotContainsString(constants::FILE_URL_PLACEHOLDER, $html);
+            $this->assertStringNotContainsString(constants::FILES_PLACEHOLDER, $html);
         }
     }
 
