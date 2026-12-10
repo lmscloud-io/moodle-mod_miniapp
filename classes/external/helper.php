@@ -120,10 +120,6 @@ class helper {
             if (!isset(\mod_miniapp\plugininfo\miniappbackend::get_enabled_plugins()[$backendname])) {
                 throw new \moodle_exception('backenddisabled', 'mod_miniapp', '', $backendname);
             }
-            $reason = backend::create((object)['backend' => $backendname])::get_unavailable_reason();
-            if ($reason !== null) {
-                throw new \moodle_exception('backendnotavailable', 'mod_miniapp', '', $reason);
-            }
         }
         if (array_key_exists('backend', $params) && !empty($moduleinfo->instance)) {
             user_data::check_backend_change((int)$moduleinfo->instance, (string)($moduleinfo->backend ?? ''), $backendname);

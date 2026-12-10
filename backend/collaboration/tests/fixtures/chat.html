@@ -22,6 +22,7 @@ main { max-width: 40rem; margin: 0 auto; }
 <body>
 <main>
 <p id="status">Loading</p>
+<p><button id="refresh" type="button" hidden>Refresh</button></p>
 <p id="error" role="alert"></p>
 <ul id="messages"></ul>
 <form id="send" hidden>
@@ -184,10 +185,11 @@ const render = () => {
     } else if (data.locked) {
         $('status').textContent = 'The chat is locked.';
     } else {
-        $('status').textContent = data.live ? 'Chat' : 'Chat (reload the page for new messages)';
+        $('status').textContent = data.live ? 'Chat' : 'Chat (refresh for new messages)';
     }
     renderMessages();
     $('send').hidden = data.noboard || data.locked || !data.can.write.includes(COLLECTION);
+    $('refresh').hidden = data.noboard || data.live;
     $('lock').hidden = data.noboard || !data.can.lock;
     $('lock').textContent = data.locked ? 'Unlock the chat' : 'Lock the chat';
     $('clear').hidden = data.noboard || !data.can.clear;
@@ -218,6 +220,10 @@ $('lock').addEventListener('click', () => {
     }).catch(() => null);
 });
 
+$('refresh').addEventListener('click', () => {
+    call('refresh').catch(() => null);
+});
+
 $('clear').addEventListener('click', () => {
     call('clear', {collection: COLLECTION}).then(() => {
         items.clear();
@@ -225,7 +231,7 @@ $('clear').addEventListener('click', () => {
     }).catch(() => null);
 });
 
-miniapp.on('changes', ({items: changed, deleted, cleared, locked}) => {
+miniapp.on('changes', ({items: changed, deleted, cleared, locked, live}) => {
     if (!data) {
         return;
     }
@@ -235,6 +241,7 @@ miniapp.on('changes', ({items: changed, deleted, cleared, locked}) => {
     (deleted[COLLECTION] || []).forEach(put);
     (changed[COLLECTION] || []).forEach(put);
     data.locked = locked;
+    data.live = live;
     render();
 });
 

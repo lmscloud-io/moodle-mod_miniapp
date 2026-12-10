@@ -26,8 +26,8 @@
 defined('MOODLE_INTERNAL') || die();
 
 $functions = [
-    // The page module calls it after each ping of tool_realtime. It never writes to the session, so it does not wait
-    // for the other requests of the user.
+    // The page module calls it after each ping of tool_realtime and when the app asks for it. It never writes to the
+    // session, so it does not wait for the other requests of the user.
     'miniappbackend_collaboration_sync' => [
         'classname' => miniappbackend_collaboration\external\sync::class,
         'description' => 'The changes of the board of a Mini app activity with the Collaboration backend since a number.',
@@ -35,5 +35,14 @@ $functions = [
         'capabilities' => 'mod/miniapp:view',
         'ajax' => true,
         'readonlysession' => true,
+    ],
+    // The page module calls it to join the channel of the board. It registers the channel in the session, which must
+    // be writable.
+    'miniappbackend_collaboration_subscribe' => [
+        'classname' => miniappbackend_collaboration\external\subscribe::class,
+        'description' => 'Lets the page of a Mini app activity with the Collaboration backend receive the changes of its board.',
+        'type' => 'read',
+        'capabilities' => 'mod/miniapp:view',
+        'ajax' => true,
     ],
 ];

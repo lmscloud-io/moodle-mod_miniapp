@@ -28,8 +28,9 @@ final class offline_backend extends backend {
     protected function get_realtime(): realtime {
         return new class extends realtime {
             #[\Override]
-            public function channel(\cm_info $cm, int $groupid): \tool_realtime\channel {
-                return new class ($cm->context, self::COMPONENT, self::AREA, $groupid) extends \tool_realtime\channel {
+            public function channel(\cm_info $cm, int $groupid, string $details): \tool_realtime\channel {
+                $context = $cm->context;
+                return new class ($context, self::COMPONENT, self::AREA, $groupid, $details) extends \tool_realtime\channel {
                     #[\Override]
                     public function notify(?array $payload = null): void {
                         throw new \moodle_exception('error');

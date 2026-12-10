@@ -82,19 +82,14 @@ final class skill_test extends \advanced_testcase {
     }
 
     /**
-     * The instructions of the Collaboration backend are in the skill only while tool_realtime can run it, and they have
-     * the shared text of the call "setgrades"
+     * The instructions of the Collaboration backend are in the skill also without tool_realtime, and they have the
+     * shared text of the call "setgrades"
      */
     public function test_collaboration_instructions(): void {
         $this->resetAfterTest();
         $heading = "### Collaboration\n\n";
         $classname = \miniappbackend_collaboration\backend::class;
-        if (!\core_plugin_manager::instance()->get_plugin_info('tool_realtime')) {
-            $this->assertStringNotContainsString($heading, skill::get_markdown());
-            $this->markTestSkipped('tool_realtime is not installed');
-        }
-        set_config('enabled', 'phppoll', 'tool_realtime');
-        $this->assertNull($classname::get_unavailable_reason());
+        set_config('enabled', '', 'tool_realtime');
         $instructions = $classname::get_instructions();
         $this->assertStringContainsString($heading . $instructions, skill::get_markdown());
         $this->assertStringContainsString(grades::get_instructions(), $instructions);
@@ -104,9 +99,6 @@ final class skill_test extends \advanced_testcase {
             . 'frame, where noboard is false: show it read-only.', $text);
         $this->assertStringContainsString('The filters from and to need "time" among what the user reads of the log, and '
             . 'an author other than the user needs "author".', $text);
-
-        set_config('enabled', '', 'tool_realtime');
-        $this->assertStringNotContainsString($heading, skill::get_markdown());
     }
 
     /**

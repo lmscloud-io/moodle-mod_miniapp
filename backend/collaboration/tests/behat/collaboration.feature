@@ -48,6 +48,47 @@ Feature: Students work together on the board of a mini app, and teachers moderat
     And I log out
 
   @javascript
+  Scenario: Without tool_realtime, a student refreshes the chat to read the new messages
+    Given the following config values are set as admin:
+      | enabled | | tool_realtime |
+    When I am on the "Chat" "miniapp activity" page logged in as "student1"
+    And I switch to "mod_miniapp-frame" class iframe
+    And I should see "Chat (refresh for new messages)"
+    And "student2" writes in the collection "messages" of the mini app "Chat":
+      | text | Hello from Sue |
+    And I press "Refresh"
+    Then I should see "Sue Second: Hello from Sue"
+    And I switch to the main frame
+    And I log out
+
+  @javascript
+  Scenario: A teacher locks the chat, and after the unlock the open page of a student updates again after a refresh
+    When I am on the "Chat" "miniapp activity" page logged in as "student1"
+    And I switch to "mod_miniapp-frame" class iframe
+    And I should see "No grade yet"
+    And "teacher1" locks the board of the mini app "Chat"
+    Then I wait until "The chat is locked." "text" exists
+    # A page that loads while the board is locked does not sync by itself.
+    And I switch to the main frame
+    And I reload the page
+    And I switch to "mod_miniapp-frame" class iframe
+    And I should see "The chat is locked."
+    And "teacher1" unlocks the board of the mini app "Chat"
+    And "student2" writes in the collection "messages" of the mini app "Chat":
+      | text | After the unlock |
+    And I should see "The chat is locked."
+    And I should not see "After the unlock"
+    And I press "Refresh"
+    And I should see "Sue Second: After the unlock"
+    And I should not see "The chat is locked."
+    And "Refresh" "button" should not be visible
+    And "student2" writes in the collection "messages" of the mini app "Chat":
+      | text | Live again |
+    And I wait until "Sue Second: Live again" "text" exists
+    And I switch to the main frame
+    And I log out
+
+  @javascript
   Scenario: A teacher hides a message and shows it again
     Given "student1" writes in the collection "messages" of the mini app "Chat":
       | text | Spam message |

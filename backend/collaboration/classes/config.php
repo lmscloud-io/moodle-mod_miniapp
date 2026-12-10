@@ -114,7 +114,19 @@ class config {
         self::LOG_ACTION, self::LOG_TIME];
 
     /** @var string[] Allowed keys in the configuration */
-    public const CONFIG_KEYS = ['collections', 'userquota'];
+    public const CONFIG_KEYS = ['collections', 'userquota', 'live', 'autolock'];
+
+    /** @var string "live": the open pages get the number of each change and load the changes */
+    public const LIVE_SYNC = 'sync';
+
+    /** @var string "live": the open pages update only when the app asks for it, with the call "refresh" */
+    public const LIVE_OFF = 'off';
+
+    /** @var string[] Allowed values of "live" */
+    public const LIVE_MODES = [self::LIVE_SYNC, self::LIVE_OFF];
+
+    /** @var int Maximum "autolock", in seconds */
+    public const AUTOLOCK_MAX = 365 * DAYSECS;
 
     /** @var string[] Allowed keys in a collection */
     public const COLLECTION_KEYS = ['id', 'fields', 'key', 'write', 'edit', 'delete', 'ratelimit', 'maxitems', 'visible',
@@ -179,12 +191,18 @@ class config {
      *
      * @param \stdClass[] $collections id => collection with every default filled in
      * @param int $userquota
+     * @param string $live
+     * @param int $autolock
      */
     protected function __construct(
         /** @var \stdClass[] id => collection, in their order */
         public readonly array $collections = [],
         /** @var int quota of each user for files in the activity, in bytes */
         public readonly int $userquota = self::USERQUOTA,
+        /** @var string how the open pages update, one of LIVE_MODES */
+        public readonly string $live = self::LIVE_SYNC,
+        /** @var int seconds after which an open board locks, 0 for never, see \mod_miniapp\boards::is_locked() */
+        public readonly int $autolock = 0,
     ) {
     }
 
@@ -216,6 +234,14 @@ class config {
         if (!is_int($userquota) || $userquota < 1 || $userquota > self::USERQUOTA_MAX) {
             throw new \moodle_exception('configuserquota', 'miniappbackend_collaboration', '', self::USERQUOTA_MAX);
         }
+        $live = $data->live ?? self::LIVE_SYNC;
+        if (!in_array($live, self::LIVE_MODES, true)) {
+            throw new \moodle_exception('configlive', 'miniappbackend_collaboration', '', implode('", "', self::LIVE_MODES));
+        }
+        $autolock = $data->autolock ?? 0;
+        if (!is_int($autolock) || $autolock < 0 || $autolock > self::AUTOLOCK_MAX) {
+            throw new \moodle_exception('configautolock', 'miniappbackend_collaboration', '', self::AUTOLOCK_MAX);
+        }
         $list = $data->collections ?? [];
         if (!is_array($list)) {
             throw new \moodle_exception('configcollections', 'miniappbackend_collaboration');
@@ -238,7 +264,7 @@ class config {
             $a = ['size' => $size, 'max' => self::INITIAL_DATA_MAX];
             throw new \moodle_exception('configinitialdata', 'miniappbackend_collaboration', '', $a);
         }
-        return new self($collections, $userquota);
+        return new self($collections, $userquota, $live, $autolock);
     }
 
     /**

@@ -16,10 +16,18 @@
 /**
  * Page module of the Collaboration backend: sends the calls of the app, and keeps the app up to date with the board.
  *
- * The page syncs when tool_realtime pings that the board changed, a few seconds after it starts, when the tab becomes
- * visible again and when tool_realtime may have missed pings. A sync asks the server for the changes since the
- * number up to which the page has every change, and posts them to the app as the message "changes". The page knows
- * the numbers of its own changes from their results, so the ping of its own write needs no sync.
+ * An open board has a channel of tool_realtime, which changes at each lock and unlock by hand, and when the activity
+ * changes in a way that decides who receives the events. The page starts on the channel that it was subscribed to when
+ * it was rendered. Every sync answer names the board's current channel: the page leaves a channel that is no longer
+ * current, and joins the current one while the board is open, with the web service miniappbackend_collaboration_subscribe.
+ * A page that could not join a channel tries it again only when the app calls "refresh".
+ *
+ * The page syncs when an event says that the board changed or that its channel moved, a few seconds after it starts or
+ * joins a channel, when the tab becomes visible again, when tool_realtime may have missed events, when the clock
+ * locks or opens the board, and when the app calls "refresh". A sync asks the server for the changes since the number
+ * up to which the page has every change. The page posts them to the app as the message "changes", also when only the
+ * lock or the live updates changed. The page knows the numbers of its own changes from their results, so the event
+ * of its own write needs no sync.
  *
  * @module     miniappbackend_collaboration/page
  * @copyright  Marina Glancy
@@ -33,17 +41,21 @@ import {init as initTransport} from 'mod_miniapp/transport';
 
 /** @var {number} Shortest time between two syncs, in ms */
 const MIN_GAP = 3000;
-/** @var {number} Longest random wait after a ping, in ms, so that the pages of a class do not all sync at once */
+/** @var {number} Longest random wait after an event, in ms, so that the pages of a class do not all sync at once */
 const PING_JITTER = 1000;
-/** @var {number} Wait before the first sync, which covers the changes between rendering the page and subscribing */
+/** @var {number} Longest random wait before the sync after the clock or a channel that moved, in ms */
+const CLOCK_JITTER = 5000;
+/** @var {number} Wait before the sync after the page starts or joins a channel: it covers the changes before that */
 const START_DELAY = 3000;
 /** @var {number} First wait before a sync that failed, or came before the app connected, runs again, in ms; it doubles */
 const RETRY_FIRST = 5000;
 /** @var {number} Longest wait before a failed sync is tried again, in ms */
 const RETRY_MAX = 300000;
+/** @var {number} Longest wait of the clock's timer, in ms; a longer wait sets it again */
+const CLOCK_MAX = 86400000;
 /** @var {string[]} Errors after which the page cannot sync any more: the user must log in or lost access */
 const STOP_ERRORS = ['requireloginerror', 'servicerequireslogin', 'invalidsesskey', 'nopermissions', 'noboardaccess'];
-/** @var {string} Component of the pings */
+/** @var {string} Component of the events */
 const COMPONENT = 'miniappbackend_collaboration';
 
 /**
@@ -84,27 +96,43 @@ const confirm = (action, data) => {
  * @param {Object} frame The mini app, see backend::get_page_module()
  * @param {number} frame.cmid Course module id
  * @param {number} frame.groupid The group of the board
- * @param {Object} frame.options seq, the board's number when the page was rendered, and live, whether it updates itself
+ * @param {Object} frame.options see backend::get_page_module_options(): seq, the board's number when the page was
+ *     rendered; noboard; locked and live, as the app has them; channel, the details of the board's channel; timer, the
+ *     seconds until the clock locks or opens the board; and hash, of the channel that the page is subscribed to
  * @param {Function} frame.post Posts a message to the app; returns false when the app has not connected yet
  * @returns {Function} Takes the action and the data of a call, returns a promise of its result
  */
 export const init = (frame) => {
     const send = initTransport(frame);
     const options = frame.options || {};
+    const hasboard = !options.noboard;
     // The page has every change up to seq; own holds the numbers of its own changes above it.
     let seq = options.seq || 0;
     const own = new Set();
-    // The highest number that a ping announced.
+    // The highest number that an event announced.
     let announced = 0;
+    // What the app has.
+    let locked = !!options.locked;
+    let live = !!options.live;
+    // The page is on the channel while hash is not null; failed is the channel that it could not join.
+    let channel = options.channel || null;
+    let hash = options.hash || null;
+    let failed = null;
+    // The promise of tool_realtime/api, once the page needs it.
+    let api = null;
     let timer = null;
     let timerat = 0;
+    let clock = null;
     let running = false;
     let forced = false;
     let lastsync = 0;
     let notbefore = 0;
     let retry = 0;
-    let stopped = !options.live;
-    let realtime = null;
+    // The error after which the page stopped syncing.
+    let stopped = null;
+    let warned = false;
+    // The calls "refresh" that wait for the sync, as [resolve, reject].
+    let waiting = [];
 
     const advance = () => {
         while (own.has(seq + 1)) {
@@ -113,13 +141,42 @@ export const init = (frame) => {
         }
     };
 
-    const stop = async() => {
-        if (stopped) {
+    const warn = async() => {
+        if (warned) {
             return;
         }
-        stopped = true;
-        clearTimeout(timer);
+        warned = true;
         addNotification({message: await getString('syncstopped', COMPONENT), type: 'warning'});
+    };
+
+    /**
+     * Posts the message "changes" to the app; the user is warned when the updates stop while the board is open
+     *
+     * @param {Object} changes
+     * @returns {boolean} false when the app has not connected yet
+     */
+    const tell = (changes) => {
+        if (frame.post('changes', changes) === false) {
+            return false;
+        }
+        if (live && !changes.live && !changes.locked) {
+            warn();
+        }
+        locked = changes.locked;
+        live = changes.live;
+        return true;
+    };
+
+    const tellLive = (value) => {
+        if (value !== live) {
+            tell({items: {}, deleted: {}, cleared: [], locked, live: value});
+        }
+    };
+
+    const finish = (error) => {
+        const calls = waiting;
+        waiting = [];
+        calls.forEach(([resolve, reject]) => (error ? reject(error) : resolve(null)));
     };
 
     const schedule = (delay, force = false) => {
@@ -136,6 +193,106 @@ export const init = (frame) => {
         timer = setTimeout(run, at - Date.now());
     };
 
+    const setClock = (seconds) => {
+        clearTimeout(clock);
+        clock = null;
+        if (stopped || !Number.isFinite(seconds)) {
+            return;
+        }
+        const at = Date.now() + Math.max(seconds * 1000, MIN_GAP);
+        const wake = () => {
+            const left = at - Date.now();
+            if (left > 0) {
+                clock = setTimeout(wake, Math.min(left, CLOCK_MAX));
+                return;
+            }
+            clock = null;
+            schedule(Math.random() * CLOCK_JITTER, true);
+        };
+        wake();
+    };
+
+    const onevent = (event) => {
+        const context = event.context || {};
+        if (event.component !== COMPONENT || event.area !== 'board' || Number(event.itemid) !== frame.groupid ||
+                (context.instanceid !== undefined && Number(context.instanceid) !== frame.cmid) ||
+                hash === null || event.channeldetails !== channel) {
+            return;
+        }
+        const number = Number((event.payload || {}).seq) || 0;
+        if (number) {
+            announced = Math.max(announced, number);
+            schedule(Math.random() * PING_JITTER);
+        } else {
+            // The board's channel moved.
+            schedule(Math.random() * CLOCK_JITTER, true);
+        }
+    };
+
+    const leave = () => {
+        const old = hash;
+        hash = null;
+        if (old !== null && api) {
+            api.then((realtime) => realtime.unsubscribe(old)).catch(() => null);
+        }
+    };
+
+    const lost = () => {
+        if (hash !== null) {
+            failed = channel;
+            leave();
+            tellLive(false);
+        }
+    };
+
+    const loadApi = () => {
+        if (!api) {
+            api = Promise.all([import('core/pubsub'), import('tool_realtime/events'), import('tool_realtime/api')])
+            .then(([PubSub, RealTimeEvents, realtime]) => {
+                PubSub.subscribe(RealTimeEvents.EVENT, onevent);
+                PubSub.subscribe(RealTimeEvents.RESYNC, () => hash !== null && schedule(0, true));
+                PubSub.subscribe(RealTimeEvents.CONNECTION_LOST, lost);
+                return realtime;
+            });
+        }
+        return api;
+    };
+
+    /**
+     * Joins the board's current channel; the page syncs a few seconds after it joined
+     *
+     * @param {string} target the details of the channel that the sync named
+     */
+    const join = async(target) => {
+        let joined = null;
+        try {
+            const result = await Ajax.call([{
+                methodname: 'miniappbackend_collaboration_subscribe',
+                args: {cmid: frame.cmid, groupid: frame.groupid},
+            }])[0];
+            const subscription = JSON.parse(result.subscription);
+            if (subscription) {
+                const realtime = await loadApi();
+                if (await realtime.subscribe(subscription)) {
+                    joined = result;
+                } else {
+                    realtime.unsubscribe(result.hash);
+                }
+            }
+        } catch (exception) {
+            joined = null;
+        }
+        if (joined) {
+            channel = joined.channel;
+            hash = joined.hash;
+            failed = null;
+            schedule(START_DELAY, true);
+        } else {
+            failed = target;
+        }
+        tellLive(hash !== null);
+    };
+
     const backoff = () => {
         retry = retry ? Math.min(retry * 2, RETRY_MAX) : RETRY_FIRST;
         notbefore = Date.now() + retry;
@@ -143,35 +300,48 @@ export const init = (frame) => {
     };
 
     /**
-     * Syncs once
+     * Syncs once, and follows the board's channel
      *
+     * @param {boolean} refreshing whether the app asked for it: the page then joins also a channel that it could not
      * @returns {Promise<boolean>} false when the app has not connected yet: the page keeps its number
      */
-    const sync = async() => {
+    const sync = async(refreshing) => {
         const since = seq;
         const response = await Ajax.call([{
             methodname: 'miniappbackend_collaboration_sync',
             args: {cmid: frame.cmid, groupid: frame.groupid, since},
         }], true, true, true)[0];
-        const changes = JSON.parse(response.result);
-        if (changes.seq !== since) {
-            const {items, deleted, cleared, locked} = changes;
-            if (frame.post('changes', {items, deleted, cleared, locked}) === false) {
+        const answer = JSON.parse(response.result);
+        // The page should be on the board's current channel while the board is open.
+        const target = answer.live ? answer.channel : null;
+        if (hash !== null && channel !== target) {
+            leave();
+        }
+        const joining = target !== null && hash === null && (target !== failed || refreshing);
+        // While the page joins, the app keeps what it has, and learns the outcome after.
+        const nowlive = hash !== null || (joining && live);
+        if (answer.seq !== since || answer.locked !== locked || nowlive !== live) {
+            const {items, deleted, cleared} = answer;
+            if (!tell({items, deleted, cleared, locked: answer.locked, live: nowlive})) {
                 return false;
             }
         }
-        if (changes.seq < since) {
+        if (answer.seq < since) {
             // The board started again from a lower number, after a reset: the numbers above it mean nothing now.
-            announced = changes.seq;
+            announced = answer.seq;
             own.clear();
         }
-        seq = changes.seq;
+        seq = answer.seq;
         own.forEach((number) => {
             if (number <= seq) {
                 own.delete(number);
             }
         });
         advance();
+        setClock(answer.timer);
+        if (joining) {
+            await join(target);
+        }
         return true;
     };
 
@@ -188,62 +358,91 @@ export const init = (frame) => {
         forced = false;
         running = true;
         lastsync = Date.now();
+        const refreshing = waiting.length > 0;
+        let error = null;
         try {
-            if (await sync()) {
+            if (await sync(refreshing)) {
                 retry = 0;
                 notbefore = 0;
             } else {
                 backoff();
             }
         } catch (exception) {
-            if (STOP_ERRORS.includes(exception && exception.errorcode)) {
-                stop();
-                return;
-            }
-            backoff();
-        } finally {
-            running = false;
+            error = exception;
         }
+        running = false;
+        if (error && STOP_ERRORS.includes(error.errorcode)) {
+            stopped = error;
+            clearTimeout(timer);
+            clearTimeout(clock);
+            leave();
+            tellLive(false);
+            warn();
+        } else if (error) {
+            backoff();
+        }
+        finish(error);
         if (forced || announced > seq) {
             schedule(0);
         }
     };
 
-    const onping = (event) => {
-        const context = event.context || {};
-        if (event.component !== COMPONENT || event.area !== 'board' || Number(event.itemid) !== frame.groupid ||
-                (context.instanceid !== undefined && Number(context.instanceid) !== frame.cmid)) {
+    /**
+     * The call "refresh": resolves when the page is up to date
+     *
+     * It joins a sync that is running, and otherwise syncs as soon as the shortest time between two syncs allows.
+     *
+     * @returns {Promise<null>}
+     */
+    const refresh = () => new Promise((resolve, reject) => {
+        if (!hasboard) {
+            resolve(null);
             return;
         }
-        announced = Math.max(announced, Number((event.payload || {}).seq) || 0);
-        schedule(Math.random() * PING_JITTER);
-    };
+        if (stopped) {
+            reject(stopped);
+            return;
+        }
+        waiting.push([resolve, reject]);
+        if (!running) {
+            notbefore = 0;
+            schedule(0, true);
+        }
+    });
 
-    if (!stopped) {
-        Promise.all([import('core/pubsub'), import('tool_realtime/events'), import('tool_realtime/api')])
-        .then(([PubSub, RealTimeEvents, api]) => {
-            realtime = api;
-            PubSub.subscribe(RealTimeEvents.EVENT, onping);
-            PubSub.subscribe(RealTimeEvents.RESYNC, () => schedule(0, true));
-            PubSub.subscribe(RealTimeEvents.CONNECTION_LOST, stop);
-            schedule(START_DELAY, true);
-            return null;
-        })
-        .catch(stop);
+    if (hasboard) {
+        setClock(options.timer);
+        if (hash !== null) {
+            loadApi()
+            .then(() => schedule(START_DELAY, true))
+            .catch(() => {
+                hash = null;
+                tellLive(false);
+            });
+        }
         document.addEventListener('visibilitychange', () => {
-            if (stopped || !realtime) {
+            if (stopped) {
                 return;
             }
             if (document.hidden) {
-                realtime.pause();
-            } else {
-                realtime.resume();
+                if (api) {
+                    api.then((realtime) => realtime.pause()).catch(() => null);
+                }
+                return;
+            }
+            if (api) {
+                api.then((realtime) => realtime.resume()).catch(() => null);
+            }
+            if (hash !== null || forced) {
                 schedule(0, true);
             }
         });
     }
 
     return async(action, data) => {
+        if (action === 'refresh') {
+            return refresh();
+        }
         if (action === 'clear' || (action === 'hide' && data && data.author !== undefined)) {
             await confirm(action, data);
         }
@@ -251,6 +450,10 @@ export const init = (frame) => {
         if (result && Number.isInteger(result.seq) && result.seq > seq) {
             own.add(result.seq);
             advance();
+        }
+        if (action === 'lock') {
+            // The board has a new channel: the page leaves the old one, or joins the new one after an unlock.
+            schedule(0, true);
         }
         return result;
     };

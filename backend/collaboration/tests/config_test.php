@@ -174,7 +174,9 @@ final class config_test extends \advanced_testcase {
         $this->resetAfterTest();
         $config = config::parse(" \n");
         $this->assertSame([], $config->collections);
-        $this->assertSame(104857600, $config->userquota);
+        $this->assertSame([104857600, 'sync', 0], [$config->userquota, $config->live, $config->autolock]);
+        $config = config::parse('{"live": "off", "autolock": 3600}');
+        $this->assertSame(['off', 3600], [$config->live, $config->autolock]);
 
         $config = config::parse(json_encode(['userquota' => 1073741824, 'collections' => [[
             'id' => 'gallery',
@@ -241,8 +243,13 @@ final class config_test extends \advanced_testcase {
             'not JSON' => ['{nope', 'The configuration is not valid JSON: Syntax error'],
             'not an object' => ['[]', 'The configuration must be a JSON object.'],
             'unknown key' => [['colections' => []],
-                'Unknown key "colections" in the configuration. The allowed keys are: collections, userquota.'],
+                'Unknown key "colections" in the configuration. The allowed keys are: collections, userquota, live, autolock.'],
             'collections not a list' => ['{"collections": {}}', '"collections" must be a list of collections.'],
+            'live unknown' => ['{"live": "push"}', '"live" must be one of "sync", "off".'],
+            'live not a string' => ['{"live": true}', '"live" must be one of "sync", "off".'],
+            'autolock negative' => ['{"autolock": -1}', '"autolock" must be a number of seconds from 0 to 31536000.'],
+            'autolock not a whole number' => ['{"autolock": 1.5}', '"autolock" must be a number of seconds from 0 to 31536000.'],
+            'autolock too long' => ['{"autolock": 31536001}', '"autolock" must be a number of seconds from 0 to 31536000.'],
             'collection not an object' => [['collections' => [1]],
                 'Collection #1: every collection must be a JSON object.'],
             'collection without id' => [$collection(['id' => '']), 'Collection #1: ' . $id],

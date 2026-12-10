@@ -22,7 +22,6 @@ use core_external\external_single_structure;
 use core_external\external_value;
 use miniappbackend_collaboration\access;
 use miniappbackend_collaboration\backend;
-use mod_miniapp\boards;
 
 /**
  * The changes of the board of a page since a number, for the page module
@@ -46,14 +45,12 @@ class sync extends external_api {
     }
 
     /**
-     * The changes of the board since a number
-     *
-     * The board's row is read first: when its number is the page's, nothing else is loaded.
+     * The changes of the board since a number, and its state
      *
      * @param int $cmid
      * @param int $groupid
      * @param int $since
-     * @return array result: JSON of the changes, see backend::get_changes()
+     * @return array result: JSON of the answer, see backend::sync()
      */
     public static function execute(int $cmid, int $groupid, int $since): array {
         ['cmid' => $cmid, 'groupid' => $groupid, 'since' => $since] = self::validate_parameters(
@@ -68,13 +65,7 @@ class sync extends external_api {
         if (!$backend instanceof backend) {
             throw new \moodle_exception('backendactionnotsupported', 'mod_miniapp', '', 'sync');
         }
-        $board = boards::get_board($cm->instance, $groupid);
-        if ((int)($board->seq ?? 0) === $since) {
-            $changes = ['seq' => $since, 'locked' => $backend->is_locked($board), 'items' => new \stdClass(),
-                'deleted' => new \stdClass(), 'cleared' => []];
-        } else {
-            $changes = $backend->get_changes($cm, $access, $since);
-        }
+        $changes = $backend->sync($cm, $access, $since);
         return ['result' => json_encode(\mod_miniapp\files::rewrite_urls_in_data($changes, $cm))];
     }
 
@@ -85,7 +76,10 @@ class sync extends external_api {
      */
     public static function execute_returns(): external_single_structure {
         return new external_single_structure([
-            'result' => new external_value(PARAM_RAW, 'JSON of the changes: seq, locked, items, deleted and cleared'),
+            'result' => new external_value(
+                PARAM_RAW,
+                'JSON of the answer: seq, items, deleted, cleared, locked, live, channel and timer'
+            ),
         ]);
     }
 }

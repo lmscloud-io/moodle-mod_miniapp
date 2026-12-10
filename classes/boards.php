@@ -86,6 +86,37 @@ class boards {
     }
 
     /**
+     * Seconds until the clock locks or opens a board, see is_locked()
+     *
+     * @param \stdClass $miniapp the record of the activity, with timeopen and timeclose
+     * @param \stdClass|null $board the row of the board, null before its first change
+     * @param int $autolock seconds, 0 for none
+     * @param int|null $now
+     * @return int|null at least 1, null when the clock will not change the lock: the board is locked by hand, the
+     *     activity has closed, autolock has locked it, or no time is set
+     */
+    public static function next_clock_change(\stdClass $miniapp, ?\stdClass $board, int $autolock = 0, ?int $now = null): ?int {
+        $now = $now ?? time();
+        $timeopen = (int)($miniapp->timeopen ?? 0);
+        $timeclose = (int)($miniapp->timeclose ?? 0);
+        if (!empty($board->locked) || ($timeclose && $now >= $timeclose)) {
+            return null;
+        }
+        if ($timeopen > $now) {
+            return $timeopen - $now;
+        }
+        $times = $timeclose ? [$timeclose] : [];
+        $start = max((int)($board->timeopened ?? 0), $timeopen);
+        if ($autolock > 0 && $start > 0) {
+            if ($now >= $start + $autolock) {
+                return null;
+            }
+            $times[] = $start + $autolock;
+        }
+        return $times ? min($times) - $now : null;
+    }
+
+    /**
      * Moves the open pages of an activity to new channels
      *
      * Raises the channel version of the activity, then lets the backend tell the pages on the old channels, see

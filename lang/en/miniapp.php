@@ -40,7 +40,6 @@ $string['backendconfig'] = 'Backend configuration';
 $string['backendconfig_help'] = 'Configuration of the backend in JSON format. It is usually created together with the content. Students cannot see it.';
 $string['backenddisabled'] = 'The backend "{$a}" is disabled on this site.';
 $string['backendlocked'] = 'The backend cannot be changed because the activity has user data. To use another backend, duplicate the activity, as the copy has no user data, or reset the course.';
-$string['backendnotavailable'] = 'This backend cannot be used on this site: {$a}';
 $string['backendnotinstalled'] = 'The backend "{$a}" is not installed.';
 $string['backendwarning'] = 'Warning';
 $string['bridgeinvalidjson'] = 'The data of the call is not valid JSON.';

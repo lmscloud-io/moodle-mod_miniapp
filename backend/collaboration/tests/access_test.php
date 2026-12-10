@@ -47,14 +47,10 @@ final class access_test extends \advanced_testcase {
     protected array $groups;
 
     /**
-     * Skips the tests on a site without tool_realtime 2026120900 or later, and enables it
+     * Enables tool_realtime with PHP polling, and creates a course with groups A and B
      */
     protected function setUp(): void {
         parent::setUp();
-        $info = \core_plugin_manager::instance()->get_plugin_info('tool_realtime');
-        if (!$info || $info->versiondb < backend::REALTIME_VERSION) {
-            $this->markTestSkipped('The collaboration backend needs tool_realtime 2026120900 or later.');
-        }
         $this->resetAfterTest();
         set_config('enabled', 'phppoll', 'tool_realtime');
         $this->course = $this->getDataGenerator()->create_course();
@@ -294,44 +290,65 @@ final class access_test extends \advanced_testcase {
     }
 
     /**
-     * The options of the page module: the board's number, and whether the page updates by itself
+     * The options of the page module: the board's number and state, and the channel that the page is subscribed to
      */
     public function test_options(): void {
-        global $SESSION;
-        $backend = backend::create((object)['backend' => 'collaboration']);
-        $realtime = new realtime();
+        global $DB, $SESSION;
         $cm = $this->create_activity(SEPARATEGROUPS);
+        $backend = backend::create($DB->get_record('miniapp', ['id' => $cm->instance]));
         $groupa = (int)$this->groups['A']->id;
         boards::change($cm, $groupa, fn(board_change $change) => $change->save_item('notes', 'k', ['t' => 'a'], 0));
-        boards::change($cm, $groupa, fn(board_change $change) => $change->set_locked(true));
         $student = $this->create_user('student', ['A']);
-        $hash = $realtime->channel($cm, $groupa)->get_hash();
+        $channel = '0-0-1-' . SEPARATEGROUPS . '-0';
+        $hash = (new realtime())->channel($cm, $groupa, $channel)->get_hash();
 
         $this->login($student);
-        $this->assertSame(['seq' => 2, 'live' => true], $backend->get_page_module_options($cm, constants::VIEW_STUDENT));
+        $this->assertSame(['seq' => 1, 'noboard' => false, 'locked' => false, 'live' => true, 'channel' => $channel,
+            'timer' => null, 'hash' => $hash], $backend->get_page_module_options($cm, constants::VIEW_STUDENT));
         $this->assertArrayHasKey($hash, $SESSION->realtimephppollchannels);
 
+        // A locked board has a new channel, and the page does not subscribe.
+        boards::change($cm, $groupa, fn(board_change $change) => $change->set_locked(true));
+        $this->login($student);
+        $this->assertSame(
+            ['seq' => 2, 'noboard' => false, 'locked' => true, 'live' => false,
+            'channel' => '0-1-1-' . SEPARATEGROUPS . '-0', 'timer' => null, 'hash' => null],
+            $backend->get_page_module_options($cm, constants::VIEW_STUDENT)
+        );
+        $this->assertFalse(isset($SESSION->realtimephppollchannels));
+
         // A page without a board: no number and no subscription.
+        $noboard = ['seq' => 0, 'noboard' => true, 'locked' => false, 'live' => false, 'channel' => null, 'timer' => null,
+            'hash' => null];
         $this->login($this->create_user('editingteacher'));
-        $this->assertSame(['seq' => 0, 'live' => false], $backend->get_page_module_options($cm, constants::VIEW_TEACHER));
+        $this->assertSame($noboard, $backend->get_page_module_options($cm, constants::VIEW_TEACHER));
         $this->assertFalse(isset($SESSION->realtimephppollchannels));
         $this->login($this->create_user('student'));
-        $this->assertSame(['seq' => 0, 'live' => false], $backend->get_page_module_options($cm, constants::VIEW_STUDENT));
+        $this->assertSame($noboard, $backend->get_page_module_options($cm, constants::VIEW_STUDENT));
         $this->assertFalse(isset($SESSION->realtimephppollchannels));
 
         // A guest reads the board and gets no updates, unless tool_realtime allows guests.
         $cm = $this->create_activity(NOGROUPS);
+        $backend = backend::create($DB->get_record('miniapp', ['id' => $cm->instance]));
         $this->setGuestUser();
-        $this->assertSame(['seq' => 0, 'live' => false], $backend->get_page_module_options($cm, constants::VIEW_STUDENT));
+        $this->assertFalse($backend->get_page_module_options($cm, constants::VIEW_STUDENT)['live']);
         set_config('allowguests', 1, 'tool_realtime');
-        $this->assertSame(['seq' => 0, 'live' => true], $backend->get_page_module_options($cm, constants::VIEW_STUDENT));
+        $this->assertTrue($backend->get_page_module_options($cm, constants::VIEW_STUDENT)['live']);
 
-        // Without a plugin of tool_realtime, nothing updates.
-        set_config('enabled', '', 'tool_realtime');
-        $cm = get_fast_modinfo($this->course)->get_cm($cm->id);
+        // With "live": "off", or without a plugin of tool_realtime, nothing updates.
         $this->login($student);
-        $SESSION = new \stdClass();
-        $this->assertSame(['seq' => 0, 'live' => false], $backend->get_page_module_options($cm, constants::VIEW_STUDENT));
+        $DB->set_field(
+            'miniapp',
+            'backendconfig',
+            str_replace('{"collections"', '{"live": "off", "collections"', self::CONFIG),
+            ['id' => $cm->instance]
+        );
+        $off = backend::create($DB->get_record('miniapp', ['id' => $cm->instance]));
+        $this->assertFalse($off->get_page_module_options($cm, constants::VIEW_STUDENT)['live']);
+        $this->assertFalse($off->get_init_data($cm, constants::VIEW_STUDENT)['live']);
+        set_config('enabled', '', 'tool_realtime');
+        $this->assertFalse($backend->get_page_module_options($cm, constants::VIEW_STUDENT)['live']);
+        $this->assertFalse(isset($SESSION->realtimephppollchannels));
     }
 
     /**
@@ -348,7 +365,8 @@ final class access_test extends \advanced_testcase {
         $data = $backend->get_init_data($cm, constants::VIEW_STUDENT);
         $this->assertSame(['participate' => true, 'contribute' => false, 'write' => ['notes', 'chat'], 'hide' => false,
             'lock' => false, 'clear' => false, 'viewall' => false], $data['can']);
-        $this->assertSame([true, true, false, false], [$data['locked'], $data['live'], $data['nogroup'], $data['noboard']]);
+        // A locked board does not update by itself.
+        $this->assertSame([true, false, false, false], [$data['locked'], $data['live'], $data['nogroup'], $data['noboard']]);
 
         $this->login($this->create_user('student'));
         $data = $backend->get_init_data($cm, constants::VIEW_STUDENT);

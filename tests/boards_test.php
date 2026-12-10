@@ -107,6 +107,31 @@ final class boards_test extends \advanced_testcase {
     }
 
     /**
+     * The seconds until the clock locks or opens a board, by the same rule as is_locked()
+     */
+    public function test_next_clock_change(): void {
+        $miniapp = fn(int $timeopen = 0, int $timeclose = 0) => (object)['timeopen' => $timeopen, 'timeclose' => $timeclose];
+        $board = fn(int $timeopened, int $locked = 0) => (object)['locked' => $locked, 'timeopened' => $timeopened];
+
+        // Nothing changes without times, on a board locked by hand, and after the closing time.
+        $this->assertNull(boards::next_clock_change($miniapp(), null, 0, 1000));
+        $this->assertNull(boards::next_clock_change($miniapp(), $board(900), 0, 1000));
+        $this->assertNull(boards::next_clock_change($miniapp(0, 1100), $board(900, 1), 0, 1000));
+        $this->assertNull(boards::next_clock_change($miniapp(0, 1000), $board(900), 0, 1000));
+
+        // The opening time, then the earlier of the closing time and autolock.
+        $this->assertSame(50, boards::next_clock_change($miniapp(1050, 1100), null, 0, 1000));
+        $this->assertSame(100, boards::next_clock_change($miniapp(0, 1100), $board(900), 0, 1000));
+        $this->assertSame(100, boards::next_clock_change($miniapp(0, 1200), $board(900), 200, 1000));
+        $this->assertSame(100, boards::next_clock_change($miniapp(0, 1100), $board(900), 300, 1000));
+
+        // Autolock counts from the later of the board's time and the opening time, and once it locked nothing changes.
+        $this->assertSame(150, boards::next_clock_change($miniapp(950), $board(900), 200, 1000));
+        $this->assertNull(boards::next_clock_change($miniapp(), $board(800), 200, 1000));
+        $this->assertNull(boards::next_clock_change($miniapp(), null, 200, 1000));
+    }
+
+    /**
      * Moving the channels raises the activity's version once
      */
     public function test_move_channels(): void {

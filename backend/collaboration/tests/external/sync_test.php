@@ -41,17 +41,6 @@ final class sync_test extends \advanced_testcase {
     ]}';
 
     /**
-     * Skips the tests on a site without tool_realtime 2026120900 or later
-     */
-    protected function setUp(): void {
-        parent::setUp();
-        $info = \core_plugin_manager::instance()->get_plugin_info('tool_realtime');
-        if (!$info || $info->versiondb < backend::REALTIME_VERSION) {
-            $this->markTestSkipped('The collaboration backend needs tool_realtime 2026120900 or later.');
-        }
-    }
-
-    /**
      * Calls the web service as the current user
      *
      * @param int $cmid
@@ -89,8 +78,9 @@ final class sync_test extends \advanced_testcase {
         $this->setUser($student);
 
         // A board without a row has the number 0; items and markers are objects, by collection, also when empty.
+        $state = ['locked' => false, 'live' => true, 'channel' => '0-0-1-0-0', 'timer' => null];
         $this->assertSame(
-            ['seq' => 0, 'locked' => false, 'items' => [], 'deleted' => [], 'cleared' => []],
+            ['seq' => 0, 'items' => [], 'deleted' => [], 'cleared' => []] + $state,
             self::sync($cm->id, 0, 0)
         );
         $this->assertStringContainsString('"items":{},"deleted":{}', self::sync($cm->id, 0, 0, false));
@@ -101,7 +91,7 @@ final class sync_test extends \advanced_testcase {
 
         // Without changes, the number only.
         $this->assertSame(
-            ['seq' => 4, 'locked' => false, 'items' => [], 'deleted' => [], 'cleared' => []],
+            ['seq' => 4, 'items' => [], 'deleted' => [], 'cleared' => []] + $state,
             self::sync($cm->id, 0, 4)
         );
         $this->assertStringContainsString('"items":{},"deleted":{}', self::sync($cm->id, 0, 4, false));

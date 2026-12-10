@@ -34,6 +34,7 @@ main { max-width: 40rem; margin: 0 auto; }
 </form>
 <p id="count" aria-live="polite"></p>
 <p id="error" role="alert"></p>
+<p><button id="refresh" type="button" hidden>Refresh</button></p>
 <ul id="pins"></ul>
 </main>
 <script>
@@ -97,6 +98,7 @@ const render = () => {
     });
     $('count').textContent = pins.size === 1 ? '1 pin' : pins.size + ' pins';
     $('add').hidden = !data || data.noboard || data.locked || !data.can.write.includes(COLLECTION);
+    $('refresh').hidden = !data || data.noboard || data.live;
 };
 
 $('map').addEventListener('click', (event) => {
@@ -131,7 +133,12 @@ $('add').addEventListener('submit', async(event) => {
     }
 });
 
-miniapp.on('changes', ({items, deleted, cleared, locked}) => {
+$('refresh').addEventListener('click', () => {
+    showError(null);
+    miniapp.call('refresh').catch(showError);
+});
+
+miniapp.on('changes', ({items, deleted, cleared, locked, live}) => {
     if (!data) {
         return;
     }
@@ -141,6 +148,7 @@ miniapp.on('changes', ({items, deleted, cleared, locked}) => {
     (deleted[COLLECTION] || []).forEach(put);
     (items[COLLECTION] || []).forEach(put);
     data.locked = locked;
+    data.live = live;
     render();
 });
 

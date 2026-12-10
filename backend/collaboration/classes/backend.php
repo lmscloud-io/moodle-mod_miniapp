@@ -34,9 +34,6 @@ use mod_miniapp\submissions;
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class backend extends \mod_miniapp\backend {
-    /** @var int The version of tool_realtime with the events, the resync and the checks that this backend uses */
-    public const REALTIME_VERSION = 2026120900;
-
     /** @var string[] Calls that need no board, so that the teacher lists and grades the participants of all groups */
     public const CALLS_WITHOUT_BOARD = ['participation', 'setgrades'];
 
@@ -46,21 +43,21 @@ class backend extends \mod_miniapp\backend {
     /** @var int Largest limit of a read */
     public const READ_LIMIT_MAX = 1000;
 
-    /** @var int|null the board's number after the last change of the request, for the ping */
-    protected ?int $changedseq = null;
+    /** @var array|null the ping after the calls of a request: groupid, seq and the channel of the open pages */
+    protected ?array $ping = null;
 
     #[\Override]
     public static function get_instructions(): string {
         return <<<'MD'
-Keeps one shared board for each group, or one for the whole course without group mode. Everybody on a board reads
-and writes the same items, and the changes of the others reach every open page by themselves within a few seconds. Use
-it for a chat, a pixel board, pins on a map, a noticeboard, a kanban board or a wiki. Moderators hide what others
-wrote, teachers lock and clear the board, and teachers grade each student by hand. A participant's first write meets
-the condition "Make a submission".
+Keeps one shared board for each group, or one for the whole course without group mode. Everybody on a board reads and
+writes the same items, and the changes of the others reach the open pages by themselves within a few seconds (see "Live
+updates"). Use it for a chat, a pixel board, pins on a map, a noticeboard, a kanban board or a wiki. Moderators hide
+what others wrote, teachers lock and clear the board, and teachers grade each student by hand. A participant's first
+write meets the condition "Make a submission".
 
-**Configuration**, a JSON object with `collections`, the list of collections, and optionally `userquota` (see
-"Files"). A collection is a named set of items of one kind, like a table that the app declares. Each collection is an
-object with these keys and no others:
+**Configuration**, a JSON object with `collections`, the list of collections, and optionally `userquota` (see "Files"),
+`live` and `autolock` (see "Live updates"). A collection is a named set of items of one kind, like a table that the app
+declares. Each collection is an object with these keys and no others:
 
 - `id`: letters, digits, underscores and hyphens, unique in the configuration. The app uses it in its calls.
 - `fields` (required): field id => definition. A field id has letters, digits, underscores and hyphens, and is none of
@@ -142,9 +139,8 @@ chat.
   (the ids of the collections in which the user may write), `hide`, `lock`, `clear` and `viewall` (a teacher who
   reads everything, deleted and hidden items included). Offer each action only to the users who may do it.
 - `locked`: a locked board takes no writes and no deletions; hiding still works. A teacher locks it with `lock`, and
-  it is locked outside the dates of the activity. Show it, and disable the editing.
-- `live`: false when the board does not update by itself, for guests and for users whom the site does not keep up to
-  date. Offer them a button that reads the newest items again with `read`.
+  it is locked outside the dates of the activity and after `autolock`. Show it, and disable the editing.
+- `live`: whether the page updates by itself, see "Live updates".
 - `nogroup`: true for a student in no group, under a group mode. They cannot take part: show a message such as "You
   are not in a group". With visible groups they still read the board of the group selected above the frame, where
   `noboard` is false: show it read-only.
@@ -159,17 +155,26 @@ Students see the boards of their own groups, and with visible groups also the ot
 `miniapp.ready()`: a message that arrives while the app has no handler is lost.
 
 ```js
-miniapp.on("changes", ({items, deleted, cleared, locked}) => { /* apply them */ });
+miniapp.on("changes", ({items, deleted, cleared, locked, live}) => { /* apply them */ });
 ```
 
 Apply `cleared` first: it lists the collections whose items were all deleted; remove their items. Then apply `deleted`
-and `items` by `id`. Both are objects of collection id => items, with only the collections that changed:
-`items` are created and changed items, which replace the items with the same `id`; `deleted` are deleted and hidden
-items, which most users get as markers `{"id", "seq", "deleted": true, "hidden"}` without values: remove the item, or
-show "Hidden by a moderator" when `hidden` is true. `locked` is the state of the
-lock. A page that was too far behind gets every collection in `cleared`, then the newest items. The result of the user's
-own call comes back at once: apply it then. Keep the copy of an item with the higher `seq`: the result of a slow call
-can arrive after `changes` brought a newer version of the same item, and the same change can arrive twice.
+and `items` by `id`. Both are objects of collection id => items, with only the collections that changed: `items` are
+created and changed items, which replace the items with the same `id`; `deleted` are deleted and hidden items, which
+most users get as markers `{"id", "seq", "deleted": true, "hidden"}` without values: remove the item, or show "Hidden by
+a moderator" when `hidden` is true. `locked` is the state of the lock and `live` whether the page updates by itself: a
+message may change only these two. A page that was too far behind gets every collection in `cleared`, then the newest
+items. The result of the user's own call comes back at once: apply it then. Keep the copy of an item with the higher
+`seq`: the result of a slow call can arrive after `changes` brought a newer version of the same item, and the same
+change can arrive twice.
+
+**Live updates.** With `"live": "sync"`, the default, an open page gets every change within a few seconds. With
+`"live": "off"` it gets them only when the app calls `refresh`: use it for a board that people do not watch while
+others write, such as a noticeboard. A page does not update by itself while the board is locked, on a site without
+the plugin that sends the updates, and for guests: `live` is false then. Whenever `live` is false, show a button that
+calls `miniapp.call("refresh")`, also on a locked board: after an unlock, the other pages update only after a refresh.
+`autolock`, a number of seconds, locks the board that long after its first change, after the opening time of the
+activity when that is later, and after each unlock by a teacher: use it for a board that closes after a lesson.
 
 **Calls**, each with the collection's `id` as `collection`. A call that is refused rejects with a message for the user,
 for example when the board is locked, the collection is full (`maxitems`), the user writes too fast (the rate limit,
@@ -198,9 +203,12 @@ for example when the board is locked, the collection is full (`maxitems`), the u
   after spam, and returns `{"seq", "items"}`: apply the items. Hiding by author needs `"author"` in `visible`, or
   `viewall`. `miniapp.call("unhide", {"collection", "id"})` shows a hidden item again, with its values and authors,
   and returns it; it is refused while the collection is full. Both need `can.hide`. Hidden items keep their values
-  for 30 days, then they are deleted.
+  for 30 days, then they are deleted. On a locked board, the other open pages show the change only after a refresh.
 - `miniapp.call("lock", {"locked": true})` locks the board, false unlocks it; it returns `{"seq", "locked"}`. Needs
   `can.lock`. Outside the dates of the activity, an unlock fails with a message.
+- `miniapp.call("refresh")` brings the page up to date: the changes come as a `changes` message, and the call
+  resolves when the page is up to date. It waits a few seconds after the last update, so a button that the user
+  presses twice costs nothing.
 - `miniapp.call("clear", {"collection"})` deletes every item of the collection on this board, deleted and hidden ones
   included, and returns `{"seq"}`: remove the items yourself. Needs `can.clear`. The counts of the students and their
   completion stay.
@@ -276,13 +284,17 @@ teacher view.
 MD;
     }
 
+    /**
+     * Without tool_realtime, or without a plugin of it that is set up, the boards update only after a refresh
+     *
+     * @return string|null
+     */
     #[\Override]
-    public static function get_unavailable_reason(): ?string {
-        $version = (int)get_config('tool_realtime', 'version');
-        if ($version < self::REALTIME_VERSION || !class_exists(\tool_realtime\manager::class)) {
-            return get_string('realtimemissing', 'miniappbackend_collaboration', self::REALTIME_VERSION);
+    public static function get_warning(): ?string {
+        if ((int)get_config('tool_realtime', 'version') < realtime::REQUIRED_VERSION) {
+            return get_string('realtimemissing', 'miniappbackend_collaboration', realtime::REQUIRED_VERSION);
         }
-        if (!\tool_realtime\manager::is_enabled('miniappbackend_collaboration')) {
+        if (!realtime::is_set_up()) {
             return get_string('realtimedisabled', 'miniappbackend_collaboration');
         }
         return null;
@@ -428,27 +440,47 @@ MD;
     }
 
     /**
-     * Options for the page module: the board's sequence number, and whether the page updates by itself
+     * Options for the page module: the board's sequence number and state, and the channel that the page is on
      *
-     * The page subscribes to the board's channel before the number is read, so a change in between arrives twice
-     * and not never. A page without a board gets the number 0 and no updates.
+     * A page that updates by itself subscribes to the board's channel here. A change between reading the board and
+     * subscribing reaches the page with its first sync, a few seconds after it starts. A page without a board gets
+     * the number 0 and no updates.
      *
      * @param \cm_info $cm
      * @param string $view
-     * @return array ['seq' => int, 'live' => bool]
+     * @return array seq, noboard, the state of get_state(), and hash (of the channel when the page is subscribed to it)
      */
     #[\Override]
     public function get_page_module_options(\cm_info $cm, string $view): array {
         $groupid = $this->get_page_group($cm);
         if (!access::has_board($cm, $groupid)) {
-            return ['seq' => 0, 'live' => false];
-        }
-        $live = $this->is_live();
-        if ($live) {
-            $this->get_realtime()->subscribe($cm, $groupid);
+            return ['seq' => 0, 'noboard' => true, 'locked' => false, 'live' => false, 'channel' => null, 'timer' => null,
+                'hash' => null];
         }
         $board = boards::get_board($cm->instance, $groupid);
-        return ['seq' => (int)($board->seq ?? 0), 'live' => $live];
+        $state = $this->get_state($cm, $board);
+        $hash = $state['live'] ? $this->get_realtime()->subscribe($cm, $groupid, $state['channel']) : null;
+        $state['live'] = $hash !== null;
+        return ['seq' => (int)($board->seq ?? 0), 'noboard' => false] + $state + ['hash' => $hash];
+    }
+
+    /**
+     * The state of a board that the page module follows, in its options and in every sync answer
+     *
+     * @param \cm_info $cm
+     * @param \stdClass|null $board the row of the board, null before its first change
+     * @return array locked, live (whether the page can update by itself: see is_live()), channel (the details of the
+     *     board's channel, see realtime::get_details()) and timer (the seconds until the clock locks or opens the
+     *     board, or null, see boards::next_clock_change())
+     */
+    protected function get_state(\cm_info $cm, ?\stdClass $board): array {
+        $locked = $this->is_locked($board);
+        return [
+            'locked' => $locked,
+            'live' => !$locked && $this->is_live(),
+            'channel' => realtime::get_details($this->miniapp, $cm, $board),
+            'timer' => boards::next_clock_change($this->miniapp, $board, $this->get_config()->autolock),
+        ];
     }
 
     /**
@@ -482,7 +514,7 @@ MD;
                 'viewall' => has_capability('mod/miniapp:viewsubmissions', $cm->context),
             ],
             'locked' => $this->is_locked($board),
-            'live' => $access && $this->is_live(),
+            'live' => $access && !$this->is_locked($board) && $this->is_live(),
             'nogroup' => access::is_without_group($cm),
             'noboard' => $access === null,
             'overallgrade' => submissions::can_submit($cm) ? grades::export_for_student($this->miniapp, $USER->id) : null,
@@ -613,11 +645,10 @@ MD;
             }
             return [
                 'seq' => (int)($board->seq ?? 0),
-                'locked' => $this->is_locked($board),
                 'items' => $items,
                 'deleted' => new \stdClass(),
                 'cleared' => array_values(array_map(fn($collection) => $collection->id, $config->collections)),
-            ];
+            ] + $this->get_state($cm, $board);
         }
         $bycollection = [];
         foreach ($changes['items'] as $item) {
@@ -639,11 +670,102 @@ MD;
         }
         return [
             'seq' => $changes['seq'],
-            'locked' => $this->is_locked($changes['board']),
             'items' => $items,
             'deleted' => $deleted,
             'cleared' => $changes['cleared'],
-        ];
+        ] + $this->get_state($cm, $changes['board']);
+    }
+
+    /**
+     * The answer of a sync: the changes of the board since a number, and its state
+     *
+     * The board's row is read first: when its number is the page's, no item is loaded.
+     *
+     * @param \cm_info $cm
+     * @param access $access
+     * @param int $since the number up to which the page has every change
+     * @return array see get_changes()
+     */
+    public function sync(\cm_info $cm, access $access, int $since): array {
+        $board = boards::get_board($cm->instance, $access->groupid);
+        if ((int)($board->seq ?? 0) !== $since) {
+            return $this->get_changes($cm, $access, $since);
+        }
+        return ['seq' => $since, 'items' => new \stdClass(), 'deleted' => new \stdClass(), 'cleared' => []]
+            + $this->get_state($cm, $board);
+    }
+
+    /**
+     * Registers the current channel of a board in the session, for a page that has loaded and joins it
+     *
+     * The page then subscribes with the data, see tool_realtime/api.
+     *
+     * @param \cm_info $cm
+     * @param access $access
+     * @return array channel (the details of the board's channel), hash (of the channel) and subscription (the data
+     *     for the page), both null when the page cannot update by itself: see is_live()
+     */
+    public function register_subscription(\cm_info $cm, access $access): array {
+        $board = boards::get_board($cm->instance, $access->groupid);
+        $channel = realtime::get_details($this->miniapp, $cm, $board);
+        $registered = null;
+        if (!$this->is_locked($board) && $this->is_live()) {
+            $registered = $this->get_realtime()->register($cm, $access->groupid, $channel);
+        }
+        return ['channel' => $channel, 'hash' => $registered['hash'] ?? null,
+            'subscription' => $registered['subscription'] ?? null];
+    }
+
+    /**
+     * Tells the open pages of each board of the activity to sync and join the board's new channel
+     *
+     * The event goes to the old channel of every board that may have open pages, also of a group whose board has no
+     * row yet. A locked board has none.
+     *
+     * @param \cm_info $cm
+     * @param \stdClass $old the record of the activity before the change, with the old channel version
+     * @param \stdClass[] $boards the rows of the activity's boards before the change
+     */
+    #[\Override]
+    public function channels_moved(\cm_info $cm, \stdClass $old, array $boards): void {
+        if (!realtime::is_set_up() || $this->get_config()->live === config::LIVE_OFF) {
+            return;
+        }
+        $rows = [];
+        foreach ($boards as $board) {
+            $rows[(int)$board->groupid] = $board;
+        }
+        $groupids = [0];
+        if (groups_get_activity_groupmode($cm)) {
+            $groupids = array_keys(groups_get_all_groups($cm->course, 0, $cm->groupingid, 'g.id'));
+        }
+        foreach ($groupids as $groupid) {
+            $board = $rows[$groupid] ?? null;
+            if (!$this->is_locked($board)) {
+                $this->get_realtime()->notify($cm, $groupid, realtime::get_details($old, $cm, $board), null);
+            }
+        }
+    }
+
+    /**
+     * A change of "live" or "autolock" moves the open pages to new channels
+     *
+     * @param \stdClass $old the record of the activity before the change
+     * @param \stdClass $new the record of the activity after the change
+     * @return bool
+     */
+    #[\Override]
+    public function changes_channels(\stdClass $old, \stdClass $new): bool {
+        if ($old->backend !== $new->backend) {
+            return false;
+        }
+        try {
+            $before = config::parse((string)$old->backendconfig);
+            $after = config::parse((string)$new->backendconfig);
+        } catch (\moodle_exception $e) {
+            return false;
+        }
+        return $before->live !== $after->live || $before->autolock !== $after->autolock;
     }
 
     /**
@@ -661,7 +783,7 @@ MD;
     #[\Override]
     public function handle_calls(\cm_info $cm, string $view, array $calls, int $groupid = 0): array {
         $access = null;
-        $this->changedseq = null;
+        $this->ping = null;
         $results = [];
         foreach ($calls as $call) {
             try {
@@ -681,8 +803,9 @@ MD;
                 $results[] = ['error' => $e->getMessage()];
             }
         }
-        if ($this->changedseq !== null && static::get_unavailable_reason() === null) {
-            $this->get_realtime()->notify($cm, $groupid, $this->changedseq);
+        if ($this->ping !== null) {
+            ['groupid' => $pinggroupid, 'seq' => $seq, 'channel' => $channel] = $this->ping;
+            $this->get_realtime()->notify($cm, $pinggroupid, $channel, ['seq' => $seq]);
         }
         return $results;
     }
@@ -821,7 +944,7 @@ MD;
         $needsgrading = $participant && (int)($this->miniapp->grade ?? 0) > 0;
         submissions::prepare_shared($cm, $userid);
 
-        $item = boards::change($cm, $access->groupid, function (board_change $change) use (
+        $item = $this->change($cm, $access->groupid, function (board_change $change) use (
             $cm,
             $collection,
             $data,
@@ -891,7 +1014,6 @@ MD;
             }
             return $saved;
         });
-        $this->changedseq = (int)$item->seq;
         return items::export($cm, $access, $collection, $item);
     }
 
@@ -910,7 +1032,7 @@ MD;
             throw new \moodle_exception('nowrite', 'miniappbackend_collaboration', '', $collection->id);
         }
         $userid = (int)$USER->id;
-        $item = boards::change($cm, $access->groupid, function (board_change $change) use ($collection, $data, $userid) {
+        $item = $this->change($cm, $access->groupid, function (board_change $change) use ($collection, $data, $userid) {
             if ($this->is_locked($change->board)) {
                 throw new \moodle_exception('boardlocked', 'miniappbackend_collaboration');
             }
@@ -923,7 +1045,6 @@ MD;
             items::add_log($change, $collection, $deleted, items::ACTION_DELETE, $userid);
             return $deleted;
         });
-        $this->changedseq = (int)$item->seq;
         return items::export($cm, $access, $collection, $item);
     }
 
@@ -1011,7 +1132,7 @@ MD;
             throw new \moodle_exception('nohideauthor', 'miniappbackend_collaboration');
         }
         $userid = (int)$USER->id;
-        [$seq, $hidden] = boards::change($cm, $access->groupid, function (board_change $change) use (
+        [$seq, $hidden] = $this->change($cm, $access->groupid, function (board_change $change) use (
             $cm,
             $access,
             $collection,
@@ -1039,7 +1160,6 @@ MD;
             }
             return [(int)$change->board->seq, $hidden];
         });
-        $this->changedseq = $seq;
         $items = items::export_list($cm, $access, $collection, $hidden);
         return $byauthor ? ['seq' => $seq, 'items' => $items] : $items[0];
     }
@@ -1061,7 +1181,7 @@ MD;
         $collection = $this->get_call_collection($data['collection']);
         $userid = (int)$USER->id;
         $groupid = $access->groupid;
-        $item = boards::change($cm, $groupid, function (board_change $change) use ($cm, $groupid, $collection, $data, $userid) {
+        $item = $this->change($cm, $groupid, function (board_change $change) use ($cm, $groupid, $collection, $data, $userid) {
             $item = $change->get_item_by_id($data['id']);
             if (!$item || $item->collection !== $collection->id || (int)$item->state !== constants::ITEM_HIDDEN) {
                 throw new \moodle_exception('itemnotfound', 'miniappbackend_collaboration');
@@ -1077,7 +1197,6 @@ MD;
             $change->after_commit(fn() => $event->trigger());
             return $shown;
         });
-        $this->changedseq = (int)$item->seq;
         return items::export($cm, $access, $collection, $item);
     }
 
@@ -1104,7 +1223,7 @@ MD;
      * @return bool
      */
     public function is_locked(?\stdClass $board): bool {
-        return boards::is_locked($this->miniapp, $board);
+        return boards::is_locked($this->miniapp, $board, $this->get_config()->autolock);
     }
 
     /**
@@ -1122,14 +1241,13 @@ MD;
         if (!$data['locked'] && !dates::is_open($this->miniapp)) {
             throw new \moodle_exception('activityclosed', 'miniappbackend_collaboration');
         }
-        [$seq, $locked] = boards::change($cm, $access->groupid, function (board_change $change) use ($cm, $data) {
+        [$seq, $locked] = $this->change($cm, $access->groupid, function (board_change $change) use ($cm, $data) {
             $change->set_locked($data['locked']);
             $event = $data['locked'] ? event\board_locked::create_from_board($cm, $change->board)
                 : event\board_unlocked::create_from_board($cm, $change->board);
             $change->after_commit(fn() => $event->trigger());
             return [(int)$change->board->seq, $this->is_locked($change->board)];
         });
-        $this->changedseq = $seq;
         return ['seq' => $seq, 'locked' => $locked];
     }
 
@@ -1146,13 +1264,12 @@ MD;
             throw new \moodle_exception('noclear', 'miniappbackend_collaboration');
         }
         $collection = $this->get_call_collection($data['collection']);
-        $seq = boards::change($cm, $access->groupid, function (board_change $change) use ($cm, $collection) {
+        $seq = $this->change($cm, $access->groupid, function (board_change $change) use ($cm, $collection) {
             $change->clear($collection->id);
             $event = event\board_cleared::create_from_board($cm, $change->board, ['collection' => $collection->id]);
             $change->after_commit(fn() => $event->trigger());
             return (int)$change->board->seq;
         });
-        $this->changedseq = $seq;
         return ['seq' => $seq];
     }
 
@@ -1223,12 +1340,39 @@ MD;
     }
 
     /**
-     * Whether the pages of the current user update by themselves through tool_realtime
+     * Whether the pages of the current user can update by themselves while the board is open
+     *
+     * Not when "live" is "off", without tool_realtime or a plugin of it that is set up, and for users whom it does
+     * not serve, such as guests.
      *
      * @return bool
      */
     protected function is_live(): bool {
-        return static::get_unavailable_reason() === null && \tool_realtime\manager::can_subscribe(realtime::COMPONENT);
+        return $this->get_config()->live !== config::LIVE_OFF && realtime::can_subscribe();
+    }
+
+    /**
+     * Changes the board in one transaction, see boards::change(), and keeps the ping of the change for the open pages
+     *
+     * The ping goes to the channel that the pages were on before the change, so that a lock is the last event there.
+     * A board that was locked before the change has no open pages to tell: an unlock is not published, and neither
+     * is a change of a locked board, such as hiding an item.
+     *
+     * @param \cm_info $cm
+     * @param int $groupid
+     * @param callable $callback receives the board_change
+     * @return mixed what the callback returned
+     */
+    protected function change(\cm_info $cm, int $groupid, callable $callback): mixed {
+        return boards::change($cm, $groupid, function (board_change $change) use ($cm, $groupid, $callback) {
+            $open = !$this->is_locked($change->board) && $this->get_config()->live !== config::LIVE_OFF;
+            $channel = realtime::get_details($this->miniapp, $cm, $change->board);
+            $result = $callback($change);
+            if ($open) {
+                $this->ping = ['groupid' => $groupid, 'seq' => (int)$change->board->seq, 'channel' => $channel];
+            }
+            return $result;
+        });
     }
 
     /**

@@ -59,15 +59,11 @@ final class write_test extends \advanced_testcase {
     protected backend $backend;
 
     /**
-     * Skips the tests on a site without tool_realtime 2026120900 or later; creates the activity
+     * Creates the activity
      */
     protected function setUp(): void {
         global $DB;
         parent::setUp();
-        $info = \core_plugin_manager::instance()->get_plugin_info('tool_realtime');
-        if (!$info || $info->versiondb < backend::REALTIME_VERSION) {
-            $this->markTestSkipped('The collaboration backend needs tool_realtime 2026120900 or later.');
-        }
         $this->resetAfterTest();
         set_config('enabled', 'phppoll', 'tool_realtime');
         $this->course = $this->getDataGenerator()->create_course();

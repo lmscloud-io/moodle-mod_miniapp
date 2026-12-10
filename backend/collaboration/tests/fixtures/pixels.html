@@ -32,6 +32,7 @@ main { max-width: 30rem; margin: 0 auto; }
 <div id="grid"></div>
 <p id="count" aria-live="polite"></p>
 <p id="error" role="alert"></p>
+<p><button id="refresh" type="button" hidden>Refresh</button></p>
 <p><button id="clear" type="button" hidden>Clear the board</button></p>
 </main>
 <script>
@@ -67,6 +68,7 @@ const render = () => {
     });
     $('count').textContent = pixels.size === 1 ? '1 pixel painted' : pixels.size + ' pixels painted';
     $('clear').hidden = !data || data.noboard || !data.can.clear;
+    $('refresh').hidden = !data || data.noboard || data.live;
 };
 
 for (let y = 0; y < SIZE; y++) {
@@ -96,7 +98,12 @@ $('clear').addEventListener('click', () => {
     }).catch(showError);
 });
 
-miniapp.on('changes', ({items, deleted, cleared, locked}) => {
+$('refresh').addEventListener('click', () => {
+    showError(null);
+    miniapp.call('refresh').catch(showError);
+});
+
+miniapp.on('changes', ({items, deleted, cleared, locked, live}) => {
     if (!data) {
         return;
     }
@@ -106,6 +113,7 @@ miniapp.on('changes', ({items, deleted, cleared, locked}) => {
     (deleted[COLLECTION] || []).forEach(put);
     (items[COLLECTION] || []).forEach(put);
     data.locked = locked;
+    data.live = live;
     render();
 });
 

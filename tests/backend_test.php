@@ -77,8 +77,6 @@ final class backend_test extends \advanced_testcase {
         $this->getDataGenerator()->create_group_member(['groupid' => $group->id, 'userid' => $student->id]);
         $this->setUser($student);
 
-        $this->assertNull(backend::get_unavailable_reason());
-        $this->assertNull(\miniappbackend_questionnaire\backend::get_unavailable_reason());
         $this->assertSame(backend::get_installed_backends(), backend::get_available_backends());
         foreach ([$none, $questionnaire] as $instance) {
             $cm = get_fast_modinfo($course)->get_cm($instance->cmid);

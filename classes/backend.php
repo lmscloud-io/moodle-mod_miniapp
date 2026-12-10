@@ -79,7 +79,7 @@ class backend {
     }
 
     /**
-     * Installed backend subplugins that are enabled and that this site can run, see get_unavailable_reason()
+     * Installed backend subplugins that are enabled, which new activities can use
      *
      * @return array name => display name, sorted by display name
      */
@@ -87,8 +87,7 @@ class backend {
         $enabled = plugininfo\miniappbackend::get_enabled_plugins();
         return array_filter(
             self::get_installed_backends(),
-            fn(string $name) => isset($enabled[$name]) && ($classname = self::get_class_name($name))
-                && $classname::get_unavailable_reason() === null,
+            fn(string $name) => isset($enabled[$name]) && self::get_class_name($name),
             ARRAY_FILTER_USE_KEY
         );
     }
@@ -118,22 +117,11 @@ class backend {
     /**
      * A warning about the backend on this site, for the page "Manage backends" and for the editors of its activities
      *
-     * @return string|null null when there is nothing to say; by default the reason that the backend is not available
+     * For example, that a plugin that the backend uses is missing, so that some of it does not work. By default none.
+     *
+     * @return string|null null when there is nothing to say
      */
     public static function get_warning(): ?string {
-        $reason = static::get_unavailable_reason();
-        return $reason === null ? null : get_string('backendnotavailable', 'mod_miniapp', $reason);
-    }
-
-    /**
-     * Why this site cannot run the backend, for example when a plugin that it needs is missing or disabled
-     *
-     * A new activity cannot use an unavailable backend; an activity that uses it keeps it, and its editors see the
-     * reason above the frame.
-     *
-     * @return string|null the reason to show, null if the backend is available
-     */
-    public static function get_unavailable_reason(): ?string {
         return null;
     }
 
@@ -319,6 +307,19 @@ class backend {
      * @param \stdClass[] $boards the rows of the activity's boards before the change
      */
     public function channels_moved(\cm_info $cm, \stdClass $old, array $boards): void {
+    }
+
+    /**
+     * Whether a change of the activity's settings moves its open pages to new channels, besides its dates
+     *
+     * The base plugin then raises the channel version of the activity, see boards::move_channels(). By default no.
+     *
+     * @param \stdClass $old the record of the activity before the change
+     * @param \stdClass $new the record of the activity after the change
+     * @return bool
+     */
+    public function changes_channels(\stdClass $old, \stdClass $new): bool {
+        return false;
     }
 
     /**

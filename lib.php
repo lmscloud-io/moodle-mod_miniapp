@@ -121,7 +121,8 @@ function miniapp_update_instance($moduleinstance, $form = null) {
     miniapp_update_grades($record);
 
     \mod_miniapp\dates::update_event($record, $moduleinstance->coursemodule);
-    if (\mod_miniapp\dates::changes_channels($old, $record)) {
+    $moved = \mod_miniapp\dates::changes_channels($old, $record);
+    if ($moved || \mod_miniapp\backend::create($record)->changes_channels($old, $record)) {
         $cm = get_fast_modinfo($record->course)->get_cm($moduleinstance->coursemodule);
         \mod_miniapp\boards::move_channels($cm, $old);
     }
