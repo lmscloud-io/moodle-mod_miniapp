@@ -27,6 +27,7 @@ use core_privacy\local\request\writer;
 use mod_miniapp\app_files;
 use mod_miniapp\submissions;
 use mod_miniapp\backend;
+use mod_miniapp\boards;
 use mod_miniapp\constants;
 use mod_miniapp\grades;
 
@@ -256,18 +257,22 @@ class provider implements
     }
 
     /**
-     * Deletes the attempts with their files and the keys of all users in the activity
+     * Deletes the attempts with their files and the keys of all users in the activity, and moves its open pages to new
+     * channels
      *
      * @param \context $context
      */
     public static function delete_data_for_all_users_in_context(\context $context) {
         global $DB;
         if ($cm = self::get_cm($context)) {
+            $miniapp = $DB->get_record('miniapp', ['id' => $cm->instance], '*', MUST_EXIST);
+            $boards = $DB->get_records('miniapp_board', ['miniappid' => $cm->instance]);
             app_files::delete_all($context);
             foreach (constants::USER_DATA_TABLES as $table) {
                 $DB->delete_records($table, ['miniappid' => $cm->instance]);
             }
             \core_userkey\privacy\provider::delete_userkeys(constants::FILES_KEY_SCRIPT, null, $cm->id);
+            boards::move_channels(\cm_info::create($cm), $miniapp, $boards);
         }
     }
 

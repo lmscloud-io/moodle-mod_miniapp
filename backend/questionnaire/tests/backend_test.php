@@ -84,6 +84,45 @@ final class backend_test extends \advanced_testcase {
     }
 
     /**
+     * Outside the dates of the activity a student cannot start or save, and an attempt in progress stays unfinished; a
+     * preview always works
+     */
+    public function test_dates(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $course = $this->getDataGenerator()->create_course();
+        $student = $this->getDataGenerator()->create_and_enrol($course, 'student');
+        $teacher = $this->getDataGenerator()->create_and_enrol($course, 'editingteacher');
+        [$cm, $miniapp] = $this->create_questionnaire($course, ['maxattempts' => 0]);
+        $dates = function (int $timeopen, int $timeclose) use ($DB, $miniapp): \stdClass {
+            $DB->update_record('miniapp', ['id' => $miniapp->id, 'timeopen' => $timeopen, 'timeclose' => $timeclose]);
+            return $DB->get_record('miniapp', ['id' => $miniapp->id]);
+        };
+        $this->setUser($student);
+        self::call($miniapp, $cm, 'student', 'save', ['answers' => ['fruit' => 'c']]);
+
+        foreach ([[time() + 100, 0], [0, time() - 1]] as [$timeopen, $timeclose]) {
+            $closed = $dates($timeopen, $timeclose);
+            $init = backend::create($closed)->get_init_data($cm, 'student');
+            $this->assertSame([true, false, 'inprogress'], [$init['closed'], $init['canstart'], $init['attempt']['status']]);
+            $this->assert_error('closed', fn() => self::call($closed, $cm, 'student', 'start'));
+            $this->assert_error('closed', fn() => self::call($closed, $cm, 'student', 'save', ['answers' => ['fruit' => 'a']]));
+        }
+        $this->assertSame('{"answers":{"fruit":"c"}}', $DB->get_field('miniapp_submission', 'data', ['userid' => $student->id]));
+
+        // A teacher's preview works.
+        $this->setUser($teacher);
+        $state = self::call($closed, $cm, 'student', 'start');
+        $this->assertSame([false, true, 'inprogress'], [$state['closed'], $state['preview'], $state['attempt']['status']]);
+
+        // Within the dates the student goes on.
+        $this->setUser($student);
+        $open = $dates(time() - 100, time() + 100);
+        $state = self::call($open, $cm, 'student', 'save', ['answers' => ['fruit' => 'a'], 'finish' => true]);
+        $this->assertSame([false, 'finished'], [$state['closed'], $state['attempt']['status']]);
+    }
+
+    /**
      * A student starts an attempt, saves answers and finishes it, within the number of attempts
      */
     public function test_student_attempt(): void {
@@ -98,8 +137,11 @@ final class backend_test extends \advanced_testcase {
         $init = json_decode(json_encode(backend::create($miniapp)->get_init_data($cm, 'student')), true);
         $this->assertSame(['id', 'type', 'display', 'options'], array_keys($init['questions'][0]));
         $this->assertSame(['id', 'type', 'optional', 'display', 'limit'], array_keys($init['questions'][1]));
-        $this->assertSame(['attempt' => null, 'attemptsused' => 0, 'maxattempts' => 1, 'canstart' => true,
-            'preview' => false, 'overallgrade' => null, 'stats' => null], array_diff_key($init, ['questions' => 1]));
+        $this->assertSame(
+            ['attempt' => null, 'attemptsused' => 0, 'maxattempts' => 1, 'canstart' => true,
+            'closed' => false, 'preview' => false, 'overallgrade' => null, 'stats' => null],
+            array_diff_key($init, ['questions' => 1])
+        );
 
         // The app starts the attempt through the web service, and the answers are an object even when empty.
         $_POST['sesskey'] = sesskey();

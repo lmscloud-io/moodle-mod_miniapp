@@ -63,15 +63,15 @@ class sync extends external_api {
         [$cm, $context, $miniapp] = \mod_miniapp\external\helper::validate_cm($cmid);
         require_capability('mod/miniapp:view', $context);
         $access = new access($cm, $groupid);
+        $backend = backend::create($miniapp);
+        if (!$backend instanceof backend) {
+            throw new \moodle_exception('backendactionnotsupported', 'mod_miniapp', '', 'sync');
+        }
         $board = boards::get_board($cm->instance, $groupid);
         if ((int)($board->seq ?? 0) === $since) {
-            $changes = ['seq' => $since, 'locked' => !empty($board->locked), 'items' => new \stdClass(),
+            $changes = ['seq' => $since, 'locked' => $backend->is_locked($board), 'items' => new \stdClass(),
                 'deleted' => new \stdClass(), 'cleared' => []];
         } else {
-            $backend = backend::create($miniapp);
-            if (!$backend instanceof backend) {
-                throw new \moodle_exception('backendactionnotsupported', 'mod_miniapp', '', 'sync');
-            }
             $changes = $backend->get_changes($cm, $access, $since);
         }
         return ['result' => json_encode(\mod_miniapp\files::rewrite_urls_in_data($changes, $cm))];

@@ -304,6 +304,38 @@ final class moderation_test extends \advanced_testcase {
     }
 
     /**
+     * Outside the dates of the activity the board is locked: it takes no writes and cannot be unlocked, and the initial
+     * data and the changes say so; a lock by hand still works
+     */
+    public function test_dates(): void {
+        global $DB;
+        $student = $this->getDataGenerator()->create_and_enrol($this->course, 'student');
+        $teacher = $this->getDataGenerator()->create_and_enrol($this->course, 'teacher');
+        $dates = function (int $timeopen, int $timeclose) use ($DB): void {
+            $DB->update_record('miniapp', ['id' => $this->cm->instance, 'timeopen' => $timeopen, 'timeclose' => $timeclose]);
+            $this->backend = backend::create($DB->get_record('miniapp', ['id' => $this->cm->instance]));
+        };
+        $dates(0, time() - 10);
+        $this->setUser($student);
+        $this->assertTrue($this->backend->get_init_data($this->cm, 'student')['locked']);
+        $this->assertTrue($this->backend->get_changes($this->cm, new access($this->cm, 0), 0)['locked']);
+        $this->assertSame(self::str('boardlocked'), $this->refused('write', ['collection' => 'notes', 'values' => ['t' => 'a']]));
+
+        $this->setUser($teacher);
+        $this->assertSame(self::str('activityclosed'), $this->refused('lock', ['locked' => false]));
+        $this->assertSame(['seq' => 1, 'locked' => true], $this->ok('lock', ['locked' => true]));
+
+        // Before the opening time too; once it is open, the board can be unlocked.
+        $dates(time() + 100, 0);
+        $this->assertSame(self::str('activityclosed'), $this->refused('lock', ['locked' => false]));
+        $dates(time() - 1, 0);
+        $this->assertSame(['seq' => 2, 'locked' => false], $this->ok('lock', ['locked' => false]));
+        $this->setUser($student);
+        $this->assertFalse($this->backend->get_init_data($this->cm, 'student')['locked']);
+        $this->ok('write', ['collection' => 'notes', 'values' => ['t' => 'a']]);
+    }
+
+    /**
      * Hiding an item whose author is 0, or has no submission, works without a count
      */
     public function test_hide_without_author(): void {

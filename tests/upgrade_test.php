@@ -91,7 +91,7 @@ final class upgrade_test extends \advanced_testcase {
             new \xmldb_table('miniapp_item'),
             new \xmldb_index('boardid-collection-itemkey', XMLDB_INDEX_UNIQUE, ['boardid', 'collection', 'itemkey'])
         ));
-        $this->assertEquals(2026120902, get_config('mod_miniapp', 'version'));
+        $this->assertEquals(2026121000, get_config('mod_miniapp', 'version'));
     }
 
     /**
@@ -130,7 +130,7 @@ final class upgrade_test extends \advanced_testcase {
         $other = $DB->insert_record('miniapp_grade', ['miniappid' => 1, 'userid' => 3, 'grade' => null]);
         $this->assertNull($DB->get_field('miniapp_grade', 'grade', ['id' => $other]));
         $this->assertEquals(0, $DB->get_field('miniapp_grade', 'released', ['id' => $other]));
-        $this->assertEquals(2026120902, get_config('mod_miniapp', 'version'));
+        $this->assertEquals(2026121000, get_config('mod_miniapp', 'version'));
     }
 
     /**
@@ -152,6 +152,24 @@ final class upgrade_test extends \advanced_testcase {
         $this->assertTrue(xmldb_miniapp_upgrade(2026120901));
         $this->assertFalse($DB->record_exists('user_private_key', ['script' => 'mod_miniapp']));
         $this->assertEqualsCanonicalizing([$key, $other], $DB->get_fieldset('user_private_key', 'value', []));
-        $this->assertEquals(2026120902, get_config('mod_miniapp', 'version'));
+        $this->assertEquals(2026121000, get_config('mod_miniapp', 'version'));
+    }
+
+    /**
+     * Upgrading sets the time of the existing boards, from which autolock counts, to their last change
+     */
+    public function test_upgrade_board_times(): void {
+        global $CFG, $DB;
+        require_once($CFG->libdir . '/upgradelib.php');
+        require_once($CFG->dirroot . '/mod/miniapp/db/upgrade.php');
+        $this->resetAfterTest();
+        $old = $DB->insert_record('miniapp_board', ['miniappid' => 1, 'groupid' => 0, 'timemodified' => 500]);
+        $new = $DB->insert_record('miniapp_board', ['miniappid' => 1, 'groupid' => 1, 'timemodified' => 500,
+            'timeopened' => 300]);
+        set_config('version', 2026120902, 'mod_miniapp');
+
+        $this->assertTrue(xmldb_miniapp_upgrade(2026120902));
+        $this->assertEquals([$old => 500, $new => 300], $DB->get_records_menu('miniapp_board', [], 'id', 'id, timeopened'));
+        $this->assertEquals(2026121000, get_config('mod_miniapp', 'version'));
     }
 }

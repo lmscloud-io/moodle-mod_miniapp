@@ -52,7 +52,8 @@ final class backup_boards_test extends \advanced_testcase {
             'groupid' => $groupid, 'timemodified' => 100]);
         $boards = [
             '' => $board(0, ['seq' => 2]),
-            'G1' => $board($group1->id, ['seq' => 3, 'locked' => 1, 'cleared' => '{"notes":2}', 'purgedseq' => 1]),
+            'G1' => $board($group1->id, ['seq' => 3, 'locked' => 1, 'cleared' => '{"notes":2}', 'purgedseq' => 1,
+                'channelversion' => 4, 'timeopened' => 50]),
             'G2' => $board($group2->id, ['seq' => 1]),
         ];
         $item = function (string $board, string $key, array $fields) use ($DB, $miniapp, $boards, $cm): int {
@@ -111,12 +112,13 @@ final class backup_boards_test extends \advanced_testcase {
         $this->assertSame(
             [
                 '' => ['seq' => 2, 'locked' => 0, 'cleared' => null, 'purgedseq' => 0,
-                    'items' => [['a', 'a', $s1, $s2, 0, 0, 0, 2, 'add', $s2]]],
+                    'channelversion' => 0, 'timeopened' => 0, 'items' => [['a', 'a', $s1, $s2, 0, 0, 0, 2, 'add', $s2]]],
                 'G1' => ['seq' => 3, 'locked' => 1, 'cleared' => '{"notes":2}', 'purgedseq' => 1,
+                    'channelversion' => 4, 'timeopened' => 50,
                     'items' => [['b', 'b', $s1, $s1, constants::ITEM_HIDDEN, $s2, 3, 3, 'add',
                         $s1]]],
                 'G2' => ['seq' => 1, 'locked' => 0, 'cleared' => null, 'purgedseq' => 0,
-                    'items' => [['c', 'c', $s2, $s2, 0, 0, 0, 1, 'add', $s2]]],
+                    'channelversion' => 0, 'timeopened' => 0, 'items' => [['c', 'c', $s2, $s2, 0, 0, 0, 1, 'add', $s2]]],
             ],
             $this->get_boards($restored)
         );
@@ -124,7 +126,7 @@ final class backup_boards_test extends \advanced_testcase {
         $restored = $restore(false);
         $this->assertSame(
             ['' => ['seq' => 2, 'locked' => 0, 'cleared' => null, 'purgedseq' => 0,
-                'items' => [['a', 'a', $s1, $s2, 0, 0, 0, 2, 'add', $s2]]]],
+                'channelversion' => 0, 'timeopened' => 0, 'items' => [['a', 'a', $s1, $s2, 0, 0, 0, 2, 'add', $s2]]]],
             $this->get_boards($restored)
         );
         $cm = current(get_fast_modinfo($restored)->get_instances_of('miniapp'));
@@ -167,7 +169,8 @@ final class backup_boards_test extends \advanced_testcase {
                     (int)$log->userid];
             }
             $result[$name] = ['seq' => (int)$board->seq, 'locked' => (int)$board->locked, 'cleared' => $board->cleared,
-                'purgedseq' => (int)$board->purgedseq, 'items' => $items];
+                'purgedseq' => (int)$board->purgedseq, 'channelversion' => (int)$board->channelversion,
+                'timeopened' => (int)$board->timeopened, 'items' => $items];
         }
         $this->assertSame(
             array_sum(array_map(fn($board) => count($board['items']), $result)),

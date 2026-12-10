@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" ?>
-<XMLDB PATH="mod/miniapp/db" VERSION="20261208" COMMENT="XMLDB file for Moodle mod/miniapp/db"
+<XMLDB PATH="mod/miniapp/db" VERSION="20261210" COMMENT="XMLDB file for Moodle mod/miniapp/db"
     xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
     xsi:noNamespaceSchemaLocation="../../../lib/xmldb/xmldb.xsd"
 >
@@ -18,6 +18,9 @@
         <FIELD NAME="displayconfig" TYPE="text" NOTNULL="false" SEQUENCE="false" COMMENT="JSON display options"/>
         <FIELD NAME="grade" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="Maximum grade, negative for a scale, 0 for no grade"/>
         <FIELD NAME="completionsubmit" TYPE="int" LENGTH="1" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="Completion rule: the student made a submission"/>
+        <FIELD NAME="timeopen" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="When the activity opens, 0 for no opening time"/>
+        <FIELD NAME="timeclose" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="When the activity closes, 0 for no closing time"/>
+        <FIELD NAME="channelversion" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="Part of the channels of the open pages, raised to move them all to new channels"/>
         <FIELD NAME="timecreated" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
         <FIELD NAME="timemodified" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
       </FIELDS>
@@ -88,6 +91,8 @@
         <FIELD NAME="locked" TYPE="int" LENGTH="1" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="1 when the board takes no writes and no deletions from anyone; hiding still works"/>
         <FIELD NAME="cleared" TYPE="text" NOTNULL="false" SEQUENCE="false" COMMENT="JSON object: collection id => sequence number of its last clear"/>
         <FIELD NAME="purgedseq" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="The highest sequence number of the items that were purged"/>
+        <FIELD NAME="channelversion" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="Part of the channel of the board's open pages, raised by each lock and unlock by hand"/>
+        <FIELD NAME="timeopened" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="The first change of the board or its last unlock by hand, from which autolock counts"/>
         <FIELD NAME="timemodified" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
       </FIELDS>
       <KEYS>

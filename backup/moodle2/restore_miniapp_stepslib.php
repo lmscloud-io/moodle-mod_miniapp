@@ -57,6 +57,8 @@ class restore_miniapp_activity_structure_step extends restore_activity_structure
         $data = (object)$data;
         $oldid = $data->id;
         $data->course = $this->get_courseid();
+        $data->timeopen = $this->apply_date_offset($data->timeopen ?? 0);
+        $data->timeclose = $this->apply_date_offset($data->timeclose ?? 0);
 
         // Insert the miniapp record.
         $newitemid = $DB->insert_record('miniapp', $data);

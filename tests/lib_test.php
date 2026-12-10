@@ -24,6 +24,7 @@ namespace mod_miniapp;
 #[\PHPUnit\Framework\Attributes\CoversFunction('miniapp_reset_course_form_definition')]
 #[\PHPUnit\Framework\Attributes\CoversFunction('miniapp_reset_course_form_defaults')]
 #[\PHPUnit\Framework\Attributes\CoversFunction('miniapp_reset_userdata')]
+#[\PHPUnit\Framework\Attributes\CoversFunction('miniapp_refresh_events')]
 #[\PHPUnit\Framework\Attributes\CoversClass(\backup_miniapp_activity_structure_step::class)]
 #[\PHPUnit\Framework\Attributes\CoversClass(\restore_miniapp_activity_structure_step::class)]
 /**
@@ -37,6 +38,7 @@ namespace mod_miniapp;
  * @covers     ::miniapp_reset_course_form_definition
  * @covers     ::miniapp_reset_course_form_defaults
  * @covers     ::miniapp_reset_userdata
+ * @covers     ::miniapp_refresh_events
  * @covers     \backup_miniapp_activity_structure_step
  * @covers     \restore_miniapp_activity_structure_step
  * @package    mod_miniapp
@@ -94,7 +96,7 @@ final class lib_test extends \advanced_testcase {
         $course = $this->getDataGenerator()->create_course();
         $mod = $this->getDataGenerator()->create_module(
             'miniapp',
-            ['course' => $course->id, 'name' => 'My test module']
+            ['course' => $course->id, 'name' => 'My test module', 'timeopen' => 100000, 'timeclose' => 200000]
         );
         $cm = get_coursemodule_from_instance('miniapp', $mod->id);
         self::add_icon($mod->cmid, 'star.svg');
@@ -111,8 +113,10 @@ final class lib_test extends \advanced_testcase {
         $this->assertGreaterThan($mod->id, $cmnew->instance);
         $this->assertEquals('miniapp', $cmnew->modname);
 
-        $name = $DB->get_field('miniapp', 'name', ['id' => $cmnew->instance]);
-        $this->assertEquals('My test module (copy)', $name);
+        $copy = $DB->get_record('miniapp', ['id' => $cmnew->instance]);
+        $this->assertEquals(['My test module (copy)', 100000, 200000], [$copy->name, $copy->timeopen, $copy->timeclose]);
+        $this->assertEquals(100000, $DB->get_field('event', 'timestart', ['modulename' => 'miniapp',
+            'instance' => $cmnew->instance]));
         $files = get_file_storage()->get_area_files(\context_module::instance($cmnew->id)->id, 'mod_miniapp', 'icon', 0, '', false);
         $this->assertSame(['star.svg'], array_values(array_map(fn($file) => $file->get_filename(), $files)));
     }
@@ -439,5 +443,63 @@ final class lib_test extends \advanced_testcase {
         $this->assertNull($grade($course, $miniapp));
         $this->assertEquals(1, $DB->count_records('miniapp_submission', ['miniappid' => $other->id]));
         $this->assertEquals(5, $grade($othercourse, $other));
+
+        // The open pages of the reset activity move to new channels.
+        $this->assertEquals([$miniapp->id => 1, $other->id => 0], $DB->get_records_menu('miniapp', [], 'id', 'id, channelversion'));
+    }
+
+    /**
+     * Resetting the course shifts the dates and the calendar events, also when it keeps the user data, and moves the open
+     * pages of the activities with dates to new channels
+     */
+    public function test_reset_dates(): void {
+        global $CFG, $DB;
+        require_once($CFG->dirroot . '/mod/miniapp/lib.php');
+        $this->resetAfterTest();
+        $generator = $this->getDataGenerator();
+        $course = $generator->create_course();
+        $dated = $generator->create_module('miniapp', ['course' => $course->id, 'timeopen' => 100000, 'timeclose' => 200000]);
+        $undated = $generator->create_module('miniapp', ['course' => $course->id]);
+
+        $status = miniapp_reset_userdata((object)['courseid' => $course->id, 'timeshift' => 5000]);
+        $this->assertSame([get_string('date')], array_column($status, 'item'));
+        $this->assertEquals([105000, 205000, 1], array_values((array)$DB->get_record(
+            'miniapp',
+            ['id' => $dated->id],
+            'timeopen, timeclose, channelversion'
+        )));
+        $this->assertEquals([0, 0, 0], array_values((array)$DB->get_record(
+            'miniapp',
+            ['id' => $undated->id],
+            'timeopen, timeclose, channelversion'
+        )));
+        $this->assertEquals(105000, $DB->get_field('event', 'timestart', ['modulename' => 'miniapp', 'instance' => $dated->id]));
+
+        // With the user data, every activity moves, once.
+        miniapp_reset_userdata((object)['courseid' => $course->id, 'timeshift' => 5000, 'reset_miniapp_submissions' => 1]);
+        $this->assertEquals([$dated->id => 2, $undated->id => 1], $DB->get_records_menu('miniapp', [], 'id', 'id, channelversion'));
+    }
+
+    /**
+     * New dates move the open pages to new channels, unless only the closing time moves later while the activity is open
+     */
+    public function test_update_dates_channels(): void {
+        global $CFG, $DB;
+        require_once($CFG->dirroot . '/course/modlib.php');
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $course = $this->getDataGenerator()->create_course();
+        $now = time();
+        $miniapp = $this->getDataGenerator()->create_module('miniapp', ['course' => $course->id,
+            'timeopen' => $now - 100, 'timeclose' => $now + 100]);
+        $update = function (array $settings) use ($course, $miniapp, $DB): int {
+            [, , , $data] = \get_moduleinfo_data(get_coursemodule_from_id('miniapp', $miniapp->cmid), $course);
+            update_moduleinfo(get_coursemodule_from_id('miniapp', $miniapp->cmid), (object)($settings + (array)$data), $course);
+            return (int)$DB->get_field('miniapp', 'channelversion', ['id' => $miniapp->id]);
+        };
+        $this->assertSame(0, $update(['name' => 'Renamed']));
+        $this->assertSame(0, $update(['timeclose' => $now + 200]));
+        $this->assertSame(1, $update(['timeclose' => $now + 150]));
+        $this->assertSame(2, $update(['timeopen' => $now - 50]));
     }
 }

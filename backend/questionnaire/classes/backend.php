@@ -17,6 +17,7 @@
 namespace miniappbackend_questionnaire;
 
 use mod_miniapp\app_files;
+use mod_miniapp\dates;
 use mod_miniapp\field_types;
 use mod_miniapp\files;
 use mod_miniapp\grades;
@@ -158,7 +159,7 @@ get the group selector too.
 - Refresh the statistics on a user action, or at most every 30 seconds.
 
 **Student view.** `miniapp.ready()` gives `{"questions", "attempt", "attemptsused", "maxattempts", "canstart",
-"preview", "stats", "overallgrade"}`: the questions without `grading`, `feedback` and `teacheronly`, the student's last
+"closed", "preview", "stats", "overallgrade"}`: the questions without `grading`, `feedback` and `teacheronly`, the student's last
 attempt or null, the answer statistics or null while `stats` does not release them, and what the student sees of the
 grade that a teacher gave with `setgrades`: `{"grade", "maxgrade", "comment", "studentdata", "overridden"}`, or null
 when there is nothing to show. `grade` and `comment` are null until the teacher releases the grade, with the review
@@ -169,7 +170,9 @@ attempt, and `studentdata` as the app uses it, for example as a rubric. `preview
 such as a teacher who tries the student view or a guest: the attempts work, but nothing is stored, and the preview
 does not count in the statistics. When the attempts are limited, as they are by default, the previews of users who
 cannot view the submissions, such as guests, get no score, marks or correct answers: show such a finished attempt
-without them.
+without them. `closed` is true outside the dates of the activity, when `start` and `save` fail and `canstart` and
+`editable` are false: say that the questionnaire is closed, and show the last attempt without the buttons. An attempt
+that is in progress at the closing time stays unfinished. A preview is never closed.
 
 - `miniapp.call("start")` starts an attempt, or returns the attempt in progress. Call it with a button or right
   away. It fails when no attempt is left, which `canstart` tells beforehand. `save` starts one too when none is in
@@ -414,9 +417,10 @@ MD;
      * @param \cm_info $cm
      * @param config $config
      * @return array with attempt (the last one), attemptsused, maxattempts, canstart (true while the last attempt is in
-     *     progress or can be reopened, or another attempt is left, false while a teacher grades the last attempt),
-     *     preview and overallgrade (as grades::export_for_student() returns it, without the grade and the comment
-     *     with the review "none", and null in a preview)
+     *     progress or can be reopened, or another attempt is left, false while a teacher grades the last attempt and
+     *     outside the dates of the activity), closed (outside the dates, except in a preview), preview and overallgrade
+     *     (as grades::export_for_student() returns it, without the grade and the comment with the review "none", and
+     *     null in a preview)
      */
     protected function get_student_state(\cm_info $cm, config $config): array {
         global $USER;
@@ -426,13 +430,19 @@ MD;
         $inprogress = $last && $last['status'] === constants::SUBMISSION_STATUS_INPROGRESS;
         $waiting = $last && self::is_waiting($last) && !self::is_locked($last);
         $review = $this->get_student_review($cm, $config, $preview);
-        $canstart = $inprogress || ($waiting ? self::is_editable($last)
-            : ($preview || !$config->maxattempts || $used < $config->maxattempts));
+        $closed = $this->is_closed($preview);
+        $canstart = !$closed && ($inprogress || ($waiting ? self::is_editable($last)
+            : ($preview || !$config->maxattempts || $used < $config->maxattempts)));
+        $attempt = $last ? $this->export_attempt($cm, $config, $last, $review) : null;
+        if ($closed && isset($attempt['editable'])) {
+            $attempt['editable'] = false;
+        }
         return [
-            'attempt' => $last ? $this->export_attempt($cm, $config, $last, $review) : null,
+            'attempt' => $attempt,
             'attemptsused' => $used,
             'maxattempts' => $config->maxattempts,
             'canstart' => $canstart,
+            'closed' => $closed,
             'preview' => $preview,
             'overallgrade' => $preview ? null
                 : grades::export_for_student($this->miniapp, (int)$USER->id, $review !== config::REVIEW_NONE),
@@ -554,7 +564,7 @@ MD;
 
     /**
      * The attempt in progress of the current user: the last attempt reopened if it waits for grading and is not locked,
-     * or started now
+     * or started now; none outside the dates of the activity, except in a preview
      *
      * @param \cm_info $cm
      * @param config $config
@@ -563,6 +573,9 @@ MD;
      */
     protected function get_attempt_in_progress(\cm_info $cm, config $config, bool $preview): array {
         global $USER;
+        if ($this->is_closed($preview)) {
+            throw new \moodle_exception('closed', 'miniappbackend_questionnaire');
+        }
         $last = $this->get_last_attempt($cm, $preview);
         if ($last && $last['status'] === constants::SUBMISSION_STATUS_INPROGRESS) {
             return $last;
@@ -1112,6 +1125,16 @@ MD;
      */
     protected static function is_waiting(array $attempt): bool {
         return $attempt['status'] === constants::SUBMISSION_STATUS_FINISHED && !empty($attempt['needsgrading']);
+    }
+
+    /**
+     * Whether the questionnaire takes no answers because it is outside the dates of the activity; a preview always does
+     *
+     * @param bool $preview
+     * @return bool
+     */
+    protected function is_closed(bool $preview): bool {
+        return !$preview && !dates::is_open($this->miniapp);
     }
 
     /**

@@ -275,6 +275,19 @@ class backend {
     }
 
     /**
+     * Tells the open pages of the activity that their channels have changed, see boards::move_channels()
+     *
+     * Called after the channel version of the activity rises: at the course reset, at the deletion of all user data,
+     * and when new dates change the channels, see dates::changes_channels(). By default nothing.
+     *
+     * @param \cm_info $cm
+     * @param \stdClass $old the record of the activity before the change, with the old channel version
+     * @param \stdClass[] $boards the rows of the activity's boards before the change
+     */
+    public function channels_moved(\cm_info $cm, \stdClass $old, array $boards): void {
+    }
+
+    /**
      * AMD module on the page that handles the calls of the app
      *
      * The module exports init(frame), where frame has cmid, view, groupid (see get_page_group()), interval, options

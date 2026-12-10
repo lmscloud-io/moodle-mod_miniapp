@@ -276,6 +276,12 @@ final class provider_test extends \core_privacy\tests\provider_testcase {
         $this->assertEquals(0, $this->count_keys($this->cm1));
         $this->assertEquals(1, $this->count_keys($this->cm2));
 
+        // The open pages of the activity move to new channels.
+        $this->assertEquals(
+            [$this->cm1->instance => 1, $this->cm2->instance => 0],
+            $DB->get_records_menu('miniapp', [], 'id', 'id, channelversion')
+        );
+
         // Another context does nothing.
         provider::delete_data_for_all_users_in_context(\context_course::instance($this->course->id));
         $this->assertEquals(1, $DB->count_records('miniapp_submission'));

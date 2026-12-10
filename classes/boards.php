@@ -55,11 +55,51 @@ class boards {
     public static function create_board(int $miniappid, int $groupid): void {
         global $DB;
         try {
-            $DB->insert_record('miniapp_board', ['miniappid' => $miniappid, 'groupid' => $groupid, 'timemodified' => time()]);
+            $now = time();
+            $DB->insert_record('miniapp_board', ['miniappid' => $miniappid, 'groupid' => $groupid, 'timemodified' => $now,
+                'timeopened' => $now]);
         } catch (\dml_write_exception $e) {
             // The unique index refused it: another request created the row.
             return;
         }
+    }
+
+    /**
+     * Whether a board is locked: by hand, outside the dates of the activity, or after it has been open for autolock seconds
+     *
+     * autolock counts from the latest of the board's first change, its last unlock by hand and the opening time, and
+     * does not lock a board that has none of them.
+     *
+     * @param \stdClass $miniapp the record of the activity, with timeopen and timeclose
+     * @param \stdClass|null $board the row of the board, null before its first change
+     * @param int $autolock seconds, 0 for none
+     * @param int|null $now
+     * @return bool
+     */
+    public static function is_locked(\stdClass $miniapp, ?\stdClass $board, int $autolock = 0, ?int $now = null): bool {
+        $now = $now ?? time();
+        if (!empty($board->locked) || !dates::is_open($miniapp, $now)) {
+            return true;
+        }
+        $start = max((int)($board->timeopened ?? 0), (int)($miniapp->timeopen ?? 0));
+        return $autolock > 0 && $start > 0 && $now >= $start + $autolock;
+    }
+
+    /**
+     * Moves the open pages of an activity to new channels
+     *
+     * Raises the channel version of the activity, then lets the backend tell the pages on the old channels, see
+     * backend::channels_moved(). Telling them after the change means that a page that reloads at once finds it.
+     *
+     * @param \cm_info $cm
+     * @param \stdClass $old the record of the activity before the change, with its channel version
+     * @param \stdClass[]|null $boards the rows of its boards before the change, null to read them now
+     */
+    public static function move_channels(\cm_info $cm, \stdClass $old, ?array $boards = null): void {
+        global $DB;
+        $boards = $boards ?? $DB->get_records('miniapp_board', ['miniappid' => $old->id]);
+        $DB->execute('UPDATE {miniapp} SET channelversion = channelversion + 1 WHERE id = :id', ['id' => $old->id]);
+        backend::create($old)->channels_moved($cm, $old, array_values($boards));
     }
 
     /**
@@ -104,15 +144,15 @@ class boards {
      * @param int $miniappid
      * @param int $groupid
      * @param int $since
-     * @return array|null ['seq' => int, 'locked' => bool, 'items' => \stdClass[] in any state, by number,
-     *     'cleared' => string[] the collections cleared since then]; null when the page must load the whole board:
+     * @return array|null ['seq' => int, 'board' => the row of the board or null, 'items' => \stdClass[] in any state, by
+     *     number, 'cleared' => string[] the collections cleared since then]; null when the page must load the whole board:
      *     markers it has not seen were purged, more than MAX_CHANGES items changed, or the board never gave its number
      */
     public static function get_changes(int $miniappid, int $groupid, int $since): ?array {
         global $DB;
         $board = self::get_board($miniappid, $groupid);
         if (!$board) {
-            return $since > 0 ? null : ['seq' => 0, 'locked' => false, 'items' => [], 'cleared' => []];
+            return $since > 0 ? null : ['seq' => 0, 'board' => null, 'items' => [], 'cleared' => []];
         }
         if ($since < $board->purgedseq || $since > $board->seq) {
             return null;
@@ -132,7 +172,7 @@ class boards {
         $cleared = array_filter(json_decode((string)$board->cleared, true) ?: [], fn($seq) => $seq > $since);
         return [
             'seq' => (int)$board->seq,
-            'locked' => (bool)$board->locked,
+            'board' => $board,
             'items' => array_values($items),
             'cleared' => array_map('strval', array_keys($cleared)),
         ];

@@ -66,4 +66,30 @@ final class mod_form_test extends \advanced_testcase {
         $this->assertSame(get_string('backendlocked', 'miniapp'), $form('')->getElementError('backend'));
         $this->assertNull($form('questionnaire')->getElementError('backend'));
     }
+
+    /**
+     * The closing time must be after the opening time; either can be left out
+     */
+    public function test_dates(): void {
+        global $CFG, $PAGE;
+        require_once($CFG->dirroot . '/course/modlib.php');
+        require_once($CFG->dirroot . '/mod/miniapp/mod_form.php');
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        set_config('enableavailability', 0);
+        $course = $this->getDataGenerator()->create_course();
+        $mod = $this->getDataGenerator()->create_module('miniapp', ['course' => $course->id]);
+        $PAGE->set_course($course);
+        [$cm, , , $data] = get_moduleinfo_data(get_coursemodule_from_id('miniapp', $mod->cmid), $course);
+        $form = new \mod_miniapp_mod_form($data, $data->section, $cm, $course);
+        $errors = fn(int $timeopen, int $timeclose) => $form->validation(
+            ['timeopen' => $timeopen, 'timeclose' => $timeclose, 'width' => '100%', 'height' => 'auto'] + (array)$data,
+            []
+        );
+        $this->assertSame(get_string('closebeforeopen', 'miniapp'), $errors(2000, 1000)['timeclose']);
+        $this->assertSame(get_string('closebeforeopen', 'miniapp'), $errors(2000, 2000)['timeclose']);
+        foreach ([[1000, 2000], [0, 1000], [2000, 0], [0, 0]] as [$timeopen, $timeclose]) {
+            $this->assertArrayNotHasKey('timeclose', $errors($timeopen, $timeclose));
+        }
+    }
 }

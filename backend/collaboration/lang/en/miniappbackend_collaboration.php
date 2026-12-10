@@ -25,6 +25,7 @@
 
 defined('MOODLE_INTERNAL') || die();
 
+$string['activityclosed'] = 'The activity is closed, so the board cannot be unlocked.';
 $string['boardlocked'] = 'The board is locked: it takes no changes.';
 $string['cancelled'] = 'Cancelled by the user.';
 $string['collectionduplicateid'] = 'another collection has the same id.';

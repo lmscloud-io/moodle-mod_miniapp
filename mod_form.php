@@ -94,6 +94,13 @@ class mod_miniapp_mod_form extends moodleform_mod {
         $mform->setType('backendconfig', PARAM_RAW);
         $mform->addHelpButton('backendconfig', 'backendconfig', 'miniapp');
 
+        // Availability fieldset.
+        $mform->addElement('header', 'availabilitysection', get_string('availability'));
+        foreach (['timeopen', 'timeclose'] as $field) {
+            $mform->addElement('date_time_selector', $field, get_string($field, 'miniapp'), ['optional' => true]);
+            $mform->addHelpButton($field, $field, 'miniapp');
+        }
+
         // Appearance fieldset.
         $mform->addElement('header', 'appearancesection', get_string('appearance'));
 
@@ -248,6 +255,9 @@ class mod_miniapp_mod_form extends moodleform_mod {
         }
         if (!preg_match(\mod_miniapp\constants::HEIGHT_REGEX, trim($data['height'] ?? ''))) {
             $errors['height'] = get_string('invalidheight', 'miniapp');
+        }
+        if (!empty($data['timeopen']) && !empty($data['timeclose']) && $data['timeclose'] <= $data['timeopen']) {
+            $errors['timeclose'] = get_string('closebeforeopen', 'miniapp');
         }
 
         // The frozen select sends nothing, unless the activity got user data after the form was displayed.

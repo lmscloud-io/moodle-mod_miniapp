@@ -75,6 +75,7 @@ function miniapp_add_instance($moduleinstance, $form = null) {
     $moduleinstance->id = $id;
     miniapp_save_files($moduleinstance);
     miniapp_grade_item_update($moduleinstance);
+    \mod_miniapp\dates::update_event($DB->get_record('miniapp', ['id' => $id], '*', MUST_EXIST), $moduleinstance->coursemodule);
 
     $completiontimeexpected = !empty($moduleinstance->completionexpected) ? $moduleinstance->completionexpected : null;
     \core_completion\api::update_completion_date_event(
@@ -104,7 +105,8 @@ function miniapp_update_instance($moduleinstance, $form = null) {
     $moduleinstance->displayconfig = miniapp_encode_displayconfig($moduleinstance);
     miniapp_normalise_line_endings($moduleinstance);
 
-    $old = $DB->get_record('miniapp', ['id' => $moduleinstance->id], 'id, backend, backendconfig', MUST_EXIST);
+    $old = $DB->get_record('miniapp', ['id' => $moduleinstance->id], '*', MUST_EXIST);
+    unset($moduleinstance->channelversion);
     $backend = (string)($moduleinstance->backend ?? $old->backend);
     \mod_miniapp\user_data::check_backend_change($old->id, (string)$old->backend, $backend);
     $DB->update_record('miniapp', $moduleinstance);
@@ -117,6 +119,12 @@ function miniapp_update_instance($moduleinstance, $form = null) {
         \mod_miniapp\backend::create($record)->regrade();
     }
     miniapp_update_grades($record);
+
+    \mod_miniapp\dates::update_event($record, $moduleinstance->coursemodule);
+    if (\mod_miniapp\dates::changes_channels($old, $record)) {
+        $cm = get_fast_modinfo($record->course)->get_cm($moduleinstance->coursemodule);
+        \mod_miniapp\boards::move_channels($cm, $old);
+    }
 
     $completiontimeexpected = !empty($moduleinstance->completionexpected) ? $moduleinstance->completionexpected : null;
     \core_completion\api::update_completion_date_event(
@@ -240,7 +248,7 @@ function miniapp_delete_instance($id) {
 function miniapp_get_coursemodule_info($coursemodule) {
     global $DB;
 
-    $fields = 'id, name, intro, introformat, completionsubmit';
+    $fields = 'id, name, intro, introformat, completionsubmit, timeopen, timeclose';
     if (!$miniapp = $DB->get_record('miniapp', ['id' => $coursemodule->instance], $fields)) {
         return false;
     }
@@ -257,6 +265,13 @@ function miniapp_get_coursemodule_info($coursemodule) {
     if ($coursemodule->showdescription) {
         // Convert intro to html. Do not filter cached version, filters run at display time.
         $result->content = format_module_intro('miniapp', $miniapp, $coursemodule->id, false);
+    }
+
+    // The dates for the course page and the activity header, see \mod_miniapp\dates.
+    foreach (['timeopen', 'timeclose'] as $field) {
+        if ($miniapp->$field) {
+            $result->customdata[$field] = (int)$miniapp->$field;
+        }
     }
 
     // Populate the custom completion rules as key => value pairs, but only if the completion mode is 'automatic'.
@@ -379,44 +394,97 @@ function miniapp_reset_course_form_defaults($course) {
 }
 
 /**
- * Deletes the user data in the mini apps of the course and their grades, if the course reset asks for it
+ * Deletes the user data in the mini apps of the course and their grades, if the course reset asks for it, and shifts
+ * their dates
  *
- * @param stdClass $data the data submitted from the course reset form, with courseid
+ * The open pages of each activity whose user data or dates change move to new channels.
+ *
+ * @param stdClass $data the data submitted from the course reset form, with courseid and timeshift
  * @return array status of each step, with component, item and error
  */
 function miniapp_reset_userdata($data) {
     global $DB;
-    if (empty($data->reset_miniapp_submissions)) {
-        return [];
+    $status = [];
+    $miniapps = $DB->get_records('miniapp', ['course' => $data->courseid]);
+    $moved = [];
+    if (!empty($data->reset_miniapp_submissions)) {
+        $moved = $miniapps;
+        foreach ($moved as $miniapp) {
+            $miniapp->boards = $DB->get_records('miniapp_board', ['miniappid' => $miniapp->id]);
+        }
+        foreach (get_fast_modinfo($data->courseid)->get_instances_of('miniapp') as $cm) {
+            \mod_miniapp\app_files::delete_all($cm->context);
+        }
+        foreach (\mod_miniapp\constants::USER_DATA_TABLES as $table) {
+            $DB->delete_records_select(
+                $table,
+                'miniappid IN (SELECT id FROM {miniapp} WHERE course = :courseid)',
+                ['courseid' => $data->courseid]
+            );
+        }
+        if (empty($data->reset_gradebook_grades)) {
+            $graded = $DB->get_records_sql(
+                "SELECT m.*, cm.idnumber AS cmidnumber
+                   FROM {miniapp} m
+                   JOIN {course_modules} cm ON cm.instance = m.id
+                   JOIN {modules} md ON md.id = cm.module AND md.name = :modname
+                  WHERE m.course = :courseid",
+                ['modname' => 'miniapp', 'courseid' => $data->courseid]
+            );
+            foreach ($graded as $miniapp) {
+                miniapp_grade_item_update($miniapp, 'reset');
+            }
+        }
+        $status[] = [
+            'component' => get_string('modulenameplural', 'mod_miniapp'),
+            'item' => get_string('resetsubmissions', 'mod_miniapp'),
+            'error' => false,
+        ];
     }
-    foreach (get_fast_modinfo($data->courseid)->get_instances_of('miniapp') as $cm) {
-        \mod_miniapp\app_files::delete_all($cm->context);
-    }
-    foreach (\mod_miniapp\constants::USER_DATA_TABLES as $table) {
-        $DB->delete_records_select(
-            $table,
-            'miniappid IN (SELECT id FROM {miniapp} WHERE course = :courseid)',
-            ['courseid' => $data->courseid]
-        );
-    }
-    if (empty($data->reset_gradebook_grades)) {
-        $miniapps = $DB->get_records_sql(
-            "SELECT m.*, cm.idnumber AS cmidnumber
-               FROM {miniapp} m
-               JOIN {course_modules} cm ON cm.instance = m.id
-               JOIN {modules} md ON md.id = cm.module AND md.name = :modname
-              WHERE m.course = :courseid",
-            ['modname' => 'miniapp', 'courseid' => $data->courseid]
-        );
+    if (!empty($data->timeshift)) {
+        shift_course_mod_dates('miniapp', ['timeopen', 'timeclose'], $data->timeshift, $data->courseid);
+        miniapp_refresh_events($data->courseid);
         foreach ($miniapps as $miniapp) {
-            miniapp_grade_item_update($miniapp, 'reset');
+            if (($miniapp->timeopen || $miniapp->timeclose) && !isset($moved[$miniapp->id])) {
+                $moved[$miniapp->id] = $miniapp;
+            }
+        }
+        $status[] = [
+            'component' => get_string('modulenameplural', 'mod_miniapp'),
+            'item' => get_string('date'),
+            'error' => false,
+        ];
+    }
+    $cms = get_fast_modinfo($data->courseid)->get_instances_of('miniapp');
+    foreach ($moved as $miniapp) {
+        if (isset($cms[$miniapp->id])) {
+            \mod_miniapp\boards::move_channels($cms[$miniapp->id], $miniapp, $miniapp->boards ?? null);
         }
     }
-    return [[
-        'component' => get_string('modulenameplural', 'mod_miniapp'),
-        'item' => get_string('resetsubmissions', 'mod_miniapp'),
-        'error' => false,
-    ]];
+    return $status;
+}
+
+/**
+ * Creates, updates or deletes the calendar events of the mini apps, see \mod_miniapp\dates::update_event()
+ *
+ * @param int $courseid 0 for every course
+ * @param int|stdClass|null $instance one activity, by its id or its record
+ * @param int|stdClass|null $cm not used
+ * @return bool
+ */
+function miniapp_refresh_events($courseid = 0, $instance = null, $cm = null) {
+    global $DB;
+    if ($instance !== null) {
+        $miniapps = [is_object($instance) ? $instance : $DB->get_record('miniapp', ['id' => $instance], '*', MUST_EXIST)];
+    } else {
+        $miniapps = $DB->get_records('miniapp', $courseid ? ['course' => $courseid] : []);
+    }
+    foreach ($miniapps as $miniapp) {
+        if ($cm = get_coursemodule_from_instance('miniapp', $miniapp->id, $miniapp->course)) {
+            \mod_miniapp\dates::update_event($miniapp, $cm->id);
+        }
+    }
+    return true;
 }
 
 /**

@@ -127,18 +127,20 @@ final class modules_test extends \advanced_testcase {
             'modules' => [
                 ['name' => 'Poll', 'section' => 1, 'content' => '<p>Vote</p>', 'teachercontent' => '<p>Results</p>',
                     'backend' => 'questionnaire', 'backendconfig' => '{"maxattempts": 2}', 'width' => '800px', 'height' => '80vh',
-                    'grade' => 10, 'gradepass' => 6, 'groupmode' => VISIBLEGROUPS, 'showdescription' => true],
+                    'grade' => 10, 'gradepass' => 6, 'groupmode' => VISIBLEGROUPS, 'showdescription' => true,
+                    'timeopen' => 100000, 'timeclose' => 200000],
                 ['name' => 'Bad width', 'width' => '100'],
                 ['name' => 'Bad config', 'backendconfig' => '{a: 1}'],
                 ['name' => 'Missing backend', 'backend' => 'nosuchbackend'],
                 ['name' => 'Bad passing grade', 'grade' => 10, 'gradepass' => 11],
+                ['name' => 'Bad dates', 'timeopen' => 200000, 'timeclose' => 100000],
                 ['name' => 'Defaults'],
             ],
         ]);
 
-        $this->assertSame([0, 5], array_column($result['modules'], 'index'));
-        $this->assertSame([1, 2, 3, 4], array_column($result['warnings'], 'itemid'));
-        $expected = ['invalidwidth', 'generalexceptionmessage', 'backendnotinstalled', 'invalidgradepass'];
+        $this->assertSame([0, 6], array_column($result['modules'], 'index'));
+        $this->assertSame([1, 2, 3, 4, 5], array_column($result['warnings'], 'itemid'));
+        $expected = ['invalidwidth', 'generalexceptionmessage', 'backendnotinstalled', 'invalidgradepass', 'closebeforeopen'];
         $this->assertSame($expected, array_column($result['warnings'], 'warningcode'));
 
         $poll = $DB->get_record('miniapp', ['id' => $result['modules'][0]['miniappid']]);
@@ -148,6 +150,7 @@ final class modules_test extends \advanced_testcase {
         $this->assertSame('{"maxattempts": 2}', $poll->backendconfig);
         $this->assertSame(['width' => '800px', 'height' => '80vh'], json_decode($poll->displayconfig, true));
         $this->assertEquals(10, $poll->grade);
+        $this->assertEquals([100000, 200000], [$poll->timeopen, $poll->timeclose]);
         $this->assertEquals(6, self::get_grade_item($poll->id, $course->id)->gradepass);
         $groupmode = $DB->get_field('course_modules', 'groupmode', ['id' => $result['modules'][0]['cmid']]);
         $this->assertEquals(VISIBLEGROUPS, $groupmode);
@@ -156,6 +159,7 @@ final class modules_test extends \advanced_testcase {
         $defaults = $DB->get_record('miniapp', ['id' => $result['modules'][1]['miniappid']]);
         $this->assertSame('', $defaults->backend);
         $this->assertEquals(0, $defaults->grade);
+        $this->assertEquals([0, 0], [$defaults->timeopen, $defaults->timeclose]);
         $this->assertSame(['width' => '100%', 'height' => 'auto'], json_decode($defaults->displayconfig, true));
         $groupmode = $DB->get_field('course_modules', 'groupmode', ['id' => $result['modules'][1]['cmid']]);
         $this->assertEquals(SEPARATEGROUPS, $groupmode);
@@ -215,6 +219,10 @@ final class modules_test extends \advanced_testcase {
         $this->assertEquals(15, self::get_grade_item($miniappid, $course->id)->gradepass);
         $this->assertEquals(1, $DB->get_field('course_modules', 'showdescription', ['id' => $cmid]));
         $this->assertTrue(self::call('mod_miniapp_pre_update', ['cmid' => $cmid])['showdescription']);
+
+        self::call('mod_miniapp_update_module', ['cmid' => $cmid, 'timeclose' => 300000]);
+        $settings = self::call('mod_miniapp_pre_update', ['cmid' => $cmid]);
+        $this->assertSame([0, 300000], [$settings['timeopen'], $settings['timeclose']]);
     }
 
     /**
@@ -235,6 +243,7 @@ final class modules_test extends \advanced_testcase {
             'invalidgradepass' => ['gradepass' => 25],
             'invalidheight' => ['height' => '50%'],
             'generalexceptionmessage' => ['backendconfig' => 'not json'],
+            'closebeforeopen' => ['timeopen' => 2000, 'timeclose' => 1000],
         ];
         foreach ($changes as $errorcode => $change) {
             try {
@@ -243,6 +252,15 @@ final class modules_test extends \advanced_testcase {
             } catch (\moodle_exception $e) {
                 $this->assertSame($errorcode, json_decode($e->debuginfo)->errorcode);
             }
+        }
+
+        // The opening time is checked against the stored closing time.
+        self::call('mod_miniapp_update_module', ['cmid' => $cmid, 'timeclose' => 1000]);
+        try {
+            self::call('mod_miniapp_update_module', ['cmid' => $cmid, 'timeopen' => 2000]);
+            $this->fail('The opening time must be before the closing time');
+        } catch (\moodle_exception $e) {
+            $this->assertSame('closebeforeopen', json_decode($e->debuginfo)->errorcode);
         }
 
         // Once the activity has user data, the backend cannot change, and the same backend can be given.

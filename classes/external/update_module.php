@@ -69,6 +69,8 @@ class update_module extends external_api {
      * @param int|null $grade
      * @param float|null $gradepass
      * @param int|null $groupmode
+     * @param int|null $timeopen
+     * @param int|null $timeclose
      * @param int|null $filesdraftitemid
      * @param int|null $icondraftitemid
      * @param array|null $deletefiles
@@ -96,6 +98,8 @@ class update_module extends external_api {
         ?int $grade = null,
         ?float $gradepass = null,
         ?int $groupmode = null,
+        ?int $timeopen = null,
+        ?int $timeclose = null,
         ?int $filesdraftitemid = null,
         ?int $icondraftitemid = null,
         ?array $deletefiles = null
@@ -126,6 +130,8 @@ class update_module extends external_api {
             'grade' => $grade,
             'gradepass' => $gradepass,
             'groupmode' => $groupmode,
+            'timeopen' => $timeopen,
+            'timeclose' => $timeclose,
             'filesdraftitemid' => $filesdraftitemid,
             'icondraftitemid' => $icondraftitemid,
             'deletefiles' => $deletefiles,

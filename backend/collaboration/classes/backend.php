@@ -19,6 +19,7 @@ namespace miniappbackend_collaboration;
 use mod_miniapp\board_change;
 use mod_miniapp\boards;
 use mod_miniapp\constants;
+use mod_miniapp\dates;
 use mod_miniapp\event;
 use mod_miniapp\field_types;
 use mod_miniapp\files;
@@ -140,7 +141,8 @@ chat.
 - `can`: what the user may do on this board: `participate` (a student, whose writes count), `contribute`, `write`
   (the ids of the collections in which the user may write), `hide`, `lock`, `clear` and `viewall` (a teacher who
   reads everything, deleted and hidden items included). Offer each action only to the users who may do it.
-- `locked`: a locked board takes no writes and no deletions; hiding still works. Show it, and disable the editing.
+- `locked`: a locked board takes no writes and no deletions; hiding still works. A teacher locks it with `lock`, and
+  it is locked outside the dates of the activity. Show it, and disable the editing.
 - `live`: false when the board does not update by itself, for guests and for users whom the site does not keep up to
   date. Offer them a button that reads the newest items again with `read`.
 - `nogroup`: true for a student in no group, under a group mode. They cannot take part: show a message such as "You
@@ -198,7 +200,7 @@ for example when the board is locked, the collection is full (`maxitems`), the u
   and returns it; it is refused while the collection is full. Both need `can.hide`. Hidden items keep their values
   for 30 days, then they are deleted.
 - `miniapp.call("lock", {"locked": true})` locks the board, false unlocks it; it returns `{"seq", "locked"}`. Needs
-  `can.lock`.
+  `can.lock`. Outside the dates of the activity, an unlock fails with a message.
 - `miniapp.call("clear", {"collection"})` deletes every item of the collection on this board, deleted and hidden ones
   included, and returns `{"seq"}`: remove the items yourself. Needs `can.clear`. The counts of the students and their
   completion stay.
@@ -479,7 +481,7 @@ MD;
                 'clear' => $access?->can_clear() ?? false,
                 'viewall' => has_capability('mod/miniapp:viewsubmissions', $cm->context),
             ],
-            'locked' => !empty($board->locked),
+            'locked' => $this->is_locked($board),
             'live' => $access && $this->is_live(),
             'nogroup' => access::is_without_group($cm),
             'noboard' => $access === null,
@@ -611,7 +613,7 @@ MD;
             }
             return [
                 'seq' => (int)($board->seq ?? 0),
-                'locked' => !empty($board->locked),
+                'locked' => $this->is_locked($board),
                 'items' => $items,
                 'deleted' => new \stdClass(),
                 'cleared' => array_values(array_map(fn($collection) => $collection->id, $config->collections)),
@@ -637,7 +639,7 @@ MD;
         }
         return [
             'seq' => $changes['seq'],
-            'locked' => $changes['locked'],
+            'locked' => $this->is_locked($changes['board']),
             'items' => $items,
             'deleted' => $deleted,
             'cleared' => $changes['cleared'],
@@ -834,7 +836,7 @@ MD;
             if (!$submission) {
                 throw new \moodle_exception('invalidrecord', 'error', '', 'miniapp_submission');
             }
-            if ($change->board->locked) {
+            if ($this->is_locked($change->board)) {
                 throw new \moodle_exception('boardlocked', 'miniappbackend_collaboration');
             }
             $counts = participation::check_and_count(submissions::decode($submission->data) ?? [], $collection, time());
@@ -909,7 +911,7 @@ MD;
         }
         $userid = (int)$USER->id;
         $item = boards::change($cm, $access->groupid, function (board_change $change) use ($collection, $data, $userid) {
-            if ($change->board->locked) {
+            if ($this->is_locked($change->board)) {
                 throw new \moodle_exception('boardlocked', 'miniappbackend_collaboration');
             }
             $item = $change->get_item_by_id($data['id']);
@@ -1096,7 +1098,17 @@ MD;
     }
 
     /**
-     * The call "lock": locks or unlocks the board
+     * Whether a board is locked, see boards::is_locked()
+     *
+     * @param \stdClass|null $board the row of the board, null before its first change
+     * @return bool
+     */
+    public function is_locked(?\stdClass $board): bool {
+        return boards::is_locked($this->miniapp, $board);
+    }
+
+    /**
+     * The call "lock": locks or unlocks the board by hand; outside the dates of the activity it cannot be unlocked
      *
      * @param \cm_info $cm
      * @param access $access
@@ -1107,15 +1119,18 @@ MD;
         if (!$access->can_lock()) {
             throw new \moodle_exception('nolock', 'miniappbackend_collaboration');
         }
-        $seq = boards::change($cm, $access->groupid, function (board_change $change) use ($cm, $data) {
+        if (!$data['locked'] && !dates::is_open($this->miniapp)) {
+            throw new \moodle_exception('activityclosed', 'miniappbackend_collaboration');
+        }
+        [$seq, $locked] = boards::change($cm, $access->groupid, function (board_change $change) use ($cm, $data) {
             $change->set_locked($data['locked']);
             $event = $data['locked'] ? event\board_locked::create_from_board($cm, $change->board)
                 : event\board_unlocked::create_from_board($cm, $change->board);
             $change->after_commit(fn() => $event->trigger());
-            return (int)$change->board->seq;
+            return [(int)$change->board->seq, $this->is_locked($change->board)];
         });
         $this->changedseq = $seq;
-        return ['seq' => $seq, 'locked' => $data['locked']];
+        return ['seq' => $seq, 'locked' => $locked];
     }
 
     /**

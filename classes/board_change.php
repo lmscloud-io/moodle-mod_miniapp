@@ -160,14 +160,19 @@ class board_change {
     }
 
     /**
-     * Locks or unlocks the board
+     * Locks or unlocks the board by hand, which gives it a new channel; an unlock restarts the time that autolock counts
      *
      * @param bool $locked
      */
     public function set_locked(bool $locked): void {
         global $DB;
         $this->board->locked = (int)$locked;
-        $DB->set_field('miniapp_board', 'locked', (int)$locked, ['id' => $this->board->id]);
+        $this->board->channelversion = (int)$this->board->channelversion + 1;
+        if (!$locked) {
+            $this->board->timeopened = time();
+        }
+        $DB->update_record('miniapp_board', (object)['id' => $this->board->id, 'locked' => $this->board->locked,
+            'channelversion' => $this->board->channelversion, 'timeopened' => $this->board->timeopened]);
     }
 
     /**

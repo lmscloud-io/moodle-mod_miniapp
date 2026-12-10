@@ -35,7 +35,7 @@ class backup_miniapp_activity_structure_step extends backup_activity_structure_s
             ['id'],
             [
                 'name', 'intro', 'introformat', 'content', 'teachercontent', 'backend', 'backendconfig',
-                'displayconfig', 'grade', 'completionsubmit', 'timecreated', 'timemodified',
+                'displayconfig', 'grade', 'completionsubmit', 'timeopen', 'timeclose', 'timecreated', 'timemodified',
             ]
         );
 
@@ -55,7 +55,8 @@ class backup_miniapp_activity_structure_step extends backup_activity_structure_s
         ]);
 
         $boards = new backup_nested_element('boards');
-        $board = new backup_nested_element('board', ['id'], ['groupid', 'seq', 'locked', 'cleared', 'purgedseq', 'timemodified']);
+        $board = new backup_nested_element('board', ['id'], ['groupid', 'seq', 'locked', 'cleared', 'purgedseq', 'channelversion',
+            'timeopened', 'timemodified']);
         $items = new backup_nested_element('items');
         $item = new backup_nested_element('item', ['id'], [
             'collection', 'itemkey', 'data', 'creatorid', 'authorid', 'seq', 'state', 'stateuserid', 'timestate',

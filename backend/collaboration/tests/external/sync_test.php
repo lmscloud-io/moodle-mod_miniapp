@@ -189,6 +189,7 @@ final class sync_test extends \advanced_testcase {
      * A board that the user cannot open is refused
      */
     public function test_access(): void {
+        global $DB;
         $this->resetAfterTest();
         $course = $this->getDataGenerator()->create_course();
         $student = $this->getDataGenerator()->create_and_enrol($course, 'student');
@@ -199,6 +200,9 @@ final class sync_test extends \advanced_testcase {
             'backend' => 'collaboration', 'backendconfig' => self::CONFIG, 'groupmode' => SEPARATEGROUPS]);
         $this->setUser($student);
         $this->assertSame(0, self::sync($miniapp->cmid, $groupa->id, 0)['seq']);
+        $this->assertFalse(self::sync($miniapp->cmid, $groupa->id, 0)['locked']);
+        $DB->set_field('miniapp', 'timeclose', time() - 1, ['id' => $miniapp->id]);
+        $this->assertTrue(self::sync($miniapp->cmid, $groupa->id, 0)['locked']);
         $this->assertSame(['exception' => 'noboardaccess'], self::sync($miniapp->cmid, $groupb->id, 0));
         $this->assertSame(['exception' => 'noboardaccess'], self::sync($miniapp->cmid, 0, 0));
         $this->setUser($this->getDataGenerator()->create_user());

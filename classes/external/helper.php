@@ -152,6 +152,11 @@ class helper {
         if (array_key_exists('groupmode', $params) && !in_array($params['groupmode'], [NOGROUPS, SEPARATEGROUPS, VISIBLEGROUPS])) {
             throw new \moodle_exception('invalidgroupmode', 'mod_miniapp');
         }
+        $timeopen = (int)($params['timeopen'] ?? $moduleinfo->timeopen ?? 0);
+        $timeclose = (int)($params['timeclose'] ?? $moduleinfo->timeclose ?? 0);
+        if ($timeopen < 0 || $timeclose < 0 || ($timeopen && $timeclose && $timeclose <= $timeopen)) {
+            throw new \moodle_exception('closebeforeopen', 'mod_miniapp');
+        }
 
         foreach (array_keys(self::settings_parameters(true)) as $field) {
             if (array_key_exists($field, $params)) {
@@ -245,6 +250,20 @@ class helper {
                 ($forupdate ? '' : ' Default: the default group mode of the course.'),
                 $optional,
                 null
+            ),
+            'timeopen' => new external_value(
+                PARAM_INT,
+                'When the activity opens, as a Unix timestamp. Before it, the activity takes no answers and its boards ' .
+                'are locked; students can still view it. 0 = no opening time.',
+                $optional,
+                $default(0)
+            ),
+            'timeclose' => new external_value(
+                PARAM_INT,
+                'When the activity closes, as a Unix timestamp, after the opening time. From then on, the activity ' .
+                'takes no answers and its boards are locked; students can still view it. 0 = no closing time.',
+                $optional,
+                $default(0)
             ),
         ];
     }

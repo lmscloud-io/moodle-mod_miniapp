@@ -49,6 +49,77 @@ final class boards_test extends \advanced_testcase {
     }
 
     /**
+     * The first change sets the time from which autolock counts, and each lock and unlock by hand raises the version of
+     * the board's channel; an unlock sets the time again
+     */
+    public function test_lock_version_and_time(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $cm = $this->create_activity();
+        $start = time();
+        boards::change($cm, 0, fn(board_change $change) => $change->save_item('notes', 'k1', ['t' => 'a'], 5));
+        $board = boards::get_board($cm->instance, 0);
+        $this->assertEquals(0, $board->channelversion);
+        $this->assertGreaterThanOrEqual($start, (int)$board->timeopened);
+
+        $DB->set_field('miniapp_board', 'timeopened', 1000, ['id' => $board->id]);
+        boards::change($cm, 0, fn(board_change $change) => $change->set_locked(true));
+        $board = boards::get_board($cm->instance, 0);
+        $this->assertEquals([1, 1, 1000], [$board->locked, $board->channelversion, $board->timeopened]);
+
+        boards::change($cm, 0, fn(board_change $change) => $change->set_locked(false));
+        $board = boards::get_board($cm->instance, 0);
+        $this->assertEquals([0, 2], [$board->locked, $board->channelversion]);
+        $this->assertGreaterThanOrEqual($start, (int)$board->timeopened);
+
+        // Other changes keep both.
+        boards::change($cm, 0, fn(board_change $change) => $change->save_item('notes', 'k2', ['t' => 'b'], 5));
+        $this->assertEquals([2, $board->timeopened], [boards::get_board($cm->instance, 0)->channelversion,
+            boards::get_board($cm->instance, 0)->timeopened]);
+    }
+
+    /**
+     * A board is locked by hand, outside the dates of the activity, and after autolock seconds from the latest of its
+     * first change, its last unlock by hand and the opening time
+     */
+    public function test_is_locked(): void {
+        $miniapp = fn(int $timeopen = 0, int $timeclose = 0) => (object)['timeopen' => $timeopen, 'timeclose' => $timeclose];
+        $board = fn(int $timeopened, int $locked = 0) => (object)['locked' => $locked, 'timeopened' => $timeopened];
+
+        $this->assertFalse(boards::is_locked($miniapp(), null, 0, 1000));
+        $this->assertTrue(boards::is_locked($miniapp(), $board(900, 1), 0, 1000));
+        $this->assertTrue(boards::is_locked($miniapp(1001), null, 0, 1000));
+        $this->assertTrue(boards::is_locked($miniapp(0, 1000), $board(900), 0, 1000));
+        $this->assertFalse(boards::is_locked($miniapp(900, 1100), $board(900), 0, 1000));
+
+        // Autolock counts from the board's time.
+        $this->assertFalse(boards::is_locked($miniapp(), $board(900), 200, 1099));
+        $this->assertTrue(boards::is_locked($miniapp(), $board(900), 200, 1100));
+
+        // Or from the opening time, when that is later, also before the first change.
+        $this->assertFalse(boards::is_locked($miniapp(950), $board(900), 200, 1100));
+        $this->assertTrue(boards::is_locked($miniapp(950), $board(900), 200, 1150));
+        $this->assertTrue(boards::is_locked($miniapp(800), null, 200, 1000));
+
+        // A board that has neither is not locked by it.
+        $this->assertFalse(boards::is_locked($miniapp(), null, 200, 1000));
+        $this->assertFalse(boards::is_locked($miniapp(), $board(0), 200, 1000));
+    }
+
+    /**
+     * Moving the channels raises the activity's version once
+     */
+    public function test_move_channels(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $cm = $this->create_activity();
+        $old = $DB->get_record('miniapp', ['id' => $cm->instance]);
+        boards::move_channels($cm, $old);
+        boards::move_channels($cm, $DB->get_record('miniapp', ['id' => $cm->instance]), []);
+        $this->assertEquals(2, $DB->get_field('miniapp', 'channelversion', ['id' => $cm->instance]));
+    }
+
+    /**
      * Creating a board that another request created is not an error
      */
     public function test_create_board_exists(): void {
@@ -68,14 +139,14 @@ final class boards_test extends \advanced_testcase {
     public function test_seq_and_changes(): void {
         $this->resetAfterTest();
         $cm = $this->create_activity();
-        $empty = ['seq' => 0, 'locked' => false, 'items' => [], 'cleared' => []];
+        $empty = ['seq' => 0, 'board' => null, 'items' => [], 'cleared' => []];
         $this->assertSame($empty, boards::get_changes($cm->instance, 0, 0));
 
         foreach (['k1', 'k2', 'k3'] as $key) {
             boards::change($cm, 0, fn(board_change $change) => $change->save_item('notes', $key, ['t' => $key], 5));
         }
         $changes = boards::get_changes($cm->instance, 0, 1);
-        $this->assertSame([3, false, []], [$changes['seq'], $changes['locked'], $changes['cleared']]);
+        $this->assertEquals([3, 3, []], [$changes['seq'], $changes['board']->seq, $changes['cleared']]);
         $this->assertSame(['k2', 'k3'], array_column($changes['items'], 'itemkey'));
         $this->assertEquals([2, 3], array_column($changes['items'], 'seq'));
         $this->assertSame([], boards::get_changes($cm->instance, 0, 3)['items']);

@@ -30,6 +30,7 @@ $string['answerfile'] = 'expected a list of files, each as miniapp.upload() or t
 $string['answermultiple'] = 'expected a list of ids of its options';
 $string['answernumber'] = 'expected a number';
 $string['answersmissing'] = 'Answer the required questions before finishing: {$a}.';
+$string['closed'] = 'The questionnaire is closed: it takes no answers outside the dates of the activity.';
 $string['confignotobject'] = 'The configuration must be a JSON object.';
 $string['configquestion'] = 'Question {$a->question}: {$a->error}';
 $string['configquestions'] = '"questions" must be a list of questions.';

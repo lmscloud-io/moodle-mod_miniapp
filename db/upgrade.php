@@ -237,5 +237,38 @@ function xmldb_miniapp_upgrade($oldversion) {
         upgrade_mod_savepoint(true, 2026120902, 'miniapp');
     }
 
+    if ($oldversion < 2026121000) {
+        // Define fields timeopen, timeclose and channelversion to be added to miniapp.
+        $table = new xmldb_table('miniapp');
+        $fields = [
+            new xmldb_field('timeopen', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0', 'completionsubmit'),
+            new xmldb_field('timeclose', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0', 'timeopen'),
+            new xmldb_field('channelversion', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0', 'timeclose'),
+        ];
+        foreach ($fields as $field) {
+            if (!$dbman->field_exists($table, $field)) {
+                $dbman->add_field($table, $field);
+            }
+        }
+
+        // Define fields channelversion and timeopened to be added to miniapp_board.
+        $table = new xmldb_table('miniapp_board');
+        $fields = [
+            new xmldb_field('channelversion', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0', 'purgedseq'),
+            new xmldb_field('timeopened', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0', 'channelversion'),
+        ];
+        foreach ($fields as $field) {
+            if (!$dbman->field_exists($table, $field)) {
+                $dbman->add_field($table, $field);
+            }
+        }
+
+        // The first change of an existing board is not known: its last change is the closest time.
+        $DB->execute('UPDATE {miniapp_board} SET timeopened = timemodified WHERE timeopened = 0');
+
+        // Miniapp savepoint reached.
+        upgrade_mod_savepoint(true, 2026121000, 'miniapp');
+    }
+
     return true;
 }
