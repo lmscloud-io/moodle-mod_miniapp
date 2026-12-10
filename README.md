@@ -33,6 +33,8 @@ the app as data, and the app must show them as text.
 | 🎯 *Make a physics simulation: students set the angle and the speed of a cannon and try to hit a target. Draw the trajectory and show the maximum height and the distance.* | ![Cannon challenge](https://lmscloud.io/images/mod_miniapp/cannon.png) |
 | 🧠 *Make a 4x4 memory game with these pictures (25 attached). Use 8 random ones in each game, and remove the matched pairs from the board.* | ![Memory game](https://lmscloud.io/images/mod_miniapp/memory.png) |
 | 🌊 *Make a brainstorm wall about plastic in the ocean with three columns: causes, effects and solutions. Students post short sticky notes that everyone sees as they appear, and can edit or delete their own. I want to hide notes, lock the wall, and give each student a participation grade with a comment.* | ![Brainstorm wall](https://lmscloud.io/images/mod_miniapp/wall.png) |
+| 👋 *Make a morning check-in: students check in, their picture appears in a random place on a map with four moods, and they drag it to how they feel today. Everyone sees the pictures move. In my view, show who checked in and who hasn't yet.* | ![Morning check-in](https://lmscloud.io/images/mod_miniapp/checkin.png) |
+| 🎮 *Make a tic-tac-toe arena: students press "I want to play" and get a random opponent. Whoever thinks longer than 30 seconds on a move loses. When they don't play, they can watch the other games, and a log shows who played and who won.* | ![Tic-tac-toe arena](https://lmscloud.io/images/mod_miniapp/tictactoe.png) |
 
 ## 🚀 How to use it
 
