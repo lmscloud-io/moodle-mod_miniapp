@@ -348,11 +348,11 @@ class grades {
      */
     public static function get_instructions(): string {
         return <<<'MD'
-- `miniapp.call("setgrades", {"grades": [{"userid": 7, "grade": 8.5, "comment": "Well done", "graderdata":
-  {"marker12": {"criteria": [3, 2]}}, "studentdata": {"rubric": [3, 2]}, "released": true}]})` changes the grades that
-  teachers give, an entry for each student with `userid` and any of the other keys. A key left out keeps its value,
-  and null clears it. `grade` is in points from 0 to `maxgrade`; `comment` is plain text of at most 5000 characters.
-  The entries are saved all or none.
+- `miniapp.call("setgrades", {"grades": [{"userid": 7, "grade": 8.5, "comment": "Well done", "graderdata": {"marker12":
+  {"criteria": [3, 2]}}, "studentdata": {"rubric": [3, 2]}, "released": true}]})` changes the grades that teachers give,
+  an entry for each student to change, with `userid` and any of the other keys; students left out keep theirs. A key
+  left out keeps its value, and null clears it. `grade` is in points from 0 to `maxgrade`; `comment` is plain text of at
+  most 5000 characters. The entries are saved all or none.
 - A new grade is a draft: the student does not see it, and it is not in the gradebook. `"released": true` puts it in
   the gradebook, with the comment as the feedback, and notifies the student; `"released": false` takes it back. A
   change of a released grade or comment goes to the gradebook and notifies the student again. Clearing the grade

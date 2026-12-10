@@ -63,7 +63,7 @@ on a map, a noticeboard, a kanban board or a wiki. A participant's first write m
 
 - `id`: letters, digits, `_` and `-`, unique. Every call names it as `collection`.
 - `fields` (required): field id => definition. A field id has letters, digits, `_` and `-`, and is none of `author`,
-  `creator`, `key`, `action` and `time`. Each definition has a `type`:
+  `creator`, `mine`, `timecreated`, `timemodified`, `key`, `action` and `time`. Each definition has a `type`:
   - `text`, `html` or `rawtext`, with `limit`, the maximum length, from 1 to 100000, 255 by default. Set it to what the
     field needs, and give the input the same `maxlength`. `text` is plain text and refuses an HTML tag (a `<` followed
     by a letter, `/`, `!` or `?`): use it for names, messages and labels. `html` is cleaned by the backend. `rawtext`
@@ -71,11 +71,13 @@ on a map, a noticeboard, a kanban board or a wiki. A participant's first write m
   - `int` and `number`, with optional `min` and `max`; `bool`; `choice`, with `options`, a list of strings.
   - `file`, see "Files".
 - `key`: the fields that identify an item, of the types `text`, `int` or `choice`. A write with the same values in them
-  changes that item, so painting a pixel replaces it. Without `key`, each write without an `id` adds an item.
+  changes that item, so painting a pixel replaces it. Keys are compared exactly, after trimming. Without `key`, each
+  write without an `id` adds an item.
 - `write`: `["participants"]` (the default), `["contributors"]` or both. Participants are the students, whose writes
   are counted and graded; contributors are teachers who write without a grade, such as announcements.
-- `edit` and `delete`: `"own"` (the default: the items that the user created), `"any"` or `"none"`. Writing to a key
-  that another user created is an edit, so a pixel board or a wiki needs `"edit": "any"`.
+- `edit` and `delete`: `"own"` (the default: the items that the user created), `"any"` or `"none"`, for the users that
+  `write` allows. Writing to a key that another user created is an edit, so a pixel board or a wiki needs
+  `"edit": "any"`.
 - `ratelimit`: `{"count", "seconds"}`, at most `count` writes in `seconds` for each user; 30 in 60 by default. Set it
   to what a person does by hand, such as 5 messages in 10 seconds.
 - `maxitems`: the most items on one board, 1000 by default, at most 10000. Deleted and hidden items do not count.
@@ -119,7 +121,7 @@ times are Unix times. Sort the items as the app shows them, such as by `id`, or 
   the users who may do it.
 - `locked`: a locked board takes no writes and no deletions; hiding still works. It is locked by `lock`, outside the
   dates of the activity and after `autolock`. Show it, and disable the editing.
-- `live`: see "Live updates".
+- `live`: true while the page updates by itself, see "Live updates".
 - `nogroup`: true for a student in no group under a group mode: show a message such as "You are not in a group". With
   visible groups they still read the board of the group selected above the frame, where `noboard` is false: show it
   read-only.
@@ -176,9 +178,10 @@ that is later, and after each unlock: use it for a board that closes after a les
   deleted and hidden items with their values, `"deleted": true`, `hidden`, `stateuser` (`{"id", "name"}`, who deleted
   or hid it) and `timestate`: read hidden items this way to let teachers show them again.
 - `miniapp.call("hide", {"collection", "id"})` hides an item of anybody, and returns it as the user reads it.
-  `{"collection", "author"}` hides every item of that user id on the board, and returns `{"seq", "items"}`: apply the
-  items. Hiding by author needs `"author"` in `visible`, or `viewall`. `miniapp.call("unhide", {"collection", "id"})`
-  shows a hidden item again, and returns it. Both need `can.hide`. Hidden items are deleted after 30 days.
+  `{"collection", "author"}` hides every item of that user id on the board, and returns `{"seq", "items"}`, with `items`
+  a list of items: apply them. Hiding by author needs `"author"` in `visible`, or `viewall`.
+  `miniapp.call("unhide", {"collection", "id"})` shows a hidden item again, and returns it. Both need `can.hide`.
+  Hidden items are deleted after 30 days.
 - `miniapp.call("lock", {"locked": true})` locks the board, false unlocks it; it returns `{"seq", "locked"}`. Needs
   `can.lock`.
 - `miniapp.call("refresh")` brings the page up to date with a `changes` message, and resolves then.
@@ -201,8 +204,8 @@ default. A file field cannot be a key field, nor in the log.
   files of deleted and hidden items count until they are deleted after 30 days.
 - Resize photos before uploading them: draw the photo on a canvas with its longest side at most 1600 px, and upload
   `canvas.toBlob(callback, "image/jpeg", 0.85)` with a name ending in `.jpg`.
-- Show an image with `<img/>`, audio with `<audio controls/>` and video with `<video controls/>`, with the `url` as
-  `src`, and any other file as a link to its `url`. A `url` works until the end of the next day.
+- Show an image with `<img/>`, audio with `<audio controls></audio>` and video with `<video controls></video>`, with the
+  `url` as `src`, and any other file as a link to its `url`. A `url` works until the end of the next day.
 
 **The log** keeps every change of an item, for a history such as the revisions of a wiki page:
 `"log": {"store": ["key", "content", "action", "time"], "visible": ["key", "content", "time", "author"]}`. `store`
@@ -222,12 +225,12 @@ was set in the gradebook: say so. A new grade shows after a reload, never in `ch
 
 The teacher view also gets `cangrade`, `maxgrade` (in points, 0 when the activity is not graded in points) and
 `students`: every participant of the selected group, or of all the groups that the teacher sees, also those who never
-wrote. Each student has `userid` and `fullname`; the teacher's grade, with `grade` (in points, also a draft),
-`comment`, `released`, `graderdata` (null for a user who cannot grade), `studentdata`, `grader`, `timegraded` and
-`timemodified`, null and `released` false without a grade; `finalgrade`, the grade in the gradebook that counts, or
-null, and `overridden`; `counts`, collection id => `{"writes", "hidden"}`, the student's creations and changes in the
-whole activity and how many of their items moderators hid; and `lastwrite`, a time or null. Show which grades are
-drafts, released or overridden.
+wrote. Each student has `userid` and `fullname`; the teacher's grade, with `grade` (in points, also a draft), `comment`,
+`released`, `graderdata` (null for a user who cannot grade), `studentdata`, `grader`, `timegraded` and `timemodified`,
+all null and `released` false when the teacher saved nothing for the student; `finalgrade`, the grade in the gradebook
+that counts, or null, and `overridden`; `counts`, collection id => `{"writes", "hidden"}`, the student's creations and
+changes in the whole activity and how many of their items moderators hid; and `lastwrite`, a time or null. Show which
+grades are drafts, released or overridden.
 
 - `miniapp.call("participation")` returns `{"students"}`.
 MD . "\n" . grades::get_instructions() . "\n" . <<<'MD'

@@ -177,17 +177,17 @@ Calls:
   lists and links, whose `innerHTML` is the answer. Show the answer that `save` returns: it is cleaned.
 - For a `file` question, upload each file with `miniapp.upload(file, {filename, onprogress})`, which returns
   `{"draftid", "filename", "filesize", "mimetype", "url"}`, and save the list of the files of the answer: the uploads as
-  they returned, and the files to keep as the attempt gave them, `{"filename", "filesize", "mimetype", "url"}`. A file
-  left out is deleted; an empty list removes the answer. Show the progress of large uploads with `onprogress(loaded,
-  total)`.
+  they returned, and the files to keep as the attempt gave them, `{"filename", "filesize", "mimetype", "url"}` (with
+  `draftid` in a preview). A file left out is deleted; an empty list removes the answer. Show the progress of large
+  uploads with `onprogress(loaded, total)`.
 - Resize a photo before uploading it: draw it on a canvas with its longest side at most 1600 px, cropped if the student
   wants, and upload `canvas.toBlob(callback, "image/jpeg", 0.85)` with a name ending in `.jpg`.
 - To record, call `miniapp.record({video, maxseconds, maxbytes: question.maxbytes, onprogress})` from a button: the page
   opens a dialog in which the student records, plays the recording back, and keeps it or records again. It returns the
   upload as `upload()` does, or null when the student closes the dialog without a recording. Audio comes as `.m4a` or
   `.ogg`, video as `.webm` or `.mp4`.
-- Show an image with `<img/>`, audio with `<audio controls/>` and video with `<video controls/>`, with the `url` as
-  `src`, and any other file as a link to its `url`.
+- Show an image with `<img/>`, audio with `<audio controls></audio>` and video with `<video controls></video>`, with the
+  `url` as `src`, and any other file as a link to its `url`.
 
 **Teacher view.** `miniapp.ready()` gives `{"questions", "participants", "students", "attempts", "stats", "cangrade",
 "maxgrade"}`: the questions without `grading`; the number of students in the group selected above the frame; these
@@ -196,10 +196,11 @@ user can grade; and the maximum grade of the activity in points, 0 when it is no
 
 - Each student, with or without attempts, has `userid`, `fullname`, `attemptsgrade` (the grade in points from the scores
   of the attempts, or null) and the grade that a teacher gave with `setgrades`: `grade`, `comment`, `released`,
-  `graderdata` (null for a user who cannot grade), `studentdata`, `grader`, `timegraded` and `timemodified`, null and
-  `released` false without a grade. It also has `finalgrade`, the grade in points in the gradebook that counts, or null,
-  and `overridden`, true when a teacher overrode or locked it in the gradebook. A released `grade` replaces
-  `attemptsgrade` in the gradebook: show the grades, which one counts, and which grades are drafts or overridden.
+  `graderdata` (null for a user who cannot grade), `studentdata`, `grader`, `timegraded` and `timemodified`, all null
+  and `released` false when the teacher saved nothing for the student. It also has `finalgrade`, the grade in points in
+  the gradebook that counts, or null, and `overridden`, true when a teacher overrode or locked it in the gradebook. A
+  released `grade` replaces `attemptsgrade` in the gradebook: show the grades, which one counts, and which grades are
+  drafts or overridden.
 - Each attempt has `userid`, `fullname` and the full review, and a finished one `needsgrading`, `comment`, `grader` (the
   full name of the last teacher who graded it, or null) and `timegraded`. An attempt that needs grading and has a
   `grader` is being graded: the student can no longer change it. Show the file answers as in the student view, and the
