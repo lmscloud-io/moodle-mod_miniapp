@@ -38,69 +38,56 @@ class backend extends \mod_miniapp\backend {
     #[\Override]
     public static function get_instructions(): string {
         return <<<'MD'
-Stores the answers to polls, feedback forms and quizzes in attempts and grades them. When a student finishes an
-attempt, its score goes to the gradebook and the condition "Make a submission" is met. The app shows the questions as
-it likes; the backend checks the answers, keeps them and calculates the score.
+Stores the answers to polls, feedback forms and quizzes in attempts, and grades them. A finished attempt sends its score
+to the gradebook and meets the completion "Make a submission". The app shows the questions as it likes; the backend
+checks, stores and scores the answers.
 
 **Configuration**, a JSON object:
 
 - `questions`: the list of questions. Each question is an object with these keys and no others:
-  - `id`: a string, unique in the questionnaire. Answers are stored by it, so keep it when the question changes.
-  - `type`: `choice`, `text`, `html`, `rawtext`, `number` or `file`. A `choice` question has `options`, a list of objects
-    each with a unique string `id` and an optional `display`, and `multiple`: true if several options can be chosen.
-    A `number` question can have `min`, `max` and `step`. There are three types of text answers:
-    - `text` is plain text. An answer with an HTML tag is rejected: a `<` followed by a letter, `/`, `!` or `?`.
-      Use it for words, sentences and short explanations.
-    - `html` is formatted text, like a forum post. The backend cleans it as Moodle cleans the text that users write,
-      before storing it, so the app can show it as HTML.
-    - `rawtext` is stored exactly as the app sends it, and must never be shown as HTML. It is not recommended: use it
-      only for data that the app produces, such as code or a saved state. It has no automatic grading and is never
-      in the statistics.
-
-    All three have `limit`, the maximum length of the answer in characters, from 1 to 10000; without it the limit is
-    255. Always set it, to the longest answer the question needs. The app gets the limit of every text question, the
-    default included: give the input the same `maxlength`. For `html`, the limit counts the HTML that the app sends.
-
-    A `file` question gets files that the student uploads or records in the app, such as a photo of handwritten work,
-    a document or a recording. `accept` is required: a list of Moodle file types, such as `["web_image"]` for photos,
-    `["web_audio"]` for audio recordings, `["web_video"]` for video, `["document"]`, or `["*"]` for any file.
-    `maxfiles` is the number of files, from 1 to 20, 1 by default; `maxbytes` the size of each file in bytes, the
-    course limit by default. The app gets `accept` as the extensions for the `accept` attribute of the file input (""
-    for any file), `maxfiles`, and `maxbytes` within the course limit. A file question is graded by hand only and is
-    never in the statistics.
-  - `optional`: true if the question can be left unanswered. Questions are required by default.
-  - `display`, an object with everything the app shows, such as `text`, `image` or `hint`. The app gets it
-    unchanged; the backend never reads it. To show something from `grading` in the app, such as the points or the
-    correct answer right after each question, copy it into `display`.
-  - `grading`, an object that is never sent to the app: `correct`, the correct answers, and `maxgrade`, the weight
-    of the question (1 by default). A question without `correct` is not graded. For `choice`, `correct` is a list of
-    option ids: with one answer any of them is correct, with `multiple` the selection must be exactly this set. For
-    `text` and `html`, it is a list of accepted answers without HTML tags, compared after trimming and collapsing
-    spaces, ignoring the case unless `casesensitive` is true; an `html` answer is compared by its text, without the
-    tags. For `number`, it is a list of numbers or of objects such as
-    `{"value": 3.14, "tolerance": 0.01}`. An answer gets all the marks of its question or none. With
-    `"manual": true` instead of `correct`, the teacher grades the question by hand, with a mark from 0 to `maxgrade`
-    (1 by default, above 0). Any type can be manual, such as an explanation in a text answer, a drawing that the app
-    saves as `rawtext`, or a photo of the work in a `file` answer.
-  - `feedback`, an object with any feedback for the app to show after the attempt, for example
-    `{"correct": "...", "incorrect": "...", "options": {"c": "..."}}`. Students get it after finishing, only with
-    the review "answers"; the teacher view always gets it.
-  - `teacheronly`, an object that only the teacher view gets, such as notes.
-  - `stats`: false to leave the question out of the answer statistics, for example a free-text comment in a
-    questionnaire with a vote.
-- `maxattempts`: the number of attempts, 0 for unlimited. Default 1.
-- `buildonlast`: true if a new attempt starts with the answers of the last attempt. Default false. With unlimited
-  attempts and `teacherattempts` "last", students can change their answers, for example in a vote.
-- `teacherattempts`: which attempts the teacher view gets: "last" (each student's last finished attempt, and the
-  attempt in progress), "best" or "all". Default "last".
-- `grademethod`: which attempt counts in the gradebook: "highest", "last", "first" or "average". Default "highest".
-  The gradebook gets the score divided by the maximum score, times the maximum grade of the activity.
-- `review`: what students get after finishing an attempt: "none", "grade" (the score and the teacher's comment),
-  "marks" (also the marks per question and their comments) or "answers" (also the correct answers and the
-  feedback). Default "marks". With "answers" and more than one attempt, students see the correct answers before
-  they try again: tell the teacher.
-- `stats`: when students get the answer statistics: "never", "aftersubmission" (once they have finished an
-  attempt) or "always". Default "never". The teacher view always gets them.
+  - `id`: a string, unique in the questionnaire. Answers are stored by it: keep it when the question changes.
+  - `type`: `choice`, `text`, `html`, `rawtext`, `number` or `file`.
+    - `choice` has `options`, a list of objects each with a unique string `id` and an optional `display`, and
+      `multiple`: true if several options can be chosen.
+    - `number` can have `min`, `max` and `step`.
+    - `text` is plain text and refuses an HTML tag (a `<` followed by a letter, `/`, `!` or `?`): use it for words,
+      sentences and short explanations. `html` is formatted text, like a forum post, which the backend cleans. `rawtext`
+      is stored as sent: use it only for data that the app produces, such as code or a saved state; it has no automatic
+      grading and no statistics. All three have `limit`, the maximum length in characters, from 1 to 10000, 255 by
+      default; for `html` it counts the HTML. Set it to the longest answer the question needs, and give the input the
+      same `maxlength`: the app gets the limit of every text question.
+    - `file` gets files that the student uploads or records, such as a photo of handwritten work, a document or a
+      recording. `accept` (required) lists Moodle file types, such as `["web_image"]`, `["web_audio"]`, `["web_video"]`,
+      `["document"]` or `["*"]`. `maxfiles` is from 1 to 20, 1 by default; `maxbytes` is the size of each file, the
+      course limit by default. The app gets `accept` as the extensions for the `accept` attribute of the file input (""
+      for any file), `maxfiles` and `maxbytes`. A file question is graded by hand only, and has no statistics.
+  - `optional`: true if the question can be left unanswered.
+  - `display`: everything the app shows, such as `text`, `image` or `hint`; the app gets it unchanged. To show something
+    of `grading`, such as the points or the correct answer, copy it into `display`.
+  - `grading`, which is never sent to the app: `correct`, the correct answers, and `maxgrade`, the weight of the
+    question, 1 by default. A question without `correct` is not graded. For `choice`, `correct` is a list of option ids:
+    any of them is correct, or with `multiple` the selection must be exactly this set. For `text` and `html`, it is a
+    list of accepted answers without tags, compared after trimming and collapsing spaces, ignoring the case unless
+    `casesensitive` is true. For `number`, it is a list of numbers or of objects such as `{"value": 3.14, "tolerance":
+    0.01}`. An answer gets all the marks of its question or none. With `"manual": true` instead of `correct`, the
+    teacher marks the question by hand, from 0 to `maxgrade`; any type can be manual, such as an explanation in a text
+    answer, a drawing in `rawtext` or a photo in a `file` answer.
+  - `feedback`: anything that the app shows after the attempt, such as `{"correct": "...", "incorrect": "...",
+    "options": {"c": "..."}}`. Students get it after finishing, only with the review "answers"; the teacher view always
+    gets it.
+  - `teacheronly`: what only the teacher view gets, such as notes.
+  - `stats`: false to leave the question out of the statistics, such as a free comment next to a vote.
+- `maxattempts`: the number of attempts, 0 for unlimited, 1 by default.
+- `buildonlast`: true if a new attempt starts with the answers of the last one. With unlimited attempts and
+  `teacherattempts` "last", students can change their answers, as in a vote.
+- `teacherattempts`: which attempts the teacher view gets: "last" (the default: each student's last finished attempt,
+  and the one in progress), "best" or "all".
+- `grademethod`: which attempt counts in the gradebook: "highest" (the default), "last", "first" or "average".
+- `review`: what students get after finishing an attempt: "none", "grade" (the score and the teacher's comment), "marks"
+  (the default: also the marks and comments of each question) or "answers" (also the correct answers and the feedback).
+  With "answers" and more than one attempt, students see the correct answers before they try again: tell the teacher.
+- `stats`: when students get the statistics: "never" (the default), "aftersubmission" or "always". The teacher view
+  always gets them.
 
 Example:
 
@@ -112,151 +99,133 @@ Example:
 ```
 
 **Teacher grading.** An attempt in which a manual question has no mark "needs grading": it has no score and no grade
-in the gradebook until the teacher marks every manual question, and the student gets a notification then. Teachers
-can also change the mark of any graded question, and leave a comment on the attempt and on each graded question.
+until the teacher marks every manual question, and the student gets a notification then. Teachers can also change the
+mark of any graded question, and comment on the attempt and on each graded question.
 
-- A pseudo-question is an optional manual question that the app does not show, with `"stats": false`, for a mark on
-  the whole work, such as effort. A rubric is one pseudo-question per criterion: the teacher view shows the levels of
-  each criterion and sends the mark of the chosen level.
-- Adding a manual question to an activity with finished attempts makes them all need grading and takes their grades
-  out of the gradebook until the teacher marks them. Students cannot change these attempts, and start another one
-  if one is left. Tell the teacher before.
-- With manual questions, the teacher view must list the attempts that need grading and send `grade`: the page has
-  no other way to grade them, and they would wait forever.
+- A pseudo-question is an optional manual question with `"stats": false` that the app does not show, for a mark on the
+  whole work, such as effort. A rubric is one pseudo-question for each criterion: the teacher view shows its levels and
+  sends the mark of the chosen one.
+- Adding a manual question to an activity with finished attempts makes them all need grading until the teacher marks
+  them, and students cannot change them: tell the teacher before.
+- With manual questions, the teacher view must list the attempts that need grading and send `grade`: nothing else grades
+  them.
 - Graders need the capability "Grade attempts in Mini app", which teachers have.
 
-**An attempt** in the data is an object with `attempt` (its number), `status` ("inprogress" or "finished"),
-`answers` (question id => answer), `timecreated`, `timemodified` and `timefinished` (Unix times). A finished attempt
-also has `needsgrading` and, as far as the review allows: `comment` (the teacher's comment, or null), `score` (null
-while the attempt needs grading), `maxscore`, `marks` (question id => `{"mark", "maxmark", "correct", "manual",
-"teacher", "comment"}`), `correctanswers` (question id => `grading.correct`, automatic questions only) and `feedback`
-(question id => `feedback`). In `marks`, `mark` and `correct` are null while a manual question has no mark, `correct`
-is true for full marks (pick `feedback.correct` or `feedback.incorrect` by it), `teacher` is true when the teacher
-set the mark, and `comment` is the teacher's comment on the question, or null.
+**An attempt** is an object with `attempt` (its number), `status` ("inprogress" or "finished"), `answers` (question id
+=> answer), `timecreated`, `timemodified` and `timefinished` (Unix times). A finished attempt also has `needsgrading`
+and, as far as the review allows: `comment` (the teacher's comment, or null), `score` (null while the attempt needs
+grading), `maxscore`, `marks` (question id => `{"mark", "maxmark", "correct", "manual", "teacher", "comment"}`),
+`correctanswers` (question id => `grading.correct`, automatic questions only) and `feedback` (question id =>
+`feedback`). In `marks`, `mark` and `correct` are null while a manual question has no mark, `correct` is true for full
+marks (pick `feedback.correct` or `feedback.incorrect` by it), `teacher` is true when the teacher set the mark, and
+`comment` is the teacher's comment on the question, or null.
 
-**Answer statistics** count how many participants gave each answer: `{"participants", "respondents", "questions"}`.
-`participants` is the number of students in the selected group, and `respondents` those of them with a finished
-attempt; each counts once, with their last finished attempt. `questions` maps the id of each question, except
-those with `"stats": false`, to `{"answered", "answers"}`: `answered` is the number of respondents who answered it,
-and `answers` a list of `{"value", "count"}`. For `choice`, every option in its order, with its id as the `value`
-and 0 if nobody picked it; with `multiple`, a respondent counts once for each option picked. For `text` and `html`,
-answers that match as in grading are counted together and shown in their most frequent spelling, as plain text; for
-`number`, each value, rounded to the `step` of the question if it has one. `rawtext` and `file` questions are left
-out. Text and
-number answers come with the highest count first. Use them for the results of a vote, a tag cloud or a distribution
-of ratings. The counts follow the group selected above the frame; with a group mode, students who get statistics
-get the group selector too.
+**Answer statistics** are `{"participants", "respondents", "questions"}`. `participants` is the number of students in
+the group selected above the frame, and `respondents` those of them with a finished attempt, each counted once with
+their last finished attempt. `questions` maps the id of each question, except `rawtext` and `file` questions and those
+with `"stats": false`, to `{"answered", "answers"}`: `answered` is how many respondents answered it, and `answers` a
+list of `{"value", "count"}`. For `choice`, every option in its order, with its id as the `value`, also with 0; with
+`multiple`, a respondent counts once for each option picked. For `text` and `html`, the answers that match as in grading
+count together, in their most frequent spelling, as plain text; for `number`, each value, rounded to `step`. Text and
+number answers come with the highest count first. Use them for the results of a vote, a tag cloud or a distribution of
+ratings.
 
-- Text answers are released word for word, with no filtering. Tell the teacher that everyone who can open the
-  activity will read them, guests included if the course lets them in, and suggest `"stats": false` on free-text
-  questions that are not meant to be shared.
-- Answers in the statistics, and in the attempts of the teacher view, are what students typed. Show the answers to
-  `text` and `rawtext` questions, and every value in the statistics, as text (`textContent`, or the `value` of a
-  form field), never as HTML, and never inside attributes or code: a script in an answer would run in the frame of
-  everyone who sees it. Only the answers to `html` questions are cleaned: show them with `innerHTML`.
-- With "always" on a graded questionnaire, students see the most common answers before they attempt it.
-- In a small group, the counts can show who answered what.
+- Text answers are released word for word. Tell the teacher that everyone who can open the activity reads them, guests
+  included, and suggest `"stats": false` on free-text questions that are not meant to be shared.
+- With "always" on a graded questionnaire, students see the most common answers before they attempt it; in a small
+  group, the counts can show who answered what.
 - Refresh the statistics on a user action, or at most every 30 seconds.
 
-**Student view.** `miniapp.ready()` gives `{"questions", "attempt", "attemptsused", "maxattempts", "canstart",
-"closed", "preview", "stats", "overallgrade"}`: the questions without `grading`, `feedback` and `teacheronly`, the student's last
-attempt or null, the answer statistics or null while `stats` does not release them, and what the student sees of the
-grade that a teacher gave with `setgrades`: `{"grade", "maxgrade", "comment", "studentdata", "overridden"}`, or null
-when there is nothing to show. `grade` and `comment` are null until the teacher releases the grade, with the review
-"none", and while the grade is hidden in the gradebook; `studentdata` comes in all cases. `overridden` is true when
-`grade` and `comment` come from the gradebook, where a teacher overrode or locked the grade: say that the grade was
-set in the gradebook. A released grade replaces the grade of the attempts: show it with its comment above the
-attempt, and `studentdata` as the app uses it, for example as a rubric. `preview` is true for a user who cannot submit,
-such as a teacher who tries the student view or a guest: the attempts work, but nothing is stored, and the preview
-does not count in the statistics. When the attempts are limited, as they are by default, the previews of users who
-cannot view the submissions, such as guests, get no score, marks or correct answers: show such a finished attempt
-without them. `closed` is true outside the dates of the activity, when `start` and `save` fail and `canstart` and
-`editable` are false: say that the questionnaire is closed, and show the last attempt without the buttons. An attempt
-that is in progress at the closing time stays unfinished. A preview is never closed.
+**Showing answers.** Show the answers to `text` and `rawtext` questions, every value in the statistics, names, filenames
+and comments as text (`textContent`, or the `value` of a form field), never as HTML, and never inside attributes or
+code. Only the answers to `html` questions may go in `innerHTML`.
 
-- `miniapp.call("start")` starts an attempt, or returns the attempt in progress. Call it with a button or right
-  away. It fails when no attempt is left, which `canstart` tells beforehand. `save` starts one too when none is in
-  progress, so an app can skip it.
-- While the last attempt needs grading, it has no score, marks or comments: show "Waiting for grading". Until a
-  teacher starts grading it, it is `editable`, unless it waits because the teacher added a manual question: offer
-  "Edit your answers", which calls `start`. That reopens the same attempt, with its answers, without using an
-  attempt; finished again, it waits for grading again. `save` reopens it too. Once a teacher has started,
-  `editable` and `canstart` are false.
-- `miniapp.call("save", {"answers": {...}, "finish": false})` saves answers into the attempt in progress. The answer
-  to a `choice` question is an option id, or a list of option ids with `multiple`; to `text`, `html` or `rawtext`, a
-  string; to `number`, a number; to `file`, a list of files, see below. null removes an answer, and questions left out
-  keep their answers. Save the answers as the student goes, and send `"finish": true` at the end; the required
-  questions must then be answered. `"finish": true` closes the attempt; the next `save` reopens it while it is
-  `editable`, or else starts a new one if an attempt is left, from the last answers with `buildonlast`.
-- For an `html` question, give the student a simple editor: a `contenteditable` element with buttons for bold,
-  italic, lists and links, whose `innerHTML` is the answer. Show the answer that `save` returns: it is cleaned.
+**Student view.** `miniapp.ready()` gives `{"questions", "attempt", "attemptsused", "maxattempts", "canstart", "closed",
+"preview", "stats", "overallgrade"}`:
+
+- `questions` without `grading`, `feedback` and `teacheronly`; `attempt`, the student's last attempt or null; `stats`,
+  the statistics, or null while `stats` does not release them.
+- `overallgrade`: what the student sees of the grade that a teacher gave with `setgrades`, `{"grade", "maxgrade",
+  "comment", "studentdata", "overridden"}`, or null. `grade` and `comment` are null until the teacher releases the
+  grade, with the review "none", and while the grade is hidden in the gradebook; `studentdata` comes in all cases.
+  `overridden` is true when the grade was set in the gradebook: say so. A released grade replaces the grade of the
+  attempts: show it with its comment above the attempt, and `studentdata` as the app uses it, such as a rubric.
+- `preview` is true for a user who cannot submit, such as a teacher or a guest: the attempts work, but nothing is
+  stored. With limited attempts, the previews of users who cannot view the submissions, such as guests, get no score,
+  marks or correct answers: show such an attempt without them.
+- `closed` is true outside the dates of the activity, when `start` and `save` fail and `canstart` and `editable` are
+  false: say that the questionnaire is closed, and show the last attempt without the buttons. A preview is never closed.
+
+Calls:
+
+- `miniapp.call("start")` starts an attempt, or returns the attempt in progress; `canstart` tells whether an attempt is
+  left. `save` starts one too, so an app can skip `start`.
+- While the last attempt needs grading, it has no score, marks or comments: show "Waiting for grading". While it is
+  `editable`, offer "Edit your answers", which calls `start`: that reopens the attempt with its answers, without using
+  an attempt, and it waits for grading again once finished. Once a teacher has started grading it, `editable` and
+  `canstart` are false.
+- `miniapp.call("save", {"answers": {...}, "finish": false})` saves answers into the attempt in progress. The answer to
+  a `choice` question is an option id, or a list of them with `multiple`; to `text`, `html` or `rawtext`, a string; to
+  `number`, a number; to `file`, a list of files, see below. null removes an answer, and questions left out keep theirs.
+  Save the answers as the student goes, and send `"finish": true` at the end, with every required question answered. The
+  next `save` reopens a finished attempt while it is `editable`, or else starts a new one if an attempt is left, from
+  the last answers with `buildonlast`.
+- `start` and `save` return the state as `miniapp.ready()` gives it, without the questions and the statistics; the
+  `save` that finishes adds `stats`, to show the results at once.
+- `miniapp.call("stats")` returns the statistics, or null.
+- For an `html` question, give the student a simple editor: a `contenteditable` element with buttons for bold, italic,
+  lists and links, whose `innerHTML` is the answer. Show the answer that `save` returns: it is cleaned.
 - For a `file` question, upload each file with `miniapp.upload(file, {filename, onprogress})`, which returns
-  `{"draftid", "filename", "filesize", "mimetype", "url"}`, and save the list of files that the answer has: the
-  uploads as `upload()` returned them, and the files that it keeps as the attempt gave them, each as
-  `{"filename", "filesize", "mimetype", "url"}` (with `draftid` in a preview). A file left out of the list is
-  deleted; an empty list removes the answer. A type that `accept` does not list, a file larger than `maxbytes` or
-  more files than `maxfiles` fail the save with a message. Uploads fail with a message for guests and for files
-  that are too large: show it. Show the progress of large uploads with `onprogress(loaded, total)`.
-- Show an image with `<img>`, audio with `<audio controls>` and video with `<video controls>`, with the `url` as
-  `src`, and any other file as a link to its `url`, which downloads it. Show filenames as text.
-- Resize a photo before uploading it: draw it on a canvas with its longest side at most 1600 px, cropped if the
-  student wants, and upload the result of `canvas.toBlob(callback, "image/jpeg", 0.85)` with a name ending in `.jpg`.
-- To record, call `miniapp.record({video, maxseconds, maxbytes: question.maxbytes, onprogress})` from a button: the
-  page opens a dialog in which the student records, plays the recording back, and records again or keeps it. It
-  returns the upload as `upload()` does, or null when the student closes the dialog without a recording. The
-  dialog asks the browser for the microphone and the camera, and explains what to do when the student blocked them.
-  The frame cannot use them itself. Audio is recorded as `.m4a` or `.ogg`, video as `.webm` or `.mp4`.
-- Both return the state as `miniapp.ready()` gives it, without the questions and the statistics; the `save` that
-  finishes the attempt adds `stats`, so the app can show the results right away. A wrong answer or an unknown
-  question id fails the call with a message.
-- `miniapp.call("stats")` returns the answer statistics, or null.
+  `{"draftid", "filename", "filesize", "mimetype", "url"}`, and save the list of the files of the answer: the uploads as
+  they returned, and the files to keep as the attempt gave them, `{"filename", "filesize", "mimetype", "url"}`. A file
+  left out is deleted; an empty list removes the answer. Show the progress of large uploads with `onprogress(loaded,
+  total)`.
+- Resize a photo before uploading it: draw it on a canvas with its longest side at most 1600 px, cropped if the student
+  wants, and upload `canvas.toBlob(callback, "image/jpeg", 0.85)` with a name ending in `.jpg`.
+- To record, call `miniapp.record({video, maxseconds, maxbytes: question.maxbytes, onprogress})` from a button: the page
+  opens a dialog in which the student records, plays the recording back, and keeps it or records again. It returns the
+  upload as `upload()` does, or null when the student closes the dialog without a recording. Audio comes as `.m4a` or
+  `.ogg`, video as `.webm` or `.mp4`.
+- Show an image with `<img/>`, audio with `<audio controls/>` and video with `<video controls/>`, with the `url` as
+  `src`, and any other file as a link to its `url`.
 
 **Teacher view.** `miniapp.ready()` gives `{"questions", "participants", "students", "attempts", "stats", "cangrade",
-"maxgrade"}`: the questions without `grading`, the number of students in the group selected above the frame, these
-students, the attempts that `teacherattempts` selects and every attempt that needs grading, the answer statistics,
-whatever the setting, whether the user can grade, and the maximum grade of the activity in points (0 when it is not
-graded in points). Each student, with or without attempts, has `userid`, `fullname`, `attemptsgrade` (the grade in
-points from the scores of the attempts, or null) and the record of the grade that a teacher gave with `setgrades`:
-`grade`, `comment`, `released`, `graderdata` (null for a user who cannot grade), `studentdata`, `grader`,
-`timegraded` and `timemodified`, each null, and `released` false, without a record. A record with data only has
-null `grade`, `grader` and `timegraded`. Each student also has `finalgrade`, the grade in points in the gradebook,
-which is the one that counts, or null, and `overridden`, true when a teacher overrode or locked it in the gradebook,
-so that neither `attemptsgrade` nor `grade` changes it. A released `grade` replaces `attemptsgrade` in the gradebook:
-show the grades, which one counts, which grades are drafts and which are overridden. Each attempt has `userid`,
-`fullname` and the full review (score, marks, correct answers and feedback), and a finished one `needsgrading`,
-`comment`, `grader` (the full name of the last teacher who graded it, or null) and `timegraded`. File answers come
-as in the student view: show them the same way. Show the picture of a student or of the user of an attempt with
-`miniapp.userpicture(userid)`.
-An attempt that needs grading and has a `grader` is being graded: the student can no longer change it.
-`miniapp.call("results")` returns `{"participants", "students", "attempts", "stats", "cangrade", "maxgrade"}` again,
-for example for a refresh button, but not the questions: merge it into the data that `ready()` gave, with
-`Object.assign()`, rather than replacing that data. `miniapp.call("stats")` returns the statistics only.
+"maxgrade"}`: the questions without `grading`; the number of students in the group selected above the frame; these
+students; the attempts that `teacherattempts` selects and every attempt that needs grading; the statistics; whether the
+user can grade; and the maximum grade of the activity in points, 0 when it is not graded in points.
 
-- `miniapp.call("grade", {"userid": 7, "attempt": 2, "timemodified": 1765432100, "marks": {"q3": {"mark": 4,
-  "comment": "Clear"}, "q5": {"mark": null}}, "comment": "Well done"})` grades a finished attempt, with `userid`,
-  `attempt` and `timemodified` as the attempt came. Questions left out keep their marks and comments, and so does
-  the attempt without `comment`; a key left out of a question keeps its value, and null removes it (an automatic
-  question then gets its automatic mark again, a manual one needs grading again). A mark is a number from 0 to
-  `maxmark`; a comment is plain text of at most 5000 characters. It returns the attempt as `attempts` has it:
-  replace it in the list. When the student changed the attempt since, the call fails with a message: show it, and
-  load the new answers with `results`. Offer grading only with `cangrade`.
+- Each student, with or without attempts, has `userid`, `fullname`, `attemptsgrade` (the grade in points from the scores
+  of the attempts, or null) and the grade that a teacher gave with `setgrades`: `grade`, `comment`, `released`,
+  `graderdata` (null for a user who cannot grade), `studentdata`, `grader`, `timegraded` and `timemodified`, null and
+  `released` false without a grade. It also has `finalgrade`, the grade in points in the gradebook that counts, or null,
+  and `overridden`, true when a teacher overrode or locked it in the gradebook. A released `grade` replaces
+  `attemptsgrade` in the gradebook: show the grades, which one counts, and which grades are drafts or overridden.
+- Each attempt has `userid`, `fullname` and the full review, and a finished one `needsgrading`, `comment`, `grader` (the
+  full name of the last teacher who graded it, or null) and `timegraded`. An attempt that needs grading and has a
+  `grader` is being graded: the student can no longer change it. Show the file answers as in the student view, and the
+  picture of a user with `miniapp.userpicture(userid)`.
+- `miniapp.call("results")` returns the same without the questions: merge it into the data that `ready()` gave with
+  `Object.assign()`. `miniapp.call("stats")` returns the statistics only.
+- `miniapp.call("grade", {"userid": 7, "attempt": 2, "timemodified": 1765432100, "marks": {"q3": {"mark": 4, "comment":
+  "Clear"}, "q5": {"mark": null}}, "comment": "Well done"})` grades a finished attempt, with `userid`, `attempt` and
+  `timemodified` as the attempt came. Questions left out keep their marks and comments, and so does the attempt without
+  `comment`; a key left out of a question keeps its value, and null removes it: an automatic question gets its automatic
+  mark again, a manual one needs grading again. A mark is from 0 to `maxmark`; a comment is plain text of at most 5000
+  characters. It returns the attempt: replace it in `attempts`. When the student changed the attempt since, the call
+  fails with a message: show it, and load the new answers with `results`. Offer grading only with `cangrade`.
 MD . "\n" . grades::get_instructions() . "\n" . <<<'MD'
-- In the questionnaire, `setgrades` gives students a grade with or without attempts, for example for work done on
-  paper. It returns `{"students"}`: replace the list. Offer grading with `cangrade`; the grade and the release need a
-  `maxgrade` above 0. Without it, the two data fields still work, but the comment stays a note for the graders, as it
-  reaches the student only with a released grade: give feedback to the student in `studentdata` or in the comments of
-  the attempts. A released grade replaces the grade of the attempts in the gradebook. The attempts of a student with
-  a grade, released or not, no longer count as waiting for grading. The release covers the teacher's overall grade
-  only: the marks of an attempt still reach the gradebook when the teacher saves them, unless a released grade
-  replaces them.
-- Show the comments, like the answers, with `textContent`.
+- Here `setgrades` gives students a grade with or without attempts, such as for work done on paper, and returns
+  `{"students"}`: replace the list. Offer grading with `cangrade`; the grade and its release need a `maxgrade` above 0.
+  Without it, give feedback in `studentdata` or in the comments of the attempts: the comment reaches the student only
+  with a released grade. A released grade replaces the grade of the attempts in the gradebook, and the attempts of a
+  student with a grade, released or not, no longer wait for grading. Without a released grade, the marks of an attempt
+  reach the gradebook when the teacher saves them.
 
 **Settings to recommend**: for a quiz, the grade type "Point" and the completion "Receive a grade" or "Make a
-submission"; for work graded by hand, manual questions and the review "marks", so that students see the
-comments; for a poll or a feedback form, no grade and "Make a submission"; for a vote whose results the students
-see, `"stats": "aftersubmission"`, and `"maxattempts": 0` with `"buildonlast": true` if they may change their vote,
-with the app saving the vote with `"finish": true` on each submit; a group mode if the teacher wants results per
-group.
+submission"; for work graded by hand, manual questions and the review "marks"; for a poll or a feedback form, no grade
+and "Make a submission"; for a vote whose results the students see, `"stats": "aftersubmission"`, and `"maxattempts": 0`
+with `"buildonlast": true` if they may change their vote, the app saving the vote with `"finish": true` on each submit;
+a group mode for results per group.
 MD;
     }
 

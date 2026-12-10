@@ -54,60 +54,38 @@ class backend extends \mod_miniapp\backend {
     #[\Override]
     public static function get_instructions(): string {
         return <<<'MD'
-Keeps one shared board for each group, or one for the whole course without group mode. Everybody on a board reads and
-writes the same items, and the changes of the others reach the open pages by themselves within a few seconds (see "Live
-updates"). Use it for a chat, a pixel board, pins on a map, a noticeboard, a kanban board or a wiki. Moderators hide
-what others wrote, teachers lock and clear the board, and teachers grade each student by hand. A participant's first
-write meets the condition "Make a submission".
+Keeps one shared board for each group, or one for the course without group mode. Everybody on a board reads and writes
+the same items, and the changes of the others reach the open pages by themselves. Use it for a chat, a pixel board, pins
+on a map, a noticeboard, a kanban board or a wiki. A participant's first write meets the completion "Make a submission".
 
-**Configuration**, a JSON object with `collections`, the list of collections, and optionally `userquota` (see "Files"),
-`live` and `autolock` (see "Live updates"). A collection is a named set of items of one kind, like a table that the app
-declares. Each collection is an object with these keys and no others:
+**Configuration**: a JSON object with `collections`, and optionally `userquota` (see "Files"), `live` and `autolock`
+(see "Live updates"). A collection is a set of items of one kind. Each collection has these keys and no others:
 
-- `id`: letters, digits, underscores and hyphens, unique in the configuration. The app uses it in its calls.
-- `fields` (required): field id => definition. A field id has letters, digits, underscores and hyphens, and is none of
-  `author`, `creator`, `key`, `action` and `time`. Each definition has a `type`, and anything else in a write is
-  refused:
-  - `text`, `html` or `rawtext`, with `limit`, the maximum length in characters, from 1 to 100000, 255 by default.
-    Always set it, to the longest value the field needs, and give the input the same `maxlength`.
-    - `text` is plain text. A value with an HTML tag is refused: a `<` followed by a letter, `/`, `!` or `?`. Use it
-      for names, messages and labels.
-    - `html` is formatted text. The backend cleans it before storing it, so the app can show it as HTML.
-    - `rawtext` is stored exactly as the app sends it and must never be shown as HTML. Use it only for data that the
-      app produces, such as a saved drawing.
+- `id`: letters, digits, `_` and `-`, unique. Every call names it as `collection`.
+- `fields` (required): field id => definition. A field id has letters, digits, `_` and `-`, and is none of `author`,
+  `creator`, `key`, `action` and `time`. Each definition has a `type`:
+  - `text`, `html` or `rawtext`, with `limit`, the maximum length, from 1 to 100000, 255 by default. Set it to what the
+    field needs, and give the input the same `maxlength`. `text` is plain text and refuses an HTML tag (a `<` followed
+    by a letter, `/`, `!` or `?`): use it for names, messages and labels. `html` is cleaned by the backend. `rawtext`
+    is stored as sent: use it only for data that the app produces, such as a saved drawing.
   - `int` and `number`, with optional `min` and `max`; `bool`; `choice`, with `options`, a list of strings.
   - `file`, see "Files".
-- `key` (optional): the fields that identify an item, of the types `text`, `int` or `choice`. Writing an item with the
-  same values in these fields changes that item, so painting a pixel replaces the pixel. Keys are compared exactly,
-  after trimming. Without `key`, each write without an `id` adds an item.
-- `write`: who creates and changes items: `["participants"]` (the default), `["contributors"]` or both. Participants
-  are the students: their writes are counted and graded. Contributors are teachers who write without being graded,
-  for example announcements in a noticeboard.
-- `edit` and `delete`: `"own"` (the default), `"any"` or `"none"`, for the users that `write` allows. "Own" means the
-  items that the user created. In a collection with a `key`, writing to a key that another user created is an edit,
-  so a pixel board or a wiki needs `"edit": "any"`.
-- `ratelimit`: `{"count", "seconds"}`, at most `count` writes in `seconds` for each user in the collection; 30 in 60
-  seconds by default, at most 1000 writes and 86400 seconds. Set it to what a person does by hand, such as 5 messages
-  in 10 seconds in a chat.
-- `maxitems`: the most items on one board, from 1 to 10000, 1000 by default. Deleted and hidden items do not count.
-- `visible` (required): what everyone reads of an item, a list of field ids with `"author"` (who changed the item
-  last), `"creator"` (who created it), `"mine"`, `"timecreated"` and `"timemodified"` (see "Items") where the app
-  uses them. List only what the app uses: every item carries it. A chat lists `"author"` and `"timecreated"`, a pixel
-  board none of them. Teachers who can view the submissions also read every field, the author and the creator.
-- `preload`: the number of the most recently changed items in the initial data, from 0 (none) to `maxitems`; 200 by
-  default, or `maxitems` when it is lower.
-- `preloadfields`: the entries of `visible` that the preloaded items and the changes have, all of them by default. A
-  wiki preloads the titles and reads the content of a page when the user opens it.
-- `log`: a history of the changes, see "The log". Leave it out unless the app needs a history.
-
-The initial data is part of the page: a configuration whose preloaded items could be larger than 1,000,000 characters
-is refused, counting 50 for each item, `limit` for each preloaded text field, 100 for each of `"author"` and
-`"creator"`, 300 for each file and 20 for each other field and for each of `"mine"`, `"timecreated"` and
-`"timemodified"`.
-
-A collection that has items keeps its fields, their types and its `key`: a configuration that removes the collection
-or one of its fields, or changes a type or the key, is refused until the collection is cleared on every board. Adding
-fields and changing the other keys work at any time.
+- `key`: the fields that identify an item, of the types `text`, `int` or `choice`. A write with the same values in them
+  changes that item, so painting a pixel replaces it. Without `key`, each write without an `id` adds an item.
+- `write`: `["participants"]` (the default), `["contributors"]` or both. Participants are the students, whose writes
+  are counted and graded; contributors are teachers who write without a grade, such as announcements.
+- `edit` and `delete`: `"own"` (the default: the items that the user created), `"any"` or `"none"`. Writing to a key
+  that another user created is an edit, so a pixel board or a wiki needs `"edit": "any"`.
+- `ratelimit`: `{"count", "seconds"}`, at most `count` writes in `seconds` for each user; 30 in 60 by default. Set it
+  to what a person does by hand, such as 5 messages in 10 seconds.
+- `maxitems`: the most items on one board, 1000 by default, at most 10000. Deleted and hidden items do not count.
+- `visible` (required): what everyone reads of an item: field ids, and `"author"` (who changed it last), `"creator"`,
+  `"mine"`, `"timecreated"` and `"timemodified"` (see "Items"). List only what the app uses: a chat lists `"author"`
+  and `"timecreated"`, a pixel board none of them. Teachers who view the submissions read everything.
+- `preload`: how many of the most recently changed items the initial data has, from 0 to `maxitems`, 200 by default.
+- `preloadfields`: the entries of `visible` that the preloaded items and `changes` have, all of them by default. A
+  wiki preloads the titles, and reads the content of a page when the user opens it.
+- `log`: a history of the changes, see "The log". Leave it out unless the app shows a history.
 
 Example, a chat:
 
@@ -126,129 +104,107 @@ A pixel board:
   "visible": ["x", "y", "colour"]}]}
 ```
 
-**Items.** The app gets each item as `{"id", "seq", "values"}`, with `author`, `creator`, `mine`, `timecreated` and
-`timemodified` where `visible` lists them. An item does not name its collection: the app knows it from the call, and
-where items of several collections come together they are grouped by collection. `values` has the visible fields that
-have a value. `author` and `creator` are `{"id", "name"}`; an item can have neither, after the data of a user was
-deleted. `mine` is true on the items that the user created, even when authors are hidden: list it where the rules are
-`"own"`, to offer "edit" and "delete" on them. `seq` changes with every change of the item; `timecreated` and
-`timemodified` are Unix times. Sort the items as the app shows them, for example by `id`, or by `timecreated` in a
-chat.
+**Items** are `{"id", "seq", "values"}`, with `author`, `creator`, `mine`, `timecreated` and `timemodified` where
+`visible` lists them. `values` has the visible fields that have a value. `author` and `creator` are `{"id", "name"}`,
+and missing after the data of the user was deleted. `mine` is true on the user's own items, also when authors are
+hidden: list it with the rule `"own"`, to offer editing and deleting. `seq` changes with every change of the item;
+times are Unix times. Sort the items as the app shows them, such as by `id`, or by `timecreated` in a chat.
 
 **Student view and teacher view.** `miniapp.ready()` gives `{"collections", "can", "locked", "live", "nogroup",
 "noboard", "overallgrade"}`:
 
-- `collections`: collection id => `{"items", "more"}`, the most recently changed items first, and whether the board
-  has more of them. Read the rest with `read`.
-- `can`: what the user may do on this board: `participate` (a student, whose writes count), `contribute`, `write`
-  (the ids of the collections in which the user may write), `hide`, `lock`, `clear` and `viewall` (a teacher who
-  reads everything, deleted and hidden items included). Offer each action only to the users who may do it.
-- `locked`: a locked board takes no writes and no deletions; hiding still works. A teacher locks it with `lock`, and
-  it is locked outside the dates of the activity and after `autolock`. Show it, and disable the editing.
-- `live`: whether the page updates by itself, see "Live updates".
-- `nogroup`: true for a student in no group, under a group mode. They cannot take part: show a message such as "You
-  are not in a group". With visible groups they still read the board of the group selected above the frame, where
-  `noboard` is false: show it read-only.
-- `noboard`: true when the page has no board: for a teacher who selected "All participants" above the frame, and for a
-  student in no group under separate groups. Ask the teacher to select a group; only the calls of grading work there.
+- `collections`: collection id => `{"items", "more"}`, the most recently changed first. Read the rest with `read`.
+- `can`: `participate` (a student, whose writes count), `contribute`, `write` (the ids of the collections in which the
+  user may write), `hide`, `lock`, `clear` and `viewall` (a teacher who reads everything). Offer each action only to
+  the users who may do it.
+- `locked`: a locked board takes no writes and no deletions; hiding still works. It is locked by `lock`, outside the
+  dates of the activity and after `autolock`. Show it, and disable the editing.
+- `live`: see "Live updates".
+- `nogroup`: true for a student in no group under a group mode: show a message such as "You are not in a group". With
+  visible groups they still read the board of the group selected above the frame, where `noboard` is false: show it
+  read-only.
+- `noboard`: true for a teacher who selected "All participants" above the frame, and for a student in no group under
+  separate groups. Ask the teacher to select a group; only grading works there.
 - `overallgrade`: see "Grades".
 
-With a group mode, the group selector above the frame chooses the board, and each call acts on the board of the page.
-Students see the boards of their own groups, and with visible groups also the others, read-only.
+The group selector above the frame chooses the board, and every call acts on the board of the page.
 
-**Changes.** The page keeps the app up to date with messages. Register the handler when the app starts, next to
-`miniapp.ready()`: a message that arrives while the app has no handler is lost.
+**Changes.** Register the handler when the app starts, next to `miniapp.ready()`: a message that arrives before is
+lost.
 
 ```js
 miniapp.on("changes", ({items, deleted, cleared, locked, live}) => { /* apply them */ });
 ```
 
-Apply `cleared` first: it lists the collections whose items were all deleted; remove their items. Then apply `deleted`
-and `items` by `id`. Both are objects of collection id => items, with only the collections that changed: `items` are
-created and changed items, which replace the items with the same `id`; `deleted` are deleted and hidden items, which
-most users get as markers `{"id", "seq", "deleted": true, "hidden"}` without values: remove the item, or show "Hidden by
-a moderator" when `hidden` is true. `locked` is the state of the lock and `live` whether the page updates by itself: a
-message may change only these two. A page that was too far behind gets every collection in `cleared`, then the newest
-items. The result of the user's own call comes back at once: apply it then. Keep the copy of an item with the higher
-`seq`: the result of a slow call can arrive after `changes` brought a newer version of the same item, and the same
-change can arrive twice. When both copies have the same `seq`, add the fields of the new copy to the one you have, and
-keep the fields that the new copy lacks: the result of a call has every entry of `visible`, and `changes` only those
-of `preloadfields`.
+Apply `cleared` first: the collections whose items were all deleted. Then apply `deleted` and `items` by `id`, both
+collection id => items, with only the collections that changed. `items` replace the items with the same `id`. `deleted`
+are markers `{"id", "seq", "deleted": true, "hidden"}` for most users: remove the item, or show "Hidden by a moderator"
+when `hidden` is true. `locked` and `live` are the new state; a message may change only them. Apply the result of the
+user's own call at once. Keep the copy of an item with the higher `seq`. With the same `seq`, add the fields of the new
+copy to the one you have: a result has every entry of `visible`, `changes` only those of `preloadfields`.
 
-**Live updates.** With `"live": "sync"`, the default, an open page gets every change within a few seconds, and loads
-it with a request. With `"live": "push"`, the change itself reaches every open page within a second, without a
-request: use it for a board that many people change while they watch it, such as a chat, a pixel board or a drawing
-during a lesson. A push reaches every page that opened the board since its last lock, also of a user who has lost
-access meanwhile, so a push board always locks after `autolock`: 2 hours when the configuration names none, at most 9
-hours (32400). Do not use `push` for content that some users of the course must not read. With `"live": "off"` a page
-gets the changes only when the app calls `refresh`: use it for a board that people do not watch while others write,
-such as a noticeboard. A page does not update by itself while the board is locked, on a site without
-the plugin that sends the updates, and for guests: `live` is false then. Whenever `live` is false, show a button that
-calls `miniapp.call("refresh")`, also on a locked board: after an unlock, the other pages update only after a refresh.
-`autolock`, a number of seconds, locks the board that long after its first change, after the opening time of the
-activity when that is later, and after each unlock by a teacher: use it for a board that closes after a lesson.
+**Live updates.** `"live"` in the configuration is:
 
-**Calls**, each with the collection's `id` as `collection`. A call that is refused rejects with a message for the user,
-for example when the board is locked, the collection is full (`maxitems`), the user writes too fast (the rate limit,
-"try again in N seconds"), a value is wrong, or the user may not do it. Show the message, as text.
+- `"sync"`, the default: an open page gets every change within a few seconds.
+- `"push"`: every change reaches the open pages within a second. Use it for a board that many people change while they
+  watch, such as a chat or a pixel board during a lesson. A push reaches every page that opened the board since its
+  last lock, also of a user who lost access, so a push board always locks after `autolock`, 7200 seconds when the
+  configuration names none, at most 32400. Never use it for content that some users of the course must not read.
+- `"off"`: a page gets the changes only when the app calls `refresh`. Use it for a board that people do not watch
+  while others write, such as a noticeboard.
+
+A page does not update by itself with `"off"`, on a locked board, on a site without the plugin that sends the updates,
+and for guests: `live` is false then. Whenever it is false, show a button that calls `miniapp.call("refresh")`.
+`autolock`, in seconds, locks the board that long after its first change, after the opening time of the activity when
+that is later, and after each unlock: use it for a board that closes after a lesson.
+
+**Calls.** A refused call rejects with an Error whose message is for the user: show it as text.
 
 - `miniapp.call("write", {"collection": "messages", "values": {"text": "Hello"}})` creates an item, or changes the item
-  with the same key. `{"collection", "id", "values"}` changes the item with that `id`; the key fields of an item never
-  change. Fields left out keep their values; null removes a value, and so does an empty text. With `"seq"`, the `seq`
-  of the item as the app last read it, the write is refused when somebody else changed the item since: a wiki sends
-  it, so that two edits never overwrite each other; show the message, read the item again and let the user merge. It
-  returns the item.
+  with the same key. `{"collection", "id", "values"}` changes the item with that `id`; key fields never change. Fields
+  left out keep their values; null or an empty text removes a value. With `"seq"`, the `seq` of the item as the app
+  last read it, the write is refused when somebody else changed the item since: a wiki sends it; then show the
+  message, read the item again and let the user merge. It returns the item.
 - `miniapp.call("delete", {"collection", "id"})` deletes an item under the rule `delete`, and returns it as the user
-  reads it: a marker for most users.
-- `miniapp.call("read", {"collection", "since", "key", "author", "before", "limit", "fields", "deleted"})`, every key
-  but `collection` optional, returns `{"items", "more"}`: the active items, the most recently changed first, a page of
-  `limit` items (100 by default, at most 1000). `before` is a `seq`: give the smallest `seq` of the items you have, to
-  page back through a long chat. `key` is an object with the values of the key fields, `author` a user id (only where
-  `visible` lists `"author"`, otherwise only the user's own id), `fields` a list of the entries of `visible` to return.
-  `since`, a `seq`, returns the changes after it, the oldest first, with the markers. `"deleted": true`, for `viewall`
-  only, adds the deleted and hidden items with their values, `"deleted": true`, `hidden`, `stateuser` (who deleted or
-  hid it, `{"id", "name"}`) and `timestate`: the initial data of the teacher view has the active items only, so read the
-  hidden ones this way to let teachers show them again. A page never ends inside the items of one change, which share
-  their `seq`: it can have fewer items than `limit` while `more` is true, or more when one change touched more items.
-- `miniapp.call("hide", {"collection", "id"})` hides an item of anybody, and returns it as the user reads it, a marker
-  for a student who moderates. `{"collection", "author"}` hides every item of that user id on the board, for example
-  after spam, and returns `{"seq", "items"}`: apply the items. Hiding by author needs `"author"` in `visible`, or
-  `viewall`. `miniapp.call("unhide", {"collection", "id"})` shows a hidden item again, with its values and authors,
-  and returns it; it is refused while the collection is full. Both need `can.hide`. Hidden items keep their values
-  for 30 days, then they are deleted. On a locked board, the other open pages show the change only after a refresh.
+  reads it, a marker for most users.
+- `miniapp.call("read", {"collection", "since", "key", "author", "before", "limit", "fields", "deleted"})`, all but
+  `collection` optional, returns `{"items", "more"}`: the active items, the most recently changed first, `limit` of
+  them (100 by default, at most 1000), sometimes fewer or more: rely on `more`. `before` is a `seq`: give the smallest
+  one you have, to page back. `key` is an object with the values of the key fields; `author` a user id, only where
+  `visible` lists `"author"`, or the user's own id; `fields` the entries of `visible` to return. `since`, a `seq`,
+  returns the changes after it, the oldest first, with markers. `"deleted": true`, for `viewall` only, adds the
+  deleted and hidden items with their values, `"deleted": true`, `hidden`, `stateuser` (`{"id", "name"}`, who deleted
+  or hid it) and `timestate`: read hidden items this way to let teachers show them again.
+- `miniapp.call("hide", {"collection", "id"})` hides an item of anybody, and returns it as the user reads it.
+  `{"collection", "author"}` hides every item of that user id on the board, and returns `{"seq", "items"}`: apply the
+  items. Hiding by author needs `"author"` in `visible`, or `viewall`. `miniapp.call("unhide", {"collection", "id"})`
+  shows a hidden item again, and returns it. Both need `can.hide`. Hidden items are deleted after 30 days.
 - `miniapp.call("lock", {"locked": true})` locks the board, false unlocks it; it returns `{"seq", "locked"}`. Needs
-  `can.lock`. Outside the dates of the activity, an unlock fails with a message.
-- `miniapp.call("refresh")` brings the page up to date: the changes come as a `changes` message, and the call
-  resolves when the page is up to date. It waits a few seconds after the last update, so a button that the user
-  presses twice costs nothing.
-- `miniapp.call("clear", {"collection"})` deletes every item of the collection on this board, deleted and hidden ones
-  included, and returns `{"seq"}`: remove the items yourself. Needs `can.clear`. The counts of the students and their
-  completion stay.
-- The page asks the user to confirm `clear` and hiding by author, in a dialog outside the frame. When the user cancels,
-  the call rejects with a message.
+  `can.lock`.
+- `miniapp.call("refresh")` brings the page up to date with a `changes` message, and resolves then.
+- `miniapp.call("clear", {"collection"})` deletes every item of the collection on this board, with the deleted and
+  hidden ones, and returns `{"seq"}`: remove the items yourself. Needs `can.clear`. The counts of the students and
+  their completion stay.
+- The page asks the user to confirm `clear` and hiding by author. When the user cancels, the call rejects with an Error
+  whose `cancelled` is true: show nothing then.
 
 **Files.** A field `{"type": "file", "accept": ["web_image"], "maxfiles": 1, "maxbytes": 2097152}` holds files.
-`accept` is required: a list of Moodle file types, such as `["web_image"]` for photos, `["web_audio"]` for voice
-messages, `["web_video"]`, `["document"]`, or `["*"]` for any file. `maxfiles` is from 1 to 20, 1 by default, and
-`maxbytes` the size of each file in bytes, the course limit by default. A file field cannot be a key field and cannot
-be in the log.
+`accept` (required) lists Moodle file types, such as `["web_image"]`, `["web_audio"]`, `["web_video"]`, `["document"]`
+or `["*"]`. `maxfiles` is from 1 to 20, 1 by default; `maxbytes` is the size of each file, the course limit by
+default. A file field cannot be a key field, nor in the log.
 
 - Upload each file with `miniapp.upload(file, {filename, onprogress})`, or record with `miniapp.record({video,
-  maxseconds, maxbytes, onprogress})`, and write the field as the list of its files: the uploads as they returned,
-  and the files that the item keeps as the item gave them, `{"filename", "filesize", "mimetype", "url"}`. A file left
-  out of the list is deleted; an empty list or null removes all files of the field. A type that `accept` does not
-  list, a file larger than `maxbytes` or more files than `maxfiles` fail the write with a message.
-- `userquota` is the size of the files of each user in the activity, in bytes: 100 MB by default, at most 1 GB. A write
-  that would take the user's files above it is refused with a message. The files of deleted and hidden items count
-  until they are deleted after 30 days: tell the teacher.
-- Resize photos before uploading them: draw the photo on a canvas with its longest side at most 1600 px, and upload the
-  result of `canvas.toBlob(callback, "image/jpeg", 0.85)` with a name ending in `.jpg`.
-- The items of other users come with their files: show an image with `<img>`, audio with `<audio controls>` and video
-  with `<video controls>`, with the `url` as `src`, and any other file as a link to its `url`. Show filenames as text.
-  The `url` works for the users who may read the item, until the end of the next day.
+  maxseconds, maxbytes, onprogress})`, and write the field as the list of its files: the uploads as they returned, and
+  the files to keep as the item gave them, `{"filename", "filesize", "mimetype", "url"}`. A file left out is deleted;
+  an empty list or null removes them all.
+- `userquota` is the size of the files of each user in the activity, in bytes, 100 MB by default, at most 1 GB. The
+  files of deleted and hidden items count until they are deleted after 30 days.
+- Resize photos before uploading them: draw the photo on a canvas with its longest side at most 1600 px, and upload
+  `canvas.toBlob(callback, "image/jpeg", 0.85)` with a name ending in `.jpg`.
+- Show an image with `<img/>`, audio with `<audio controls/>` and video with `<video controls/>`, with the `url` as
+  `src`, and any other file as a link to its `url`. A `url` works until the end of the next day.
 
-**The log** keeps every change of an item, which the counts of participation do not need. Use it only for a history,
-such as the revisions of a wiki page:
+**The log** keeps every change of an item, for a history such as the revisions of a wiki page:
 `"log": {"store": ["key", "content", "action", "time"], "visible": ["key", "content", "time", "author"]}`. `store`
 lists what is kept of each change: fields, `"key"` (the key fields), `"action"` ("create", "update" or "delete") and
 `"time"`. `visible` lists what everyone reads, among `store` and `"author"`; without it, only teachers read the log.
@@ -256,44 +212,37 @@ lists what is kept of each change: fields, `"key"` (the key fields), `"action"` 
 the newest first, each `{"id", "item", "seq", "values", "action", "time", "author"}` as far as they are readable;
 `before` is the `id` of an entry, `from` and `to` are times. The filters `from` and `to` need `"time"` among what the
 user reads of the log, and an `author` other than the user needs `"author"`. With `"count": true` it returns
-`{"counts"}`, a list of `{"author", "action", "count"}`. When a moderator hides an item, its log is hidden too from the
-users without `viewall`. Restoring an old revision is a normal write of its content.
+`{"counts"}`, a list of `{"author", "action", "count"}`. The log of a hidden item is hidden from the users without
+`viewall`. Restore an old revision by writing its content.
 
-**Grades.** Students get `overallgrade` in the initial data: what they see of the grade that a teacher gave,
-`{"grade", "maxgrade", "comment", "studentdata", "overridden"}`, or null when there is nothing to show. `grade` and
-`comment` are null until the teacher releases the grade, and while the grade is hidden in the gradebook;
-`studentdata` comes in all cases. `overridden` is true when `grade` and `comment` come from the gradebook, where a
-teacher overrode or locked the grade: say that the grade was set in the gradebook. A grade or its release is not a
-change of the board: an open page of the student shows it after a reload, and never in `changes`.
+**Grades.** Students get `overallgrade` in the initial data, `{"grade", "maxgrade", "comment", "studentdata",
+"overridden"}`, or null when there is nothing to show. `grade` and `comment` are null until the teacher releases the
+grade, and while it is hidden in the gradebook; `studentdata` comes in all cases. `overridden` is true when the grade
+was set in the gradebook: say so. A new grade shows after a reload, never in `changes`.
 
-The teacher view also gets `cangrade` (whether the user can grade), `maxgrade` (the maximum grade of the activity in
-points, 0 when it is not graded in points) and `students`: every participant of the selected group, or of all the
-groups that the teacher sees, also those who never wrote. Each student has `userid`, `fullname`, the record of the
-grade that a teacher gave: `grade` (in points, also a draft), `comment`, `released`, `graderdata` (null for a user who
-cannot grade), `studentdata`, `grader`, `timegraded` and `timemodified`, each null, and `released` false, without a
-record; `finalgrade`, the grade in points in the gradebook, which is the one that counts, or null, and `overridden`,
-true when a teacher overrode or locked it in the gradebook; `counts`, collection id => `{"writes", "hidden"}`: the
-student's creations and changes, and how many of their items moderators hid; and `lastwrite`, the time of the last
-write, or null. The counts are for the whole activity, so a student in two groups has the same counts under both.
-Show which grades are drafts, which are released and which are overridden.
+The teacher view also gets `cangrade`, `maxgrade` (in points, 0 when the activity is not graded in points) and
+`students`: every participant of the selected group, or of all the groups that the teacher sees, also those who never
+wrote. Each student has `userid` and `fullname`; the teacher's grade, with `grade` (in points, also a draft),
+`comment`, `released`, `graderdata` (null for a user who cannot grade), `studentdata`, `grader`, `timegraded` and
+`timemodified`, null and `released` false without a grade; `finalgrade`, the grade in the gradebook that counts, or
+null, and `overridden`; `counts`, collection id => `{"writes", "hidden"}`, the student's creations and changes in the
+whole activity and how many of their items moderators hid; and `lastwrite`, a time or null. Show which grades are
+drafts, released or overridden.
 
-- `miniapp.call("participation")` returns `{"students"}`, for example for a refresh button.
+- `miniapp.call("participation")` returns `{"students"}`.
 MD . "\n" . grades::get_instructions() . "\n" . <<<'MD'
-- Here `setgrades` returns `{"students"}`: replace the list. Offer grading with `cangrade`; the grade and the release
-  need a `maxgrade` above 0, while the two data fields and the comment work without. Without it, the comment stays a
-  note for the graders, as it reaches the student only with a released grade: give feedback in `studentdata`.
+- Here `setgrades` returns `{"students"}`: replace the list. Offer grading with `cangrade`; the grade and its release
+  need a `maxgrade` above 0, while the data fields and the comment work without. Without it, give feedback in
+  `studentdata`: the comment reaches the student only with a released grade.
 - `participation` and `setgrades` work in the teacher view only, also on a page without a board.
 
-**Showing what users wrote.** Everything on a board was written by other users. Show `text` and `rawtext` values,
-names, filenames and comments as text (`textContent`, or the `value` of a form field), never as HTML, and never inside
-attributes or code: a script in a value would run in the frame of everyone who sees it, and could write, hide or grade
-as them. Only `html` values are cleaned: show them with `innerHTML`. Show the picture of an `author` or a `creator`
-with `miniapp.userpicture(author.id)`.
+**Showing what users wrote.** Show `text` and `rawtext` values, names, filenames and comments as text (`textContent`,
+or the `value` of a form field), never as HTML, and never inside attributes or code. Only `html` values may go in
+`innerHTML`. Show the picture of an `author` or a `creator` with `miniapp.userpicture(author.id)`.
 
-**Settings to recommend**: a group mode for a board for each group; the completion "Make a submission" when taking
-part is enough; the grade type "Point" and "Receive a grade" when the teacher grades each student, with grading in the
-teacher view; for a `push` board, the opening and closing time of the lesson, or a teacher who locks the board after
-it.
+**Settings to recommend**: a group mode for a board for each group; the completion "Make a submission"; the grade type
+"Point" and "Receive a grade" when the teacher grades each student; for a `push` board, the opening and closing time
+of the lesson, or a teacher who locks the board after it.
 MD;
     }
 

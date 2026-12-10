@@ -350,37 +350,28 @@ class grades {
         return <<<'MD'
 - `miniapp.call("setgrades", {"grades": [{"userid": 7, "grade": 8.5, "comment": "Well done", "graderdata":
   {"marker12": {"criteria": [3, 2]}}, "studentdata": {"rubric": [3, 2]}, "released": true}]})` changes the grades that
-  teachers give. Each entry changes the record of one student: it has `userid` and any of the other keys. A key left
-  out keeps its value, and null clears it. `grade` is in points from 0 to `maxgrade`; `comment` is plain text of at
-  most 5000 characters. Students left out keep their records. The entries are saved all or none: one wrong entry fails
-  the call with a message.
-- A new grade is a draft: the student does not see it, and it does not go to the gradebook. `"released": true`
-  releases it: the grade goes to the gradebook, with the comment as the feedback, and the student gets a notification.
-  `"released": false` takes the release back. A change of a released grade or of its comment goes to the gradebook,
-  and the student gets a notification again. Clearing the grade takes its release back. The comment reaches the
-  student only with a released grade.
-- Send `"released": true` only for students with a grade: one entry without a grade fails the whole call. To release
-  the grades of a group, send `{"userid": 7, "released": true}` for each of its students who have a grade; that
-  changes nothing else.
-- The gradebook has the last word. When a teacher overrides or locks a student's grade in the gradebook, the grades
-  of the activity no longer change the grade that counts: a grade that the app saves or releases is stored, and counts
-  once the override is removed, but the student gets no notification. When the grade is hidden in the gradebook, the
-  student sees neither the grade nor the comment in the app, and gets no notification.
-- `graderdata` and `studentdata` are JSON objects for the app's own grading, such as rubrics, the marks of several
-  markers or blind marking among them. Only graders get `graderdata`. The student gets `studentdata` at once, released
-  or not: keep the marks that wait for the release in `graderdata`, and write them to `studentdata` in the entry that
-  releases. Each key of an object sent replaces that key of the stored object, a key with null removes it, and the
-  other keys stay; null for the whole field clears it. Keep each marker's marks under a key of their own, so that two
-  markers never overwrite each other. Each field is at most 16 KB of JSON. Inside the data, an empty object comes back
-  as an empty list `[]`, and an object with the keys "0", "1", … as a list: copy an object that you read into a new
-  one, for example `Object.assign({}, data.marks)`, before you add keys to it.
-- Every grader who can see a student can read and change both fields of that student through the JavaScript of the
-  page, whatever the app shows or allows, and the student can read `studentdata`. The stored grader is only the last
-  one who changed the grade or the comment. Use the fields among trusted teachers: they do not give the separation of
-  blind marking and marking allocation in the assignment activity.
-- Show the data, like the answers, as text (`textContent`), never as HTML: a grader wrote it.
-- A backup and restore into another course or site does not change the user ids inside the data: store names with
-  them if the app needs them after a restore.
+  teachers give, an entry for each student with `userid` and any of the other keys. A key left out keeps its value,
+  and null clears it. `grade` is in points from 0 to `maxgrade`; `comment` is plain text of at most 5000 characters.
+  The entries are saved all or none.
+- A new grade is a draft: the student does not see it, and it is not in the gradebook. `"released": true` puts it in
+  the gradebook, with the comment as the feedback, and notifies the student; `"released": false` takes it back. A
+  change of a released grade or comment goes to the gradebook and notifies the student again. Clearing the grade
+  takes its release back. Release only students with a grade: to release a group, send `{"userid": 7, "released":
+  true}` for each of its students who have one.
+- The gradebook has the last word. A grade that a teacher overrode or locked there no longer changes with the grades
+  of the app, and the student gets no notification. A grade hidden there shows neither the grade nor the comment in
+  the app.
+- `graderdata` and `studentdata` are JSON objects for the app's own grading, such as rubrics or the marks of several
+  markers, at most 16 KB each. Only graders get `graderdata`; the student gets `studentdata` at once, released or not:
+  keep the marks that wait for the release in `graderdata`, and write them to `studentdata` in the entry that releases.
+  Each key sent replaces that key, a key with null removes it, and the other keys stay; null for the whole field
+  clears it. Keep the marks of each marker under a key of their own. An empty object comes back as `[]`, and an object
+  with the keys "0", "1", … as a list: copy it into a new object, such as `Object.assign({}, data.marks)`, before you
+  add keys.
+- Every grader who sees a student can read and change both fields through the JavaScript of the page, and the student
+  can read `studentdata`: use them among trusted teachers, not for blind marking. Show them as text (`textContent`).
+- A restore into another course or site keeps the user ids inside the data: store names with them if the app needs
+  them after a restore.
 MD;
     }
 
