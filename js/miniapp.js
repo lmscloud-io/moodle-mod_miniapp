@@ -68,7 +68,11 @@
             const call = pending.get(message.id);
             pending.delete(message.id);
             if (typeof message.error === 'string') {
-                call.reject(new Error(message.error));
+                const error = new Error(message.error);
+                if (message.cancelled === true) {
+                    error.cancelled = true;
+                }
+                call.reject(error);
             } else {
                 call.resolve(message.result);
             }

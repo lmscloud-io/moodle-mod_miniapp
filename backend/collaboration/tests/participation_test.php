@@ -65,7 +65,8 @@ final class participation_test extends \advanced_testcase {
     }
 
     /**
-     * The rate limit refuses a write with the wait in the message, and lets it through once the oldest write is old
+     * The rate limit refuses a write with the wait in the message, in the singular for one second, and lets it through
+     * once the oldest write is old
      */
     public function test_rate_limit(): void {
         $this->resetAfterTest();
@@ -78,6 +79,12 @@ final class participation_test extends \advanced_testcase {
         } catch (\moodle_exception $e) {
             $this->assertSame('ratelimited', $e->errorcode);
             $this->assertSame(get_string('ratelimited', 'miniappbackend_collaboration', 2), $e->getMessage());
+        }
+        try {
+            participation::check_and_count($data, $chat, 109);
+            $this->fail('The third write in 10 seconds must be refused');
+        } catch (\moodle_exception $e) {
+            $this->assertSame(get_string('ratelimitedone', 'miniappbackend_collaboration'), $e->getMessage());
         }
         $data = participation::check_and_count($data, $chat, 110);
         $this->assertSame(

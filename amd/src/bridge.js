@@ -165,7 +165,12 @@ export const init = (frameid, pagemodule) => {
         Promise.resolve()
             .then(() => handle(message.action, message.data))
             .then((result) => post({type: 'result', id: message.id, result: result === undefined ? null : result}))
-            .catch((error) => post({type: 'result', id: message.id, error: (error && error.message) || String(error)}));
+            .catch((error) => post({
+                type: 'result',
+                id: message.id,
+                error: (error && error.message) || String(error),
+                ...(error && error.cancelled === true ? {cancelled: true} : {}),
+            }));
     };
 
     // Only the document that the page rendered in the frame knows the nonce. A page that the frame navigates to

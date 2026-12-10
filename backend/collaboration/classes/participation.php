@@ -35,14 +35,15 @@ class participation {
      * @param \stdClass $collection
      * @param int $now
      * @return array the new data
-     * @throws \moodle_exception ratelimited, with the seconds to wait
+     * @throws \moodle_exception ratelimited or ratelimitedone, with the seconds to wait
      */
     public static function check_and_count(array $data, \stdClass $collection, int $now): array {
         $counts = self::get_counts($data, $collection->id);
         $seconds = $collection->ratelimit->seconds;
         $recent = array_values(array_filter($counts['recent'], fn($time) => $time > $now - $seconds));
         if (count($recent) >= $collection->ratelimit->count) {
-            throw new \moodle_exception('ratelimited', 'miniappbackend_collaboration', '', min($recent) + $seconds - $now);
+            $wait = min($recent) + $seconds - $now;
+            throw new \moodle_exception($wait > 1 ? 'ratelimited' : 'ratelimitedone', 'miniappbackend_collaboration', '', $wait);
         }
         $recent[] = $now;
         $data['collections'][$collection->id] = [

@@ -75,34 +75,21 @@ const FILE_URL_PLACEHOLDER = '@@FILEURL@@';
 const FILES_PLACEHOLDER = '@@PLUGINFILE@@';
 
 /**
- * The HTML of a text, which the dialog shows as it is
- *
- * @param {string} text
- * @returns {string}
- */
-const escapeHTML = (text) => {
-    const node = document.createElement('span');
-    node.textContent = text;
-    return node.innerHTML;
-};
-
-/**
  * Asks the user to confirm a call that acts on many items at once
  *
- * The collection comes from the frame, and the dialog shows its strings as HTML: it is escaped.
- *
  * @param {string} action
- * @param {Object} data
- * @returns {Promise} resolved when the user confirms, rejected with an error when they cancel
+ * @returns {Promise} resolved when the user confirms, rejected with an error that has cancelled true when they cancel
  */
-const confirm = (action, data) => {
+const confirm = (action) => {
     const prefix = action === 'clear' ? 'confirmclear' : 'confirmhideauthor';
     return saveCancelPromise(
         getString(prefix + 'title', COMPONENT),
-        getString(prefix, COMPONENT, escapeHTML(String(data.collection))),
+        getString(prefix, COMPONENT),
         getString(prefix + 'button', COMPONENT),
     ).catch(async() => {
-        throw new Error(await getString('cancelled', COMPONENT));
+        const error = new Error(await getString('cancelled', COMPONENT));
+        error.cancelled = true;
+        throw error;
     });
 };
 
@@ -690,7 +677,7 @@ export const init = (frame) => {
             return refresh();
         }
         if (action === 'clear' || (action === 'hide' && data && data.author !== undefined)) {
-            await confirm(action, data);
+            await confirm(action);
         }
         let result = null;
         pending++;

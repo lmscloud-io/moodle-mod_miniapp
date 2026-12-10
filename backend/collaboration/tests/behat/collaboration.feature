@@ -166,14 +166,14 @@ Feature: Students work together on the board of a mini app, and teachers moderat
     And I should see "2 pixels painted"
     And I press "Clear the board"
     And I switch to the main frame
-    And I click on "Cancel" "button" in the "Clear the collection" "dialogue"
+    And I click on "Cancel" "button" in the "Delete the items" "dialogue"
     And I switch to "mod_miniapp-frame" class iframe
-    And I should see "Cancelled by the user."
+    And I should see "(cancelled)"
     And I should see "2 pixels painted"
     And I press "Clear the board"
     And I switch to the main frame
-    And I should see "This cannot be undone." in the "Clear the collection" "dialogue"
-    And I click on "Delete all" "button" in the "Clear the collection" "dialogue"
+    And I should see "This cannot be undone." in the "Delete the items" "dialogue"
+    And I click on "Delete all" "button" in the "Delete the items" "dialogue"
     And I switch to "mod_miniapp-frame" class iframe
     Then I should see "0 pixels painted"
     And I switch to the main frame
@@ -237,24 +237,6 @@ Feature: Students work together on the board of a mini app, and teachers moderat
     And I am on the "Chat" "miniapp activity" page logged in as "student1"
     And I switch to "mod_miniapp-frame" class iframe
     And I should see "Your grade: 8 of 10. Well done"
-    And I switch to the main frame
-    And I log out
-
-  @javascript
-  Scenario: The dialog of the page shows the collection that the app sends as text
-    Given the following "activities" exist:
-      | activity | name  | course | section | backend       | backendconfig                                                                                  | content       | teachercontent                                                                                                                                                                                                                                        |
-      | miniapp  | Board | C1     | 1       | collaboration | {"collections": [{"id": "notes", "fields": {"text": {"type": "text"}}, "visible": ["text"]}]} | <p>Board</p> | <button id="go">Clear</button><p id="out"></p><script>document.getElementById('go').onclick = () => miniapp.call('clear', {collection: '<b id=injected>Injected</b>'}).catch((e) => { document.getElementById('out').textContent = e.message; });</script> |
-    When I am on the "Board" "miniapp activity" page logged in as "teacher1"
-    And I switch to "mod_miniapp-frame" class iframe
-    And I press "Clear"
-    And I switch to the main frame
-    Then I should see "Clear the collection" in the ".modal-dialog" "css_element"
-    And "#injected" "css_element" should not exist
-    And I should see "<b id=injected>Injected</b>" in the "Clear the collection" "dialogue"
-    And I click on "Cancel" "button" in the "Clear the collection" "dialogue"
-    And I switch to "mod_miniapp-frame" class iframe
-    And I should see "Cancelled by the user."
     And I switch to the main frame
     And I log out
 

@@ -43,7 +43,7 @@ const pixels = new Map();
 let data = null;
 
 const showError = (error) => {
-    $('error').textContent = error ? error.message : '';
+    $('error').textContent = !error ? '' : error.cancelled ? '(cancelled)' : error.message;
 };
 
 const keyof = (x, y) => x + ',' + y;
