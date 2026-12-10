@@ -41,9 +41,9 @@ final class write_test extends \advanced_testcase {
     /** @var string The collections of the tests */
     const CONFIG = '{"collections": [
         {"id": "notes", "fields": {"t": {"type": "text"}, "n": {"type": "int"}}, "write": ["participants", "contributors"],
-         "maxitems": 3, "visible": ["t", "n", "author", "creator"]},
+         "maxitems": 3, "visible": ["t", "n", "author", "creator", "mine"]},
         {"id": "pixels", "key": ["x"], "fields": {"x": {"type": "int"}, "c": {"type": "choice", "options": ["red", "blue"]}},
-         "edit": "any", "delete": "any", "visible": ["x", "c", "author", "creator"]},
+         "edit": "any", "delete": "any", "visible": ["x", "c", "author", "creator", "mine"]},
         {"id": "fixed", "fields": {"t": {"type": "text"}}, "edit": "none", "delete": "none", "visible": ["t"],
          "ratelimit": {"count": 2, "seconds": 60}},
         {"id": "news", "fields": {"t": {"type": "text"}}, "write": ["contributors"], "visible": ["t"]}
@@ -126,7 +126,7 @@ final class write_test extends \advanced_testcase {
         );
         $deleted = $this->ok('delete', ['collection' => 'pixels', 'id' => $pixel['id']]);
         $this->assertSame(
-            ['id' => $pixel['id'], 'collection' => 'pixels', 'seq' => 6, 'deleted' => true, 'hidden' => false],
+            ['id' => $pixel['id'], 'seq' => 6, 'deleted' => true, 'hidden' => false],
             $deleted
         );
         $this->assertSame(self::str('itemnotfound'), $this->refused('write', ['collection' => 'pixels', 'id' => $pixel['id'],

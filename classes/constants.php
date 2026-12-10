@@ -125,6 +125,9 @@ class constants {
     /** @var string Placeholder for the base URL of the files in the content */
     public const FILES_PLACEHOLDER = '@@PLUGINFILE@@';
 
+    /** @var string Placeholder in stored values for the URL of file.php with the activity and a key, see files::store_urls() */
+    public const FILE_URL_PLACEHOLDER = '@@FILEURL@@';
+
     /** @var int Minimum time between two requests of the default transport with the calls of the app, in ms */
     public const BRIDGE_INTERVAL = 1000;
 

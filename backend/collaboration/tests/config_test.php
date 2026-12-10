@@ -224,8 +224,8 @@ final class config_test extends \advanced_testcase {
             . 'a whole number from 1 to 86400.';
         $key = '"key" must be a non-empty list of different fields of the type "text", "int" or "choice".';
         $write = '"write" must be a non-empty list of different entries: "participants", "contributors".';
-        $visible = '"visible" is required: a list of different fields, with "author" and "creator" where the app '
-            . 'shows them.';
+        $visible = '"visible" is required: a list of different fields, with "author", "creator", "mine", '
+            . '"timecreated" and "timemodified" where the app uses them.';
         $preloadfields = '"preloadfields" must be a list of different entries of "visible".';
         $log = '"log" must be a JSON object with "store" and, optionally, "visible".';
         $store = '"log.store" must be a non-empty list of different fields that are not files, and "key", "action" '
@@ -234,7 +234,7 @@ final class config_test extends \advanced_testcase {
         $options = '"options" must be a non-empty list of different strings.';
         $id = 'every collection needs an "id" of 1 to 100 letters, digits, underscores and hyphens.';
         $fieldid = 'the id of a field must be letters, digits, underscores and hyphens, and not "author", '
-            . '"creator", "key", "action" or "time".';
+            . '"creator", "mine", "timecreated", "timemodified", "key", "action" or "time".';
         $quota = '"userquota" must be a whole number of bytes from 1 to 1073741824.';
         $types = '"type" must be "text", "html", "rawtext", "int", "number", "bool", "choice" or "file".';
         return [
@@ -260,6 +260,11 @@ final class config_test extends \advanced_testcase {
                 $c . 'field "a.b": ' . $fieldid],
             'field named author' => [$collection(['fields' => ['author' => ['type' => 'bool']], 'visible' => []]),
                 $c . 'field "author": ' . $fieldid],
+            'field named mine' => [$collection(['fields' => ['mine' => ['type' => 'bool']], 'visible' => []]),
+                $c . 'field "mine": ' . $fieldid],
+            'field named timemodified' => [$collection(['fields' => ['timemodified' => ['type' => 'int']],
+                'visible' => []]), $c . 'field "timemodified": ' . $fieldid],
+            'visible with an unknown property' => [$collection(['visible' => ['seq']]), $c . $visible],
             'field not an object' => [$field(['text']), $c . 'field "x": the definition must be a JSON object.'],
             'field type' => [$field(['type' => 'date']), $c . 'field "x": ' . $types],
             'field unknown key' => [$field(['type' => 'text', 'min' => 1]),
@@ -321,7 +326,7 @@ final class config_test extends \advanced_testcase {
             'userquota as a string' => [['userquota' => '100', 'collections' => []], $quota],
             'initial data' => [$collection(['fields' => ['t' => ['type' => 'text', 'limit' => 500]], 'visible' => ['t'],
                 'preload' => 4096, 'maxitems' => 4096]),
-                'The initial data could have 2662400 characters, more than 1000000: lower "preload" or the "limit" '
+                'The initial data could have 2252800 characters, more than 1000000: lower "preload" or the "limit" '
                 . 'of the preloaded text fields, or leave fields out with "preloadfields".'],
         ];
     }
@@ -346,29 +351,32 @@ final class config_test extends \advanced_testcase {
     }
 
     /**
-     * The initial data counts 150 characters for each item, the preloaded text fields by their limit, 100 characters
-     * for each of "author" and "creator", and 20 characters for each other field
+     * The initial data counts 50 characters for each item, the preloaded text fields by their limit, 100 characters
+     * for each of "author" and "creator", and 20 characters for each other field and for "mine", "timecreated" and
+     * "timemodified"
      */
     public function test_initial_data_bound(): void {
         $this->resetAfterTest();
-        $config = fn(array $fields, int $preload, ?array $preloadfields = null) => json_encode(['collections' => [
-            array_filter([
+        $config = fn(array $fields, int $preload, ?array $preloadfields = null, array $more = []) => json_encode([
+            'collections' => [array_filter([
                 'id' => 'c',
                 'fields' => $fields,
-                'visible' => array_merge(array_keys($fields), ['author', 'creator']),
+                'visible' => array_merge(array_keys($fields), ['author', 'creator'], $more),
                 'preload' => $preload,
                 'maxitems' => 10000,
                 'preloadfields' => $preloadfields,
-            ], fn($value) => $value !== null),
-        ]]);
-        // 2000 items with 500 characters each: 150, one text field of 130, one other field, the author and the creator.
+            ], fn($value) => $value !== null)],
+        ]);
+        // 2500 items with 400 characters each: 50, one text field of 130, one other field, the author and the creator.
         $fields = ['t' => ['type' => 'text', 'limit' => 130], 'n' => ['type' => 'number']];
-        $this->assertCount(1, config::parse($config($fields, 2000))->collections);
-        // One more field, and 1924 items with 520 characters each; the preloaded fields can leave it out.
+        $this->assertCount(1, config::parse($config($fields, 2500))->collections);
+        // The property "mine" counts 20 more: 2380 items with 420 characters each, and not 2381.
+        $this->assertCount(1, config::parse($config($fields, 2380, null, ['mine']))->collections);
+        // One more field; the preloaded fields can leave it out.
         $fields['b'] = ['type' => 'bool'];
-        $this->assertCount(1, config::parse($config($fields, 1924, ['t', 'author', 'creator']))->collections);
-        $this->expectExceptionMessage('could have 1000480 characters');
-        config::parse($config($fields, 1924));
+        $this->assertCount(1, config::parse($config($fields, 2381, ['t', 'author', 'creator']))->collections);
+        $this->expectExceptionMessage('could have 1000020 characters');
+        config::parse($config($fields, 2381));
     }
 
     /**

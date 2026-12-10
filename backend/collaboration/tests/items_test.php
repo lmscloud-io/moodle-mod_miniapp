@@ -151,7 +151,8 @@ final class items_test extends \advanced_testcase {
     }
 
     /**
-     * What students and teachers read of an item, and the markers of deleted and hidden items
+     * What students and teachers read of an item: id, seq, values and what "visible" lists; and the markers of deleted
+     * and hidden items
      */
     public function test_export(): void {
         global $DB;
@@ -160,23 +161,26 @@ final class items_test extends \advanced_testcase {
         $student1 = $this->getDataGenerator()->create_and_enrol($course, 'student', ['firstname' => 'Ann', 'lastname' => 'A']);
         $student2 = $this->getDataGenerator()->create_and_enrol($course, 'student', ['firstname' => 'Bob', 'lastname' => 'B']);
         $teacher = $this->getDataGenerator()->create_and_enrol($course, 'editingteacher');
-        $config = '{"collections": [{"id": "pixels", "key": ["x"], "edit": "any",
-            "fields": {"x": {"type": "int"}, "colour": {"type": "text"}, "secret": {"type": "text"}},
-            "visible": ["x", "colour", "creator"]}]}';
+        $fields = '"fields": {"x": {"type": "int"}, "colour": {"type": "text"}, "secret": {"type": "text"}}';
+        $config = '{"collections": [
+            {"id": "pixels", "key": ["x"], "edit": "any", ' . $fields . ',
+             "visible": ["x", "colour", "creator", "mine", "timecreated", "timemodified"]},
+            {"id": "plain", ' . $fields . ', "visible": ["x"]}]}';
         $miniapp = $this->getDataGenerator()->create_module('miniapp', ['course' => $course->id, 'backend' => 'collaboration',
             'backendconfig' => $config]);
         $cm = get_fast_modinfo($course)->get_cm($miniapp->cmid);
         $collection = config::parse($config)->get_collection('pixels');
-        $save = fn(string $colour, int $userid) => boards::change($cm, 0, fn(board_change $change) =>
-            $change->save_item('pixels', 'k', ['x' => 1, 'colour' => $colour, 'secret' => 's'], $userid));
+        $plaincollection = config::parse($config)->get_collection('plain');
+        $save = fn(string $collection, string $colour, int $userid) => boards::change($cm, 0, fn(board_change $change) =>
+            $change->save_item($collection, 'k', ['x' => 1, 'colour' => $colour, 'secret' => 's'], $userid));
 
-        $save('red', $student1->id);
-        $item = $save('blue', $student2->id);
+        $save('pixels', 'red', $student1->id);
+        $item = $save('pixels', 'blue', $student2->id);
+        $plain = $save('plain', 'red', $student1->id);
         $this->setUser($student1);
         $access = new access($cm, 0);
         $expected = [
             'id' => (int)$item->id,
-            'collection' => 'pixels',
             'seq' => 2,
             'values' => (object)['x' => 1, 'colour' => 'blue'],
             'creator' => ['id' => (int)$student1->id, 'name' => 'Ann A'],
@@ -186,20 +190,28 @@ final class items_test extends \advanced_testcase {
         ];
         $this->assertEquals($expected, items::export($cm, $access, $collection, $item));
         $this->assertEquals(
-            ['id' => (int)$item->id, 'collection' => 'pixels', 'seq' => 2, 'values' => (object)['colour' => 'blue'],
-                'mine' => true, 'timecreated' => (int)$item->timecreated, 'timemodified' => (int)$item->timemodified],
-            items::export($cm, $access, $collection, $item, ['colour', 'secret'])
+            ['id' => (int)$item->id, 'seq' => 2, 'values' => (object)['colour' => 'blue'], 'mine' => true],
+            items::export($cm, $access, $collection, $item, ['colour', 'secret', 'mine'])
+        );
+        // Without them in "visible", an item has its id, its number and its values only.
+        $this->assertEquals(
+            ['id' => (int)$plain->id, 'seq' => 3, 'values' => (object)['x' => 1]],
+            items::export($cm, $access, $plaincollection, $plain)
         );
         $this->setUser($student2);
         $this->assertFalse(items::export($cm, new access($cm, 0), $collection, $item)['mine']);
 
-        // The teacher reads every field, the author and the creator.
+        // The teacher reads every field, the author and the creator, and what "visible" lists.
         $this->setUser($teacher);
         $access = new access($cm, 0);
         $export = items::export($cm, $access, $collection, $item);
         $this->assertEquals((object)['x' => 1, 'colour' => 'blue', 'secret' => 's'], $export['values']);
         $this->assertSame(['id' => (int)$student2->id, 'name' => 'Bob B'], $export['author']);
         $this->assertFalse($export['mine']);
+        $this->assertEquals(
+            ['id', 'seq', 'values', 'author', 'creator'],
+            array_keys(items::export($cm, $access, $plaincollection, $plain))
+        );
 
         // A hidden item: a marker for students; for the teacher its values, who hid it and when.
         $hidden = boards::change($cm, 0, fn(board_change $change) =>
@@ -210,7 +222,7 @@ final class items_test extends \advanced_testcase {
         $this->assertSame((int)$hidden->timestate, $export['timestate']);
         $this->setUser($student1);
         $this->assertSame(
-            ['id' => (int)$item->id, 'collection' => 'pixels', 'seq' => 3, 'deleted' => true, 'hidden' => true],
+            ['id' => (int)$item->id, 'seq' => 4, 'deleted' => true, 'hidden' => true],
             items::export($cm, new access($cm, 0), $collection, $hidden)
         );
 

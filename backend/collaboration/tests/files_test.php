@@ -355,7 +355,7 @@ final class files_test extends \advanced_testcase {
     }
 
     /**
-     * A file field cannot be logged, and each preloaded file counts as 300 characters of the initial data, after 150
+     * A file field cannot be logged, and each preloaded file counts as 300 characters of the initial data, after 50
      * for its item
      */
     public function test_configuration(): void {
@@ -366,7 +366,7 @@ final class files_test extends \advanced_testcase {
             $this->backend->validate_config($collection(['log' => ['store' => ['f']]]))
         );
         $this->assertSame(
-            self::str('configinitialdata', ['size' => 200 * (150 + 20 * 300), 'max' => config::INITIAL_DATA_MAX]),
+            self::str('configinitialdata', ['size' => 200 * (50 + 20 * 300), 'max' => config::INITIAL_DATA_MAX]),
             $this->backend->validate_config($collection(['preload' => 200]))
         );
         $this->assertNull($this->backend->validate_config($collection(['preload' => 100])));

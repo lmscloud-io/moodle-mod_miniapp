@@ -21,6 +21,7 @@ use mod_miniapp\boards;
 use mod_miniapp\constants;
 use mod_miniapp\event;
 use mod_miniapp\field_types;
+use mod_miniapp\files;
 use mod_miniapp\grades;
 use mod_miniapp\submissions;
 
@@ -87,8 +88,9 @@ object with these keys and no others:
   in 10 seconds in a chat.
 - `maxitems`: the most items on one board, from 1 to 10000, 1000 by default. Deleted and hidden items do not count.
 - `visible` (required): what everyone reads of an item, a list of field ids with `"author"` (who changed the item
-  last) and `"creator"` (who created it) where the app shows them. A chat lists `"author"`, a pixel board neither.
-  Teachers who can view the submissions always read everything.
+  last), `"creator"` (who created it), `"mine"`, `"timecreated"` and `"timemodified"` (see "Items") where the app
+  uses them. List only what the app uses: every item carries it. A chat lists `"author"` and `"timecreated"`, a pixel
+  board none of them. Teachers who can view the submissions also read every field, the author and the creator.
 - `preload`: the number of the most recently changed items in the initial data, from 0 (none) to `maxitems`; 200 by
   default, or `maxitems` when it is lower.
 - `preloadfields`: the entries of `visible` that the preloaded items and the changes have, all of them by default. A
@@ -96,8 +98,9 @@ object with these keys and no others:
 - `log`: a history of the changes, see "The log". Leave it out unless the app needs a history.
 
 The initial data is part of the page: a configuration whose preloaded items could be larger than 1,000,000 characters
-is refused, counting 150 for each item, `limit` for each preloaded text field, 100 for each of `"author"` and
-`"creator"`, 300 for each file and 20 for each other field.
+is refused, counting 50 for each item, `limit` for each preloaded text field, 100 for each of `"author"` and
+`"creator"`, 300 for each file and 20 for each other field and for each of `"mine"`, `"timecreated"` and
+`"timemodified"`.
 
 A collection that has items keeps its fields, their types and its `key`: a configuration that removes the collection
 or one of its fields, or changes a type or the key, is refused until the collection is cleared on every board. Adding
@@ -120,12 +123,14 @@ A pixel board:
   "visible": ["x", "y", "colour"]}]}
 ```
 
-**Items.** The app gets each item as `{"id", "collection", "seq", "values", "author", "creator", "mine",
-"timecreated", "timemodified"}`. `values` has the visible fields that have a value. `author` and `creator` are
-`{"id", "name"}`, present only when `visible` lists them; an item can have neither, after the data of a user was
-deleted. `mine` is true on the items that the user created, even when authors are hidden: offer "edit" and "delete"
-on them, as the rules allow. `seq` changes with every change of the item; `timecreated` and `timemodified` are Unix
-times. Sort the items as the app shows them, for example by `id` or `timecreated` in a chat.
+**Items.** The app gets each item as `{"id", "seq", "values"}`, with `author`, `creator`, `mine`, `timecreated` and
+`timemodified` where `visible` lists them. An item does not name its collection: the app knows it from the call, and
+where items of several collections come together they are grouped by collection. `values` has the visible fields that
+have a value. `author` and `creator` are `{"id", "name"}`; an item can have neither, after the data of a user was
+deleted. `mine` is true on the items that the user created, even when authors are hidden: list it where the rules are
+`"own"`, to offer "edit" and "delete" on them. `seq` changes with every change of the item; `timecreated` and
+`timemodified` are Unix times. Sort the items as the app shows them, for example by `id`, or by `timecreated` in a
+chat.
 
 **Student view and teacher view.** `miniapp.ready()` gives `{"collections", "can", "locked", "live", "nogroup",
 "noboard", "overallgrade"}`:
@@ -156,9 +161,10 @@ miniapp.on("changes", ({items, deleted, cleared, locked}) => { /* apply them */ 
 ```
 
 Apply `cleared` first: it lists the collections whose items were all deleted; remove their items. Then apply `deleted`
-and `items` by `id`: `items` are created and changed items, which replace the items with the same `id`; `deleted` are
-deleted and hidden items, which most users get as markers `{"id", "collection", "seq", "deleted": true, "hidden"}`
-without values: remove the item, or show "Hidden by a moderator" when `hidden` is true. `locked` is the state of the
+and `items` by `id`. Both are objects of collection id => items, with only the collections that changed:
+`items` are created and changed items, which replace the items with the same `id`; `deleted` are deleted and hidden
+items, which most users get as markers `{"id", "seq", "deleted": true, "hidden"}` without values: remove the item, or
+show "Hidden by a moderator" when `hidden` is true. `locked` is the state of the
 lock. A page that was too far behind gets every collection in `cleared`, then the newest items. The result of the user's
 own call comes back at once: apply it then. Keep the copy of an item with the higher `seq`: the result of a slow call
 can arrive after `changes` brought a newer version of the same item, and the same change can arrive twice.
@@ -589,19 +595,25 @@ MD;
      * @param access $access
      * @param int $since the number up to which the page has every change
      * @return array seq, locked, items (changed items, by number), deleted (deleted and hidden items, markers for
-     *     most users) and cleared (the ids of the collections cleared since then)
+     *     most users), both \stdClass of collection id => items, and cleared (the ids of the collections cleared since
+     *     then)
      */
     public function get_changes(\cm_info $cm, access $access, int $since): array {
         $config = $this->get_config();
         $changes = boards::get_changes($cm->instance, $access->groupid, $since);
         if ($changes === null) {
             $board = boards::get_board($cm->instance, $access->groupid);
-            $initial = array_column(array_values((array)$this->get_initial_items($cm, $access)), 'items');
+            $items = new \stdClass();
+            foreach ($this->get_initial_items($cm, $access) as $id => $collection) {
+                if ($collection['items']) {
+                    $items->$id = $collection['items'];
+                }
+            }
             return [
                 'seq' => (int)($board->seq ?? 0),
                 'locked' => !empty($board->locked),
-                'items' => array_merge([], ...$initial),
-                'deleted' => [],
+                'items' => $items,
+                'deleted' => new \stdClass(),
                 'cleared' => array_values(array_map(fn($collection) => $collection->id, $config->collections)),
             ];
         }
@@ -609,19 +621,25 @@ MD;
         foreach ($changes['items'] as $item) {
             $bycollection[$item->collection][] = $item;
         }
-        $exports = [];
+        $items = new \stdClass();
+        $deleted = new \stdClass();
         foreach ($bycollection as $id => $records) {
-            if ($collection = $config->get_collection((string)$id)) {
-                $fields = $collection->preloadfields;
-                $exports = array_merge($exports, items::export_list($cm, $access, $collection, $records, $fields));
+            if (!$collection = $config->get_collection((string)$id)) {
+                continue;
+            }
+            foreach (items::export_list($cm, $access, $collection, $records, $collection->preloadfields) as $export) {
+                if (empty($export['deleted'])) {
+                    $items->{$id}[] = $export;
+                } else {
+                    $deleted->{$id}[] = $export;
+                }
             }
         }
-        usort($exports, fn($a, $b) => $a['seq'] <=> $b['seq']);
         return [
             'seq' => $changes['seq'],
             'locked' => $changes['locked'],
-            'items' => array_values(array_filter($exports, fn($item) => empty($item['deleted']))),
-            'deleted' => array_values(array_filter($exports, fn($item) => !empty($item['deleted']))),
+            'items' => $items,
+            'deleted' => $deleted,
             'cleared' => $changes['cleared'],
         ];
     }
@@ -793,7 +811,7 @@ MD;
             throw new \moodle_exception('nowrite', 'miniappbackend_collaboration', '', $collection->id);
         }
         $id = $data['id'] ?? null;
-        $values = items::clean_values($collection, $data['values'], $id !== null);
+        $values = files::store_urls(items::clean_values($collection, $data['values'], $id !== null), $cm);
         items::check_uploads($cm, $collection, $values);
         $quota = $this->get_config()->userquota;
         $userid = (int)$USER->id;
@@ -932,7 +950,7 @@ MD;
             $filters['authorid'] = $data['author'];
         }
         if (isset($data['key'])) {
-            $filters['itemkey'] = $this->get_call_itemkey('read', $collection, $data['key']);
+            $filters['itemkey'] = $this->get_call_itemkey($cm, 'read', $collection, $data['key']);
         }
         if (!empty($data['deleted']) && !$access->can_view_all()) {
             throw new \moodle_exception('nodeleted', 'miniappbackend_collaboration');
@@ -950,20 +968,21 @@ MD;
     /**
      * The key of the item that a call names by the values of its key fields
      *
+     * @param \cm_info $cm
      * @param string $action
      * @param \stdClass $collection
      * @param array $key field id => value, for the key fields only
      * @return string
      * @throws \moodle_exception nokey, invalidcall, or a refused value
      */
-    protected function get_call_itemkey(string $action, \stdClass $collection, array $key): string {
+    protected function get_call_itemkey(\cm_info $cm, string $action, \stdClass $collection, array $key): string {
         if (!$collection->key) {
             throw new \moodle_exception('nokey', 'miniappbackend_collaboration', '', $collection->id);
         }
         if (array_diff(array_keys($key), $collection->key)) {
             throw new \moodle_exception('invalidcall', 'miniappbackend_collaboration', '', $action);
         }
-        return items::get_itemkey($collection, items::clean_values($collection, $key, false));
+        return items::get_itemkey($collection, files::store_urls(items::clean_values($collection, $key, false), $cm));
     }
 
     /**
@@ -1158,7 +1177,7 @@ MD;
         $count = !empty($data['count']);
         if (isset($data['key'])) {
             $states = [constants::ITEM_ACTIVE, constants::ITEM_DELETED, constants::ITEM_HIDDEN];
-            $itemkey = $this->get_call_itemkey('log', $collection, $data['key']);
+            $itemkey = $this->get_call_itemkey($cm, 'log', $collection, $data['key']);
             $items = boards::read($cm->instance, $access->groupid, $collection->id, ['itemkey' => $itemkey,
                 'states' => $states, 'limit' => 1]);
             if (!$items) {

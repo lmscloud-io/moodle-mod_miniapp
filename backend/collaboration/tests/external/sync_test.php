@@ -57,9 +57,10 @@ final class sync_test extends \advanced_testcase {
      * @param int $cmid
      * @param int $groupid
      * @param int $since
-     * @return array the changes, or the exception
+     * @param bool $decode false for the JSON as the page gets it
+     * @return array|string the changes, or the exception
      */
-    private static function sync(int $cmid, int $groupid, int $since): array {
+    private static function sync(int $cmid, int $groupid, int $since, bool $decode = true): array|string {
         $_POST['sesskey'] = sesskey();
         $response = external_api::call_external_function(
             'miniappbackend_collaboration_sync',
@@ -68,7 +69,7 @@ final class sync_test extends \advanced_testcase {
         if ($response['error']) {
             return ['exception' => $response['exception']->errorcode];
         }
-        return json_decode($response['data']['result'], true);
+        return $decode ? json_decode($response['data']['result'], true) : $response['data']['result'];
     }
 
     /**
@@ -87,11 +88,12 @@ final class sync_test extends \advanced_testcase {
             $change->save_item($collection, $key, $data, $student->id));
         $this->setUser($student);
 
-        // A board without a row has the number 0.
+        // A board without a row has the number 0; items and markers are objects, by collection, also when empty.
         $this->assertSame(
             ['seq' => 0, 'locked' => false, 'items' => [], 'deleted' => [], 'cleared' => []],
             self::sync($cm->id, 0, 0)
         );
+        $this->assertStringContainsString('"items":{},"deleted":{}', self::sync($cm->id, 0, 0, false));
         $a = $save('notes', 'a', ['t' => 'a', 'long' => 'text a']);
         $b = $save('notes', 'b', ['t' => 'b', 'long' => 'text b']);
         $save('votes', 'v', ['v' => 1]);
@@ -102,15 +104,18 @@ final class sync_test extends \advanced_testcase {
             ['seq' => 4, 'locked' => false, 'items' => [], 'deleted' => [], 'cleared' => []],
             self::sync($cm->id, 0, 4)
         );
-        // Changes since 1: the items with the preloaded fields, by number, and the marker of the deleted item.
+        $this->assertStringContainsString('"items":{},"deleted":{}', self::sync($cm->id, 0, 4, false));
+        // Changes since 1: the items with the preloaded fields, by collection and by number, and the marker of the
+        // deleted item.
         $changes = self::sync($cm->id, 0, 1);
         $this->assertSame([4, false, []], [$changes['seq'], $changes['locked'], $changes['cleared']]);
         $this->assertSame(
-            [[(int)$b->id, ['t' => 'b']], [(int)$this->get_item('votes')->id, ['v' => 1]]],
-            array_map(fn($item) => [$item['id'], $item['values']], $changes['items'])
+            ['notes' => [['id' => (int)$b->id, 'seq' => 2, 'values' => ['t' => 'b']]],
+                'votes' => [['id' => (int)$this->get_item('votes')->id, 'seq' => 3, 'values' => ['v' => 1]]]],
+            $changes['items']
         );
         $this->assertSame(
-            [['id' => (int)$a->id, 'collection' => 'notes', 'seq' => 4, 'deleted' => true, 'hidden' => false]],
+            ['notes' => [['id' => (int)$a->id, 'seq' => 4, 'deleted' => true, 'hidden' => false]]],
             $changes['deleted']
         );
 
@@ -130,7 +135,43 @@ final class sync_test extends \advanced_testcase {
             [6, true, ['notes', 'votes'], []],
             [$changes['seq'], $changes['locked'], $changes['cleared'], $changes['deleted']]
         );
-        $this->assertSame([['t' => 'b']], array_column($changes['items'], 'values'));
+        $this->assertSame([['t' => 'b']], array_column($changes['items']['notes'], 'values'));
+        $this->assertArrayNotHasKey('votes', $changes['items']);
+    }
+
+    /**
+     * A URL of file.php in a value is stored without the key of the writer, and every reader gets it with their own key
+     */
+    public function test_urls_in_values(): void {
+        global $CFG, $DB;
+        $this->resetAfterTest();
+        set_config('enabled', 'phppoll', 'tool_realtime');
+        $course = $this->getDataGenerator()->create_course();
+        $writer = $this->getDataGenerator()->create_and_enrol($course, 'student');
+        $reader = $this->getDataGenerator()->create_and_enrol($course, 'student');
+        $config = '{"collections": [{"id": "posts", "fields": {"h": {"type": "html"}}, "visible": ["h"]}]}';
+        $record = $this->getDataGenerator()->create_module('miniapp', ['course' => $course->id,
+            'backend' => 'collaboration', 'backendconfig' => $config]);
+        $miniapp = $DB->get_record('miniapp', ['id' => $record->id]);
+        $cm = get_fast_modinfo($course)->get_cm($record->cmid);
+        $base = "{$CFG->wwwroot}/mod/miniapp/file.php/{$cm->id}/";
+
+        $this->setUser($writer);
+        $writerkey = \mod_miniapp\app_files::get_key($cm);
+        $html = '<p><img src="' . $base . $writerkey . '/user/' . $writer->id . '/f1" alt="me" /></p>';
+        $results = backend::create($miniapp)->handle_calls($cm, constants::VIEW_STUDENT, [['action' => 'write',
+            'data' => ['collection' => 'posts', 'values' => ['h' => $html]]]]);
+        $this->assertArrayHasKey('result', $results[0]);
+        $stored = json_decode($DB->get_field('miniapp_item', 'data', ['collection' => 'posts']), true);
+        $this->assertSame('<p><img src="@@FILEURL@@/user/' . $writer->id . '/f1" alt="me" /></p>', $stored['h']);
+
+        $this->setUser($reader);
+        $readerkey = \mod_miniapp\app_files::get_key($cm);
+        $changes = self::sync($cm->id, 0, 0);
+        $this->assertSame(
+            '<p><img src="' . $base . $readerkey . '/user/' . $writer->id . '/f1" alt="me" /></p>',
+            $changes['items']['posts'][0]['values']['h']
+        );
     }
 
     /**

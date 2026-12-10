@@ -9,7 +9,7 @@ Pin-the-map with photos for the Collaboration backend, for the student and the t
   "fields": {"x": {"type": "number", "min": 0, "max": 100}, "y": {"type": "number", "min": 0, "max": 100},
              "label": {"type": "text", "limit": 100}, "photo": {"type": "file", "accept": ["web_image"]}},
   "ratelimit": {"count": 10, "seconds": 60}, "maxitems": 200,
-  "visible": ["x", "y", "label", "photo", "author"]}],
+  "visible": ["x", "y", "label", "photo", "author", "mine"]}],
  "userquota": 10485760}
 -->
 <style>
@@ -48,9 +48,6 @@ const showError = (error) => {
 };
 
 const put = (item) => {
-    if (item.collection !== COLLECTION) {
-        return;
-    }
     if (item.deleted) {
         pins.delete(item.id);
     } else {
@@ -141,8 +138,8 @@ miniapp.on('changes', ({items, deleted, cleared, locked}) => {
     if (cleared.includes(COLLECTION)) {
         pins.clear();
     }
-    deleted.forEach(put);
-    items.forEach(put);
+    (deleted[COLLECTION] || []).forEach(put);
+    (items[COLLECTION] || []).forEach(put);
     data.locked = locked;
     render();
 });

@@ -88,6 +88,18 @@ class config {
     /** @var string Entry of "visible": who created the item */
     public const CREATOR = 'creator';
 
+    /** @var string Entry of "visible": whether the current user created the item */
+    public const MINE = 'mine';
+
+    /** @var string Entry of "visible": when the item was created */
+    public const TIMECREATED = 'timecreated';
+
+    /** @var string Entry of "visible": when the item was changed last */
+    public const TIMEMODIFIED = 'timemodified';
+
+    /** @var string[] Entries of "visible" that are properties of the item, which teachers read only where listed */
+    public const PROPERTIES = [self::MINE, self::TIMECREATED, self::TIMEMODIFIED];
+
     /** @var string Entry of "log.store": the key of the item */
     public const LOG_KEY = 'key';
 
@@ -98,7 +110,8 @@ class config {
     public const LOG_TIME = 'time';
 
     /** @var string[] Names that a field cannot have, because "visible" and "log" use them */
-    public const RESERVED = [self::AUTHOR, self::CREATOR, self::LOG_KEY, self::LOG_ACTION, self::LOG_TIME];
+    public const RESERVED = [self::AUTHOR, self::CREATOR, self::MINE, self::TIMECREATED, self::TIMEMODIFIED, self::LOG_KEY,
+        self::LOG_ACTION, self::LOG_TIME];
 
     /** @var string[] Allowed keys in the configuration */
     public const CONFIG_KEYS = ['collections', 'userquota'];
@@ -140,14 +153,17 @@ class config {
     /** @var int Maximum size of the initial data, in characters */
     public const INITIAL_DATA_MAX = 1000000;
 
-    /** @var int Size of a preloaded field that is neither text nor files, in characters, for the bound of the initial data */
+    /**
+     * @var int Size of a preloaded field that is neither text nor files, or of a property, in characters, for the bound
+     *     of the initial data
+     */
     public const FIELD_SIZE = 20;
 
     /** @var int Size of each preloaded file, in characters, for its object and URL in the initial data */
     public const FILE_SIZE = 300;
 
-    /** @var int Size of each preloaded item without its values, in characters, for its id, times and flags */
-    public const ITEM_SIZE = 150;
+    /** @var int Size of each preloaded item without its values, in characters, for its id and number */
+    public const ITEM_SIZE = 50;
 
     /** @var int Size of a preloaded "author" or "creator", in characters, for the id and the name */
     public const USER_SIZE = 100;
@@ -279,7 +295,7 @@ class config {
         if (!is_int($maxitems) || $maxitems < 1 || $maxitems > self::MAXITEMS_MAX) {
             return $str('collectionmaxitems', self::MAXITEMS_MAX);
         }
-        $entries = array_merge(array_keys($fields), [self::AUTHOR, self::CREATOR]);
+        $entries = array_merge(array_keys($fields), [self::AUTHOR, self::CREATOR], self::PROPERTIES);
         if (!self::is_list_of($collection->visible ?? null, $entries, false)) {
             return $str('collectionvisible');
         }
@@ -415,8 +431,8 @@ class config {
     }
 
     /**
-     * The largest size of the initial data of a collection: its preloaded items with their fields at their limits
-     * and the author and the creator where they are preloaded
+     * The largest size of the initial data of a collection: its preloaded items with their fields at their limits,
+     * and the author, the creator and the properties where they are preloaded
      *
      * @param \stdClass $collection a collection with its defaults
      * @return int characters
@@ -427,6 +443,8 @@ class config {
             $field = $collection->fields[$id] ?? null;
             if (in_array($id, [self::AUTHOR, self::CREATOR], true)) {
                 $size += self::USER_SIZE;
+            } else if (in_array($id, self::PROPERTIES, true)) {
+                $size += self::FIELD_SIZE;
             } else if ($field) {
                 if (in_array($field->type, field_types::TEXT_TYPES, true)) {
                     $size += $field->limit;

@@ -18,6 +18,7 @@ namespace miniappbackend_questionnaire;
 
 use mod_miniapp\app_files;
 use mod_miniapp\field_types;
+use mod_miniapp\files;
 use mod_miniapp\grades;
 use mod_miniapp\submissions;
 use mod_miniapp\constants;
@@ -621,7 +622,7 @@ MD;
             if (!$question) {
                 throw new \moodle_exception('unknownquestion', 'miniappbackend_questionnaire', '', (string)$id);
             }
-            $value = $this->clean_answer($question, $value);
+            $value = files::store_urls($this->clean_answer($question, $value), $cm);
             $changed[] = $question;
             if ($value === null) {
                 unset($answers[$question->id]);

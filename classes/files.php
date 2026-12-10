@@ -34,21 +34,24 @@ class files {
     public const ICON_OPTIONS = ['subdirs' => 0, 'maxfiles' => 1, 'maxbytes' => 0, 'accepted_types' => ['.svg']];
 
     /**
-     * Replaces the placeholder in the content with the URL of the files for the current user
+     * Gives the content the URLs of file.php with the key of the current user
+     *
+     * See rewrite_urls_in_data().
      *
      * @param string $content student or teacher content
      * @param \cm_info $cm
      * @return string
      */
     public static function rewrite_urls(string $content, \cm_info $cm): string {
-        if (!str_contains($content, constants::FILES_PLACEHOLDER)) {
-            return $content;
-        }
-        return str_replace(constants::FILES_PLACEHOLDER, self::get_base_url($cm), $content);
+        return self::rewrite_urls_in_data($content, $cm);
     }
 
     /**
-     * Replaces the placeholder with the URL of the files in all strings of the data
+     * Gives all strings of the data the URLs of file.php with the key of the current user
+     *
+     * The placeholder of the files of the activity becomes the URL of the files, the placeholder of stored values the
+     * URL of file.php of the activity, and a URL of file.php of the activity with the key of another user gets the key
+     * of the current user.
      *
      * @param mixed $data data that JSON can encode, with arrays or \stdClass for objects
      * @param \cm_info $cm
@@ -63,23 +66,55 @@ class files {
             if ($value instanceof \stdClass) {
                 return (object)array_map($rewrite, (array)$value);
             }
-            if (!is_string($value) || !str_contains($value, constants::FILES_PLACEHOLDER)) {
+            if (!is_string($value)) {
+                return $value;
+            }
+            $value = self::store_urls($value, $cm);
+            if (!str_contains($value, constants::FILES_PLACEHOLDER) && !str_contains($value, constants::FILE_URL_PLACEHOLDER)) {
                 return $value;
             }
             $url ??= self::get_base_url($cm);
-            return str_replace(constants::FILES_PLACEHOLDER, $url, $value);
+            return str_replace(
+                [constants::FILES_PLACEHOLDER, constants::FILE_URL_PLACEHOLDER],
+                [$url . '/' . constants::FILEAREA, $url],
+                $value
+            );
         };
         return $rewrite($data);
     }
 
     /**
-     * URL of the files for the current user, that replaces the placeholder
+     * Replaces the URLs of file.php of the activity, with any key, with the placeholder in all strings of a value to store
+     *
+     * A URL of file.php that an app stores has the key of the user who wrote it, and the key logs in as that user. The
+     * stored value has the placeholder instead, which every reader gets with their own key, see rewrite_urls_in_data().
+     *
+     * @param mixed $data data that JSON can encode, with arrays or \stdClass for objects
+     * @param \cm_info $cm
+     * @return mixed
+     */
+    public static function store_urls(mixed $data, \cm_info $cm): mixed {
+        if (is_array($data)) {
+            return array_map(fn($value) => self::store_urls($value, $cm), $data);
+        }
+        if ($data instanceof \stdClass) {
+            return (object)self::store_urls((array)$data, $cm);
+        }
+        if (!is_string($data) || !str_contains($data, '/mod/miniapp/file.php')) {
+            return $data;
+        }
+        $prefix = \moodle_url::make_file_url('/mod/miniapp/file.php', '/' . $cm->id . '/')->out(false);
+        return preg_replace('~' . preg_quote($prefix, '~') . '[a-zA-Z0-9]+(?=/|%2F)~', constants::FILE_URL_PLACEHOLDER, $data);
+    }
+
+    /**
+     * URL of file.php of the activity with the key of the current user, which replaces the placeholders
      *
      * @param \cm_info $cm
      * @return string
      */
     protected static function get_base_url(\cm_info $cm): string {
-        $path = '/' . $cm->id . '/' . app_files::get_key($cm) . '/' . constants::FILEAREA;
+        $path = '/' . $cm->id . '/' . app_files::get_key($cm);
         return \moodle_url::make_file_url('/mod/miniapp/file.php', $path)->out(false);
     }
 

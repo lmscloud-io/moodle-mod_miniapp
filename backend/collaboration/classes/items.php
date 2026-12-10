@@ -325,17 +325,18 @@ class items {
      *
      * Users with mod/miniapp:viewsubmissions read every field, the author and the creator, and the values of deleted
      * and hidden items with who deleted or hid them; everyone else reads the entries of "visible", and only a marker
-     * of a deleted or hidden item.
+     * of a deleted or hidden item. Everyone reads the properties (mine, timecreated, timemodified) that "visible" lists.
+     * The items do not name their collection.
      *
      * @param \cm_info $cm
      * @param access $access
      * @param \stdClass $collection
      * @param \stdClass[] $items records from the miniapp_item table
      * @param string[]|null $fields the entries of "visible" to return, null for all
-     * @return array[] in the order of the items, each with id, collection, seq, and then either deleted and hidden for
-     *     a marker, or values (an object), author and creator ({id, name}, when visible and known), mine (created by
-     *     the user), timecreated, timemodified, and for a deleted or hidden item deleted, hidden, stateuser and
-     *     timestate
+     * @return array[] in the order of the items, each with id and seq, and then either deleted and hidden for a
+     *     marker, or values (an object), author and creator ({id, name}, when visible and known), mine (created by
+     *     the user), timecreated and timemodified where visible, and for a deleted or hidden item deleted, hidden,
+     *     stateuser and timestate
      */
     public static function export_list(
         \cm_info $cm,
@@ -346,8 +347,11 @@ class items {
     ): array {
         global $USER;
         $viewall = $access->can_view_all();
-        $visible = $viewall ? array_merge(array_map('strval', array_keys($collection->fields)), [config::AUTHOR, config::CREATOR])
-            : $collection->visible;
+        $visible = $viewall ? array_merge(
+            array_map('strval', array_keys($collection->fields)),
+            [config::AUTHOR, config::CREATOR],
+            array_intersect(config::PROPERTIES, $collection->visible)
+        ) : $collection->visible;
         if ($fields !== null) {
             $visible = array_values(array_intersect($visible, $fields));
         }
@@ -365,7 +369,7 @@ class items {
 
         $result = [];
         foreach ($items as $item) {
-            $export = ['id' => (int)$item->id, 'collection' => $item->collection, 'seq' => (int)$item->seq];
+            $export = ['id' => (int)$item->id, 'seq' => (int)$item->seq];
             $active = (int)$item->state === constants::ITEM_ACTIVE;
             $hidden = (int)$item->state === constants::ITEM_HIDDEN;
             if (!$active && !$viewall) {
@@ -400,11 +404,12 @@ class items {
             if (in_array(config::CREATOR, $visible, true) && ($creator = $user($item->creatorid))) {
                 $export['creator'] = $creator;
             }
-            $export += [
-                'mine' => $item->creatorid && (int)$item->creatorid === (int)$USER->id,
-                'timecreated' => (int)$item->timecreated,
-                'timemodified' => (int)$item->timemodified,
+            $properties = [
+                config::MINE => $item->creatorid && (int)$item->creatorid === (int)$USER->id,
+                config::TIMECREATED => (int)$item->timecreated,
+                config::TIMEMODIFIED => (int)$item->timemodified,
             ];
+            $export += array_intersect_key($properties, array_flip($visible));
             if (!$active) {
                 $export += [
                     'deleted' => true,

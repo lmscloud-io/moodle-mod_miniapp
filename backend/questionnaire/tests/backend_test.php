@@ -312,6 +312,15 @@ final class backend_test extends \advanced_testcase {
         $this->assertSame('  <b>raw</b> & more ', $save(['raw' => '  <b>raw</b> & more '])['raw']);
         $this->assertSame('   ', $save(['raw' => '   '])['raw']);
         $this->assertArrayNotHasKey('raw', $save(['raw' => '']));
+
+        // A URL of file.php of the activity is stored without the key of the user.
+        $url = \moodle_url::make_file_url('/mod/miniapp/file.php', '/' . $cm->id . '/abc123/user/2/f1')->out(false);
+        $this->assertSame(
+            ['See @@FILEURL@@/user/2/f1', '@@FILEURL@@/user/2/f1'],
+            array_values(array_intersect_key($save(['plain' => 'See ' . $url, 'raw' => $url]), ['plain' => 1, 'raw' => 1]))
+        );
+        $data = json_decode($DB->get_field('miniapp_submission', 'data', ['miniappid' => $miniapp->id]), true);
+        $this->assertSame('@@FILEURL@@/user/2/f1', $data['answers']['raw']);
     }
 
     /**

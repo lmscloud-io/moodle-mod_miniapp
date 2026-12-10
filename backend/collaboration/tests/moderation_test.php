@@ -41,7 +41,7 @@ final class moderation_test extends \advanced_testcase {
     /** @var string The collections of the tests: authors are visible in "notes" and not in "secret" */
     const CONFIG = '{"collections": [
         {"id": "notes", "fields": {"t": {"type": "text"}}, "write": ["participants", "contributors"],
-         "visible": ["t", "author", "creator"]},
+         "visible": ["t", "author", "creator", "mine"]},
         {"id": "secret", "fields": {"t": {"type": "text"}}, "maxitems": 1, "visible": ["t"]}
     ]}';
 
@@ -121,7 +121,7 @@ final class moderation_test extends \advanced_testcase {
         $this->setUser($student);
         $read = $this->ok('read', ['collection' => 'notes', 'since' => 3]);
         $this->assertSame(
-            [['id' => $note['id'], 'collection' => 'notes', 'seq' => 4, 'deleted' => true, 'hidden' => true]],
+            [['id' => $note['id'], 'seq' => 4, 'deleted' => true, 'hidden' => true]],
             $read['items']
         );
 
@@ -196,7 +196,7 @@ final class moderation_test extends \advanced_testcase {
         $this->setUser($moderator);
         $hidden = $this->ok('hide', ['collection' => 'notes', 'id' => $note['id']]);
         $this->assertSame(
-            ['id' => $note['id'], 'collection' => 'notes', 'seq' => 3, 'deleted' => true, 'hidden' => true],
+            ['id' => $note['id'], 'seq' => 3, 'deleted' => true, 'hidden' => true],
             $hidden
         );
         $this->assertSame(['t' => 'a'], $this->ok('unhide', ['collection' => 'notes', 'id' => $note['id']])['values']);

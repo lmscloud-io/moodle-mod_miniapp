@@ -65,7 +65,8 @@ class sync extends external_api {
         $access = new access($cm, $groupid);
         $board = boards::get_board($cm->instance, $groupid);
         if ((int)($board->seq ?? 0) === $since) {
-            $changes = ['seq' => $since, 'locked' => !empty($board->locked), 'items' => [], 'deleted' => [], 'cleared' => []];
+            $changes = ['seq' => $since, 'locked' => !empty($board->locked), 'items' => new \stdClass(),
+                'deleted' => new \stdClass(), 'cleared' => []];
         } else {
             $backend = backend::create($miniapp);
             if (!$backend instanceof backend) {
@@ -73,7 +74,7 @@ class sync extends external_api {
             }
             $changes = $backend->get_changes($cm, $access, $since);
         }
-        return ['result' => json_encode($changes)];
+        return ['result' => json_encode(\mod_miniapp\files::rewrite_urls_in_data($changes, $cm))];
     }
 
     /**

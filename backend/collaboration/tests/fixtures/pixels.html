@@ -48,9 +48,6 @@ const showError = (error) => {
 const keyof = (x, y) => x + ',' + y;
 
 const put = (item) => {
-    if (item.collection !== COLLECTION) {
-        return;
-    }
     // Remove the pixel that the item was before by its id, then set it by its key.
     for (const [key, pixel] of pixels) {
         if (pixel.id === item.id) {
@@ -106,8 +103,8 @@ miniapp.on('changes', ({items, deleted, cleared, locked}) => {
     if (cleared.includes(COLLECTION)) {
         pixels.clear();
     }
-    deleted.forEach(put);
-    items.forEach(put);
+    (deleted[COLLECTION] || []).forEach(put);
+    (items[COLLECTION] || []).forEach(put);
     data.locked = locked;
     render();
 });

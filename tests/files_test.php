@@ -81,6 +81,45 @@ final class files_test extends \advanced_testcase {
         $url = "{$CFG->wwwroot}/mod/miniapp/file.php/{$cm->id}/{$key}/files";
         $this->assertSame(['questions' => [['id' => 'q1', 'image' => $url . '/q1.png', 'max' => 5]], 'none' => null,
             'sound' => $url . '/a.mp3'], $result);
+
+        // A stored URL of a file of the app gets the key of the reader, also one stored with the key of another user.
+        $base = "{$CFG->wwwroot}/mod/miniapp/file.php/{$cm->id}/";
+        $this->assertSame(
+            ['picture' => $base . $key . '/user/3/f1', 'old' => '<img src="' . $base . $key . '/item/5/a.png">'],
+            files::rewrite_urls_in_data(
+                ['picture' => '@@FILEURL@@/user/3/f1', 'old' => '<img src="' . $base . 'otherkey123/item/5/a.png">'],
+                $cm
+            )
+        );
+    }
+
+    /**
+     * A stored value has the placeholder in place of the URL of file.php with a key, for the files of this activity only
+     */
+    public function test_store_urls(): void {
+        global $CFG;
+        $this->resetAfterTest();
+        $course = $this->getDataGenerator()->create_course();
+        $cmid = $this->getDataGenerator()->create_module('miniapp', ['course' => $course->id])->cmid;
+        $othercmid = $this->getDataGenerator()->create_module('miniapp', ['course' => $course->id])->cmid;
+        $cm = get_fast_modinfo($course)->get_cm($cmid);
+        $base = "{$CFG->wwwroot}/mod/miniapp/file.php/{$cmid}/";
+        $other = "{$CFG->wwwroot}/mod/miniapp/file.php/{$othercmid}/abc123/item/1/b.png";
+
+        $this->assertSame(
+            '<img src="@@FILEURL@@/item/5/a.png"> @@FILEURL@@/user/3/f1 @@FILEURL@@/files/c.png ' . $other,
+            files::store_urls('<img src="' . $base . 'abc123/item/5/a.png"> ' . $base . 'XYZ9/user/3/f1 ' . $base
+                . 'abc123/files/c.png ' . $other, $cm)
+        );
+        $this->assertSame(
+            ['a' => ['@@FILEURL@@/item/5/a.png', 5], 'b' => null, 'c' => 'No files'],
+            files::store_urls(['a' => [$base . 'k1/item/5/a.png', 5], 'b' => null, 'c' => 'No files'], $cm)
+        );
+
+        // The URLs that the site makes without slash arguments.
+        $CFG->slasharguments = 0;
+        $url = \moodle_url::make_file_url('/mod/miniapp/file.php', "/{$cmid}/abc123/item/5/a.png")->out(false);
+        $this->assertSame('@@FILEURL@@%2Fitem%2F5%2Fa.png', files::store_urls($url, $cm));
     }
 
     /**

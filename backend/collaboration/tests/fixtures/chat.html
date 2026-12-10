@@ -61,9 +61,6 @@ const call = (action, args) => {
 };
 
 const put = (item) => {
-    if (item.collection !== COLLECTION) {
-        return;
-    }
     if (item.deleted && !item.hidden) {
         items.delete(item.id);
     } else {
@@ -235,8 +232,8 @@ miniapp.on('changes', ({items: changed, deleted, cleared, locked}) => {
     if (cleared.includes(COLLECTION)) {
         items.clear();
     }
-    deleted.forEach(put);
-    changed.forEach(put);
+    (deleted[COLLECTION] || []).forEach(put);
+    (changed[COLLECTION] || []).forEach(put);
     data.locked = locked;
     render();
 });
