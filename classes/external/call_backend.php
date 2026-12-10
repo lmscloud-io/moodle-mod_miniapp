@@ -69,6 +69,7 @@ class call_backend extends external_api {
         );
         [$cm, $context, $miniapp] = helper::validate_cm($cmid);
         require_capability('mod/miniapp:view', $context);
+        backend::check_enabled($miniapp);
         if ($view === constants::VIEW_TEACHER) {
             require_capability('mod/miniapp:viewsubmissions', $context);
         } else if ($view !== constants::VIEW_STUDENT) {

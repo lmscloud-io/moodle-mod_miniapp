@@ -26,6 +26,8 @@
 defined('MOODLE_INTERNAL') || die();
 
 $string['aboutactivity'] = 'About this activity';
+$string['activitybackenddisabled'] = 'This activity does not work at the moment: its backend "{$a}" is disabled on this site.';
+$string['activitybackendmissing'] = 'This activity does not work at the moment: its backend "{$a}" is not installed on this site.';
 $string['aiwarning'] = 'The sections "Content" and "Backend" are meant to be filled in by AI. <a href="{$a}">Download the Mini app skill</a>, give it to your AI assistant and describe the activity you want. The assistant will write up to four texts for you to paste into these fields, and may recommend values for other settings.';
 $string['attemptchanged'] = 'The student changed this attempt. Reload to see the new answers.';
 $string['attemptfinished'] = 'This attempt is already finished.';
@@ -36,10 +38,11 @@ $string['backend_help'] = 'Processes the data that the mini app sends to the ser
 $string['backendactionnotsupported'] = 'The backend does not support the action "{$a}".';
 $string['backendconfig'] = 'Backend configuration';
 $string['backendconfig_help'] = 'Configuration of the backend in JSON format. It is usually created together with the content. Students cannot see it.';
+$string['backenddisabled'] = 'The backend "{$a}" is disabled on this site.';
 $string['backendlocked'] = 'The backend cannot be changed because the activity has user data. To use another backend, duplicate the activity, as the copy has no user data, or reset the course.';
 $string['backendnotavailable'] = 'This backend cannot be used on this site: {$a}';
-$string['backendnotavailablenotice'] = 'The backend of this activity is not available on this site: {$a}';
 $string['backendnotinstalled'] = 'The backend "{$a}" is not installed.';
+$string['backendwarning'] = 'Warning';
 $string['bridgeinvalidjson'] = 'The data of the call is not valid JSON.';
 $string['calendaropen'] = '{$a} opens';
 $string['closebeforeopen'] = 'The closing time must be after the opening time.';
@@ -92,6 +95,7 @@ $string['invalidheight'] = 'Enter auto or a height such as 600px or 80vh.';
 $string['invalidicon'] = 'The icon must be one SVG file.';
 $string['invalidview'] = 'The view must be "student" or "teacher".';
 $string['invalidwidth'] = 'Enter a width such as 100%, 800px or 90vw.';
+$string['managebackends'] = 'Manage backends';
 $string['messageattemptgradedbody'] = 'Your attempt in {$a->name} has been graded: {$a->url}';
 $string['messageattemptgradedhtml'] = 'Your attempt in <a href="{$a->url}">{$a->name}</a> has been graded.';
 $string['messageattemptgradedsubject'] = 'Your attempt in {$a} has been graded';

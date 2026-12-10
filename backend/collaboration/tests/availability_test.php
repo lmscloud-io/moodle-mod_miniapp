@@ -91,7 +91,7 @@ final class availability_test extends \advanced_testcase {
         $PAGE->set_cm($cm);
         $record = $DB->get_record('miniapp', ['id' => $miniapp->id]);
         $data = (new view($record, $cm, constants::VIEW_STUDENT, false))->export_for_template($PAGE->get_renderer('core'));
-        $notice = $data['unavailable'];
+        $notice = $data['warning'];
         $html = $PAGE->get_renderer('core')->render(new view($record, $cm, constants::VIEW_STUDENT, false));
         self::assertSame($notice !== '', str_contains($html, 'alert-warning'));
         if ($notice !== '') {
@@ -146,7 +146,7 @@ final class availability_test extends \advanced_testcase {
 
         // The page renders; only the users who can edit the activity read why the backend is not available.
         $this->setUser($teacher);
-        $this->assertSame(get_string('backendnotavailablenotice', 'mod_miniapp', $reason), self::get_notice($collaboration));
+        $this->assertSame(get_string('backendnotavailable', 'mod_miniapp', $reason), self::get_notice($collaboration));
         $this->assertSame('', self::get_notice($questionnaire));
         $this->setUser($student);
         $this->assertSame('', self::get_notice($collaboration));

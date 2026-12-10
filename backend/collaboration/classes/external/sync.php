@@ -62,6 +62,7 @@ class sync extends external_api {
         );
         [$cm, $context, $miniapp] = \mod_miniapp\external\helper::validate_cm($cmid);
         require_capability('mod/miniapp:view', $context);
+        backend::check_enabled($miniapp);
         $access = new access($cm, $groupid);
         $backend = backend::create($miniapp);
         if (!$backend instanceof backend) {

@@ -65,3 +65,17 @@ Feature: Basic operations with module Mini app
     And I should see "Test module new name"
     And I should not see "Test module name"
     And I should see "Test module description"
+
+  @javascript
+  Scenario: An administrator disables a backend, and its activity shows an error in place of the app
+    Given the following "activities" exist:
+      | activity | name | course | section | backend       | backendconfig     | content     |
+      | miniapp  | Quiz | C1     | 1       | questionnaire | {"questions": []} | <p>Quiz</p> |
+    And I log in as "admin"
+    And I navigate to "Plugins > Activity modules > Mini app > Manage backends" in site administration
+    When I toggle the "Disable Questionnaire" admin switch "off"
+    And I should see "Questionnaire disabled."
+    And I log out
+    And I am on the "Quiz" "miniapp activity" page logged in as "student1"
+    Then I should see "is disabled on this site"
+    And ".mod_miniapp-frame" "css_element" should not exist

@@ -25,11 +25,68 @@ namespace mod_miniapp\plugininfo;
  */
 class miniappbackend extends \core\plugininfo\base {
     /**
-     * Backends can be uninstalled, the activities that use them fall back to the empty backend
+     * Backends can be uninstalled; the activities that use them then show an error in place of the app
      *
      * @return bool
      */
     public function is_uninstall_allowed() {
+        return true;
+    }
+
+    /**
+     * Backends can be disabled on the page "Manage backends"
+     *
+     * @return bool
+     */
+    public static function plugintype_supports_disabling(): bool {
+        return true;
+    }
+
+    /**
+     * The page "Manage backends"
+     *
+     * @return \moodle_url
+     */
+    public static function get_manage_url(): \moodle_url {
+        return new \moodle_url('/admin/settings.php', ['section' => 'modsettingminiapp']);
+    }
+
+    /**
+     * The installed backends that are enabled; all are enabled until an administrator disables them
+     *
+     * @return array name => name
+     */
+    public static function get_enabled_plugins(): array {
+        $enabled = [];
+        foreach (array_keys(\core_plugin_manager::instance()->get_installed_plugins('miniappbackend')) as $name) {
+            if (!get_config('miniappbackend_' . $name, 'disabled')) {
+                $enabled[$name] = $name;
+            }
+        }
+        return $enabled;
+    }
+
+    /**
+     * Enables or disables a backend
+     *
+     * @param string $pluginname name of the backend without the type prefix
+     * @param int $enabled
+     * @return bool whether the state changed
+     */
+    public static function enable_plugin(string $pluginname, int $enabled): bool {
+        $component = 'miniappbackend_' . $pluginname;
+        $old = (bool)get_config($component, 'disabled');
+        $disabled = !$enabled;
+        if ($old === $disabled) {
+            return false;
+        }
+        if ($disabled) {
+            set_config('disabled', 1, $component);
+        } else {
+            unset_config('disabled', $component);
+        }
+        add_to_config_log('disabled', (int)$old, (int)$disabled, $component);
+        \core_plugin_manager::reset_caches();
         return true;
     }
 }

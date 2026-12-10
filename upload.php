@@ -48,6 +48,7 @@ if ($view === constants::VIEW_TEACHER) {
 
 echo $OUTPUT->header();
 try {
+    \mod_miniapp\backend::check_enabled($DB->get_record('miniapp', ['id' => $cm->instance], '*', MUST_EXIST));
     $upload = $_FILES['file'] ?? null;
     $toolarge = new moodle_exception(
         'uploadtoolarge',

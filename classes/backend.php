@@ -79,16 +79,50 @@ class backend {
     }
 
     /**
-     * Installed backend subplugins that this site can run, see get_unavailable_reason()
+     * Installed backend subplugins that are enabled and that this site can run, see get_unavailable_reason()
      *
      * @return array name => display name, sorted by display name
      */
     public static function get_available_backends(): array {
+        $enabled = plugininfo\miniappbackend::get_enabled_plugins();
         return array_filter(
             self::get_installed_backends(),
-            fn(string $name) => ($classname = self::get_class_name($name)) && $classname::get_unavailable_reason() === null,
+            fn(string $name) => isset($enabled[$name]) && ($classname = self::get_class_name($name))
+                && $classname::get_unavailable_reason() === null,
             ARRAY_FILTER_USE_KEY
         );
+    }
+
+    /**
+     * Checks that the backend of an activity is installed and enabled; the activity then works
+     *
+     * An activity without a backend always works. The view page shows the error in place of the app.
+     *
+     * @param \stdClass $miniapp record from the miniapp table
+     * @throws \moodle_exception activitybackendmissing or activitybackenddisabled
+     */
+    public static function check_enabled(\stdClass $miniapp): void {
+        $name = (string)($miniapp->backend ?? '');
+        if ($name === '') {
+            return;
+        }
+        $installed = self::get_installed_backends();
+        if (!isset($installed[$name]) || !self::get_class_name($name)) {
+            throw new \moodle_exception('activitybackendmissing', 'mod_miniapp', '', $name);
+        }
+        if (!isset(plugininfo\miniappbackend::get_enabled_plugins()[$name])) {
+            throw new \moodle_exception('activitybackenddisabled', 'mod_miniapp', '', $installed[$name]);
+        }
+    }
+
+    /**
+     * A warning about the backend on this site, for the page "Manage backends" and for the editors of its activities
+     *
+     * @return string|null null when there is nothing to say; by default the reason that the backend is not available
+     */
+    public static function get_warning(): ?string {
+        $reason = static::get_unavailable_reason();
+        return $reason === null ? null : get_string('backendnotavailable', 'mod_miniapp', $reason);
     }
 
     /**

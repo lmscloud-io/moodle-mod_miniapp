@@ -58,6 +58,14 @@ class view implements \core\output\named_templatable, \renderable {
      * @return array
      */
     public function export_for_template(\renderer_base $output): array {
+        try {
+            backend::check_enabled($this->miniapp);
+        } catch (\moodle_exception $e) {
+            [$about, $completion] = $this->export_about($output);
+            return ['hasinfo' => $about !== '' || $completion !== '', 'hasabout' => $about !== '', 'about' => $about,
+                'completion' => $completion, 'error' => $e->getMessage()];
+        }
+
         $displayconfig = json_decode($this->miniapp->displayconfig ?? '', true) ?: [];
         $width = (string)($displayconfig['width'] ?? '');
         if (!preg_match(constants::WIDTH_REGEX, $width)) {
@@ -136,7 +144,7 @@ class view implements \core\output\named_templatable, \renderable {
             'views' => $views,
             'note' => $note,
             'groupselector' => $groupselector,
-            'unavailable' => $this->get_unavailable_notice($backend),
+            'warning' => $this->get_warning($backend),
             'hascontent' => $hascontent,
             'content' => self::escape_attribute(bridge::inject(files::rewrite_urls($content, $this->cm), $nonce)),
             'config' => self::escape_attribute(json_encode($config)),
@@ -149,17 +157,16 @@ class view implements \core\output\named_templatable, \renderable {
     }
 
     /**
-     * Why the backend of the activity is not available on this site, for the users who can edit the activity
+     * The warning of the backend on this site, see backend::get_warning(), for the users who can edit the activity
      *
      * @param backend $backend
-     * @return string the notice, empty if the backend is available or the user cannot edit the activity
+     * @return string the warning, empty if there is none or the user cannot edit the activity
      */
-    protected function get_unavailable_notice(backend $backend): string {
-        $reason = $backend::get_unavailable_reason();
-        if ($reason === null || !has_capability('moodle/course:manageactivities', $this->cm->context)) {
+    protected function get_warning(backend $backend): string {
+        if (!has_capability('moodle/course:manageactivities', $this->cm->context)) {
             return '';
         }
-        return get_string('backendnotavailablenotice', 'mod_miniapp', $reason);
+        return (string)$backend::get_warning();
     }
 
     /**

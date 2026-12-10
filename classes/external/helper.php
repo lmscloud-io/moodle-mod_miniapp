@@ -117,6 +117,9 @@ class helper {
             throw new \moodle_exception('backendnotinstalled', 'mod_miniapp', '', $backendname);
         }
         if ($backendname !== '' && $backendname !== (string)($moduleinfo->backend ?? '')) {
+            if (!isset(\mod_miniapp\plugininfo\miniappbackend::get_enabled_plugins()[$backendname])) {
+                throw new \moodle_exception('backenddisabled', 'mod_miniapp', '', $backendname);
+            }
             $reason = backend::create((object)['backend' => $backendname])::get_unavailable_reason();
             if ($reason !== null) {
                 throw new \moodle_exception('backendnotavailable', 'mod_miniapp', '', $reason);

@@ -203,6 +203,9 @@ final class sync_test extends \advanced_testcase {
         $this->assertFalse(self::sync($miniapp->cmid, $groupa->id, 0)['locked']);
         $DB->set_field('miniapp', 'timeclose', time() - 1, ['id' => $miniapp->id]);
         $this->assertTrue(self::sync($miniapp->cmid, $groupa->id, 0)['locked']);
+        \mod_miniapp\plugininfo\miniappbackend::enable_plugin('collaboration', 0);
+        $this->assertSame(['exception' => 'activitybackenddisabled'], self::sync($miniapp->cmid, $groupa->id, 0));
+        \mod_miniapp\plugininfo\miniappbackend::enable_plugin('collaboration', 1);
         $this->assertSame(['exception' => 'noboardaccess'], self::sync($miniapp->cmid, $groupb->id, 0));
         $this->assertSame(['exception' => 'noboardaccess'], self::sync($miniapp->cmid, 0, 0));
         $this->setUser($this->getDataGenerator()->create_user());
