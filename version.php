@@ -25,8 +25,8 @@
 defined('MOODLE_INTERNAL') || die();
 
 $plugin->component    = 'mod_miniapp';
-$plugin->release      = '1.0';
-$plugin->version      = 2026121000;
+$plugin->release      = '4.5.0';
+$plugin->version      = 2026121100;
 $plugin->requires     = 2024100700;
 $plugin->supported    = [405, 503];
 $plugin->maturity     = MATURITY_STABLE;

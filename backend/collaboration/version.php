@@ -25,7 +25,6 @@
 defined('MOODLE_INTERNAL') || die();
 
 $plugin->component    = 'miniappbackend_collaboration';
-$plugin->release      = '1.0';
-$plugin->version      = 2026121000;
+$plugin->version      = 2026121100;
 $plugin->requires     = 2024100700;
 $plugin->maturity     = MATURITY_STABLE;
