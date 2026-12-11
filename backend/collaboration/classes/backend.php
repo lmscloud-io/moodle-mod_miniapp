@@ -257,7 +257,7 @@ MD;
     #[\Override]
     public static function get_warning(): ?string {
         if ((int)get_config('tool_realtime', 'version') < realtime::REQUIRED_VERSION) {
-            return get_string('realtimemissing', 'miniappbackend_collaboration', realtime::REQUIRED_VERSION);
+            return get_string('realtimemissing', 'miniappbackend_collaboration', realtime::REQUIRED_RELEASE);
         }
         if (!realtime::is_set_up()) {
             return get_string('realtimedisabled', 'miniappbackend_collaboration');

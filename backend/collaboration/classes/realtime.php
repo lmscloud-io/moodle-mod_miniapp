@@ -37,8 +37,11 @@ class realtime {
     /** @var string Area of the channels */
     public const AREA = 'board';
 
-    /** @var int The version of tool_realtime with the subscription after the page has loaded, which the pages need */
-    public const REQUIRED_VERSION = 2026121000;
+    /** @var int The version of tool_realtime 2.2.0, with the subscription after the page has loaded, which the pages need */
+    public const REQUIRED_VERSION = 2026121100;
+
+    /** @var string The release of REQUIRED_VERSION, for the warning to admins */
+    public const REQUIRED_RELEASE = '2.2.0';
 
     /**
      * Whether the site has tool_realtime REQUIRED_VERSION or later, with a plugin that is set up
