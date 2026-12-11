@@ -31,6 +31,9 @@
 
 import {getString} from 'core/str';
 
+// The most characters of the text that the app shows in the recording dialog.
+const MAX_PROMPT = 300;
+
 /**
  * Connect the mini app in the frame to the backend's page module.
  *
@@ -112,6 +115,7 @@ export const init = (frameid, pagemodule) => {
                 video: message.video === true,
                 maxbytes: Math.min(positive(message.maxbytes) || config.uploadlimit, config.uploadlimit),
                 maxseconds: positive(message.maxseconds),
+                prompt: typeof message.prompt === 'string' ? [...message.prompt.trim()].slice(0, MAX_PROMPT).join('') : '',
             }))
             .then((result) => {
                 recording = false;

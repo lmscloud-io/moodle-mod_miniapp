@@ -241,6 +241,8 @@
          * @param {boolean} [options.video] Whether to record video with the audio
          * @param {number} [options.maxseconds] Stop the recording after this many seconds
          * @param {number} [options.maxbytes] Stop the recording before it gets larger, within the limit of uploads
+         * @param {string} [options.prompt] Plain text that the dialog shows above the recorder, such as the question to
+         *     answer, at most 300 characters
          * @param {Function} [options.onprogress] Called with the bytes sent and the size of the upload as it goes
          * @returns {Promise} Resolved with the file as upload() gives it, or null if the user closes the dialog
          *     without a recording or the dialog is already open; rejected with an Error with its message, for example
@@ -255,7 +257,8 @@
             const id = nextid++;
             pending.set(id, {resolve, reject, onprogress});
             const message = {type: 'record', id, video: option('video') === true,
-                maxseconds: Number(option('maxseconds')) || 0, maxbytes: Number(option('maxbytes')) || 0};
+                maxseconds: Number(option('maxseconds')) || 0, maxbytes: Number(option('maxbytes')) || 0,
+                prompt: typeof option('prompt') === 'string' ? option('prompt') : ''};
             if (port) {
                 port.postMessage(message);
             } else {

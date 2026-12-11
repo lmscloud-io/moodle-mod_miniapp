@@ -197,7 +197,7 @@ or `["*"]`. `maxfiles` is from 1 to 20, 1 by default; `maxbytes` is the size of 
 default. A file field cannot be a key field, nor in the log.
 
 - Upload each file with `miniapp.upload(file, {filename, onprogress})`, or record with `miniapp.record({video,
-  maxseconds, maxbytes, onprogress})`, and write the field as the list of its files: the uploads as they returned, and
+  prompt, maxseconds, maxbytes, onprogress})`, and write the field as the list of its files: the uploads as they returned, and
   the files to keep as the item gave them, `{"filename", "filesize", "mimetype", "url"}`. A file left out is deleted;
   an empty list or null removes them all.
 - `userquota` is the size of the files of each user in the activity, in bytes, 100 MB by default, at most 1 GB. The

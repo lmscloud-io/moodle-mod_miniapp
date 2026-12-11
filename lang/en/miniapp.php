@@ -184,6 +184,7 @@ $string['recordtime'] = 'Recording time';
 $string['recordtoolarge'] = 'The recording is too large to upload. Record a shorter one.';
 $string['recordtryagain'] = 'Try again';
 $string['recordunsupported'] = 'This browser cannot record audio or video.';
+$string['recordupto'] = 'Up to {$a}';
 $string['recorduse'] = 'Use this recording';
 $string['recordvideo'] = 'Record video';
 $string['resetsubmissions'] = 'Delete all submissions and grades';

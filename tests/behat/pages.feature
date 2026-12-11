@@ -209,3 +209,15 @@ Feature: Teachers and students open the Mini app pages without errors
     And I reload the page
     And I switch to "mod_miniapp-frame" class iframe
     And I should see "First dark, now dark, scheme dark"
+
+  @javascript
+  Scenario: The recording dialog shows the text of the app as plain text
+    Given the following "activities" exist:
+      | activity | name  | course | section | backend       | backendconfig                                                                                                         | content                                                                                                                                                                                             |
+      | miniapp  | Clips | C1     | 1       | collaboration | {"collections": [{"id": "clips", "fields": {"clip": {"type": "file", "accept": ["web_audio"]}}, "visible": ["clip"]}]} | <button id="rec">Record</button><script>document.getElementById('rec').addEventListener('click', () => miniapp.record({prompt: '<b>Say</b> hello to the class', maxseconds: 30}).catch(() => null));</script> |
+    When I am on the "Clips" "miniapp activity" page logged in as "student1"
+    And I switch to "mod_miniapp-frame" class iframe
+    And I press "Record"
+    And I switch to the main frame
+    Then I should see "<b>Say</b> hello to the class" in the "Record audio" "dialogue"
+    And "b" "css_element" should not exist in the "Record audio" "dialogue"

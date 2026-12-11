@@ -57,6 +57,16 @@ const CONSTRAINTS = {
 // The recorder hands over a piece of the recording every second, so the size is known while it records.
 const SLICE = 1000;
 
+// The meter of the microphone shows the loudness as bars, the newest on the right, with a new bar every 50 ms.
+const BARS = 48;
+const BAR_INTERVAL = 50;
+// Speech has a root mean square of about 0.05 to 0.25, which fills the meter.
+const LOUDNESS_SCALE = 4;
+
+// The buttons of the dialog, the last ones in its footer.
+const ACTIONS = ['start', 'stop', 'retry', 'again', 'use'];
+const FOOTER_ACTIONS = ['retry', 'again', 'use'];
+
 /**
  * Format a duration as minutes and seconds.
  *
@@ -100,22 +110,30 @@ const errorMessage = (error, kind) => {
  * @param {boolean} options.video Whether to record video with the audio
  * @param {number} options.maxbytes The largest size of the recording in bytes
  * @param {number} options.maxseconds The longest duration of the recording, 0 for no limit
+ * @param {string} options.prompt Plain text of the app for the user, such as the question to answer, or empty
  * @returns {Promise<Object|null>} The recording that the user keeps, {blob, filename}, or null if they close the dialog
  *     without one
  */
-export const record = async({video, maxbytes, maxseconds}) => {
+export const record = async({video, maxbytes, maxseconds, prompt}) => {
     const kind = video ? 'video' : 'audio';
+    const maxtime = maxseconds > 0 ? formatTime(maxseconds * 1000) : '';
+    const [body, footer] = await Promise.all([
+        Templates.render('mod_miniapp/recorder', {video, prompt, maxtime}),
+        Templates.render('mod_miniapp/recorder_footer', {}),
+    ]);
     const modal = await Modal.create({
         title: getString('record' + kind, 'mod_miniapp'),
-        body: await Templates.render('mod_miniapp/recorder', {video}),
+        body,
+        footer,
         large: video,
         removeOnClose: true,
     });
     const root = modal.getRoot()[0];
     const region = (name) => root.querySelector(`[data-region="${name}"]`);
     const button = (action) => root.querySelector(`[data-action="${action}"]`);
-    const [loading, preview, playback, timer, dot, time, message] =
-        ['loading', 'preview', 'playback', 'timer', 'dot', 'time', 'message'].map(region);
+    const [loading, preview, playback, meter, message, controls, hint, timer, dot, time, progress, bar] =
+        ['loading', 'preview', 'playback', 'meter', 'message', 'controls', 'hint', 'timer', 'dot', 'time', 'progress',
+            'bar'].map(region);
 
     // A recorder that hands over its data only when it stops gets an estimate of the size from the bit rate.
     const bytesPerSecond = Object.values(OPTIONS[kind]).reduce((sum, bits) => sum + bits, 0) / 8;
@@ -136,10 +154,17 @@ export const record = async({video, maxbytes, maxseconds}) => {
     let ticker = null;
     let closed = false;
 
+    // The start and stop buttons are in the body, under the meter or the camera; the others in the footer.
     const showButtons = (...actions) => {
-        ['retry', 'start', 'stop', 'again', 'use'].forEach((action) => {
+        ACTIONS.forEach((action) => {
             button(action).hidden = !actions.includes(action);
         });
+        controls.hidden = !actions.includes('start') && !actions.includes('stop');
+        if (actions.some((action) => FOOTER_ACTIONS.includes(action))) {
+            modal.showFooter();
+        } else {
+            modal.hideFooter();
+        }
         if (actions.length) {
             button(actions[actions.length - 1]).focus();
         }
@@ -148,9 +173,90 @@ export const record = async({video, maxbytes, maxseconds}) => {
         message.textContent = text;
         message.hidden = !text;
     };
+
+    // The meter of the microphone, for audio: the user sees that the microphone hears them before and while they
+    // record. Without the Web Audio API, or while the browser keeps the audio suspended, the bars stay low.
+    let audioContext = null;
+    let analyser = null;
+    let samples = null;
+    let levels = [];
+    let meterTimer = null;
+    let meterColour = '';
+    const listen = () => {
+        analyser = null;
+        if (!meter || !window.AudioContext) {
+            return;
+        }
+        try {
+            audioContext = audioContext || new AudioContext();
+            analyser = audioContext.createAnalyser();
+            analyser.fftSize = 1024;
+            audioContext.createMediaStreamSource(stream).connect(analyser);
+            samples = new Uint8Array(analyser.fftSize);
+        } catch (error) {
+            analyser = null;
+        }
+    };
+    const drawMeter = () => {
+        const ratio = window.devicePixelRatio || 1;
+        const width = meter.clientWidth;
+        const height = meter.clientHeight;
+        if (!width || !height) {
+            return;
+        }
+        if (meter.width !== Math.round(width * ratio) || meter.height !== Math.round(height * ratio)) {
+            meter.width = Math.round(width * ratio);
+            meter.height = Math.round(height * ratio);
+        }
+        const context = meter.getContext('2d');
+        context.setTransform(ratio, 0, 0, ratio, 0, 0);
+        context.clearRect(0, 0, width, height);
+        context.fillStyle = meterColour;
+        const step = width / BARS;
+        const barWidth = Math.max(2, step / 2);
+        context.beginPath();
+        levels.forEach((level, index) => {
+            const barHeight = Math.max(barWidth, level * height);
+            const x = index * step + (step - barWidth) / 2;
+            const y = (height - barHeight) / 2;
+            if (context.roundRect) {
+                context.roundRect(x, y, barWidth, barHeight, barWidth / 2);
+            } else {
+                context.rect(x, y, barWidth, barHeight);
+            }
+        });
+        context.fill();
+    };
+    const measure = () => {
+        analyser.getByteTimeDomainData(samples);
+        const sum = samples.reduce((total, value) => total + ((value - 128) / 128) ** 2, 0);
+        levels.push(Math.min(1, Math.sqrt(sum / samples.length) * LOUDNESS_SCALE));
+        levels.shift();
+        drawMeter();
+    };
+    // Shows the meter, in red while recording, or hides it without a state.
+    const showMeter = (state) => {
+        clearInterval(meterTimer);
+        if (!meter) {
+            return;
+        }
+        meter.hidden = !analyser || !state;
+        if (meter.hidden) {
+            return;
+        }
+        meter.classList.toggle('text-danger', state === 'recording');
+        meter.classList.toggle('text-muted', state !== 'recording');
+        meterColour = getComputedStyle(meter).color;
+        audioContext.resume().catch(() => null);
+        levels = new Array(BARS).fill(0);
+        drawMeter();
+        meterTimer = setInterval(measure, BAR_INTERVAL);
+    };
+
     const fail = async(error) => {
         const text = await errorMessage(error, kind);
         if (!closed) {
+            showMeter(null);
             showMessage(text);
             showButtons('retry');
         }
@@ -170,21 +276,27 @@ export const record = async({video, maxbytes, maxseconds}) => {
         }
     };
 
-    // Ready to record: the preview of the camera and the start button.
+    // Ready to record: the meter of the microphone or the preview of the camera, and the start button.
     const ready = () => {
         clearPlayback();
         showMessage('');
         recording = null;
         timer.hidden = true;
+        if (hint) {
+            hint.hidden = false;
+            progress.hidden = true;
+        }
         if (preview) {
             preview.srcObject = stream;
             preview.hidden = false;
         }
+        showMeter('ready');
         showButtons('start');
     };
 
     const connect = () => {
         stopStream();
+        showMeter(null);
         showMessage('');
         showButtons();
         if (!navigator.mediaDevices || !window.MediaRecorder) {
@@ -199,6 +311,7 @@ export const record = async({video, maxbytes, maxseconds}) => {
             if (closed) {
                 stopStream();
             } else {
+                listen();
                 ready();
             }
             return null;
@@ -228,7 +341,10 @@ export const record = async({video, maxbytes, maxseconds}) => {
 
     const tick = () => {
         const elapsed = Date.now() - started;
-        time.textContent = formatTime(elapsed) + (maxseconds > 0 ? ' / ' + formatTime(maxseconds * 1000) : '');
+        time.textContent = formatTime(elapsed) + (maxtime ? ' / ' + maxtime : '');
+        if (bar) {
+            bar.style.width = Math.min(100, elapsed / maxseconds / 10) + '%';
+        }
         if (maxseconds > 0 && elapsed >= maxseconds * 1000) {
             stop();
         } else if (full()) {
@@ -268,6 +384,7 @@ export const record = async({video, maxbytes, maxseconds}) => {
             if (closed) {
                 return;
             }
+            showMeter(null);
             if (preview) {
                 preview.hidden = true;
             }
@@ -289,10 +406,15 @@ export const record = async({video, maxbytes, maxseconds}) => {
         });
         recorder.start(SLICE);
         started = Date.now();
+        if (hint) {
+            hint.hidden = true;
+            progress.hidden = false;
+        }
         tick();
         ticker = setInterval(tick, 250);
         timer.hidden = false;
         dot.hidden = false;
+        showMeter('recording');
         showButtons('stop');
     };
 
@@ -317,8 +439,12 @@ export const record = async({video, maxbytes, maxseconds}) => {
         modal.getRoot().on(ModalEvents.hidden, () => {
             closed = true;
             stop();
+            showMeter(null);
             stopStream();
             clearPlayback();
+            if (audioContext) {
+                audioContext.close().catch(() => null);
+            }
             resolve(kept);
         });
         modal.show();

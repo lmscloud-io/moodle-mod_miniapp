@@ -22,13 +22,20 @@
 
     Context variables required for this template:
     * video - whether the recording has video
+    * prompt - plain text of the app for the user, such as the question to answer, or empty
+    * maxtime - the longest duration of the recording as minutes and seconds, or empty without a limit
 
     Example context (json):
     {
-        "video": true
+        "video": false,
+        "prompt": "What would you take to a desert island? Answer in up to 30 seconds.",
+        "maxtime": "0:30"
     }
 }}
 <div class="mod_miniapp-recorder">
+    {{#prompt}}
+    <p class="mod_miniapp-recorder-prompt" dir="auto">{{prompt}}</p>
+    {{/prompt}}
     {{! Display utilities would show the parts that the module hides with the hidden attribute. }}
     <div data-region="loading" class="text-center my-3">{{> core/loading }}</div>
     {{#video}}
@@ -36,18 +43,30 @@
     <video data-region="playback" class="w-100 rounded bg-dark align-top" controls playsinline hidden></video>
     {{/video}}
     {{^video}}
+    <canvas data-region="meter" class="mod_miniapp-recorder-meter text-muted" aria-hidden="true" hidden></canvas>
     <audio data-region="playback" class="w-100 align-top" controls hidden></audio>
     {{/video}}
-    <div data-region="timer" class="my-2" hidden>
-        <span data-region="dot" class="spinner-grow spinner-grow-sm text-danger align-middle me-2" aria-hidden="true" hidden></span>
-        <span data-region="time" class="align-middle" role="timer" aria-label="{{#str}}recordtime, mod_miniapp{{/str}}">0:00</span>
-    </div>
     <div data-region="message" class="alert alert-warning my-2" role="alert" hidden></div>
-    <div class="d-flex flex-wrap justify-content-end gap-2 mt-3">
-        <button type="button" class="btn btn-primary" data-action="retry" hidden>{{#str}}recordtryagain, mod_miniapp{{/str}}</button>
-        <button type="button" class="btn btn-primary" data-action="start" hidden>{{#str}}recordstart, mod_miniapp{{/str}}</button>
-        <button type="button" class="btn btn-danger" data-action="stop" hidden>{{#str}}recordstop, mod_miniapp{{/str}}</button>
-        <button type="button" class="btn btn-secondary" data-action="again" hidden>{{#str}}recordagain, mod_miniapp{{/str}}</button>
-        <button type="button" class="btn btn-primary" data-action="use" hidden>{{#str}}recorduse, mod_miniapp{{/str}}</button>
+    <div data-region="controls" class="mod_miniapp-recorder-controls" hidden>
+        <button type="button" class="btn mod_miniapp-recorder-button" data-action="start" hidden>
+            <span class="mod_miniapp-recorder-shape" aria-hidden="true"></span>
+            {{#str}}recordstart, mod_miniapp{{/str}}
+        </button>
+        <button type="button" class="btn mod_miniapp-recorder-button" data-action="stop" hidden>
+            <span class="mod_miniapp-recorder-shape" aria-hidden="true"></span>
+            {{#str}}recordstop, mod_miniapp{{/str}}
+        </button>
+        {{#maxtime}}
+        <div data-region="hint" class="small text-muted">{{#str}}recordupto, mod_miniapp, {{maxtime}}{{/str}}</div>
+        {{/maxtime}}
+        <div data-region="timer" class="small" hidden>
+            <span data-region="dot" class="spinner-grow spinner-grow-sm text-danger align-middle me-2" aria-hidden="true" hidden></span>
+            <span data-region="time" class="align-middle" role="timer" aria-label="{{#str}}recordtime, mod_miniapp{{/str}}">0:00</span>
+        </div>
+        {{#maxtime}}
+        <div data-region="progress" class="progress mod_miniapp-recorder-progress" aria-hidden="true" hidden>
+            <div data-region="bar" class="progress-bar bg-danger"></div>
+        </div>
+        {{/maxtime}}
     </div>
 </div>
