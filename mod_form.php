@@ -54,7 +54,9 @@ class mod_miniapp_mod_form extends moodleform_mod {
         $mform->setExpanded('contentsection');
 
         $skillurl = new moodle_url('/mod/miniapp/skill.php');
-        $mform->addElement('html', $OUTPUT->notification(get_string('aiwarning', 'miniapp', $skillurl->out()), 'warning', false));
+        $warning = html_writer::tag('p', get_string('aiwarning', 'miniapp', $skillurl->out()))
+            . html_writer::tag('p', get_string('aiwarningresult', 'miniapp'), ['class' => 'mb-0']);
+        $mform->addElement('html', $OUTPUT->notification($warning, 'warning', false));
 
         $textareaattributes = ['rows' => 5, 'cols' => 80, 'spellcheck' => 'false'];
 

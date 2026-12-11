@@ -26,6 +26,7 @@ Feature: Teachers and students open the Mini app pages without errors
     And I am on "Course 1" course homepage with editing mode on
     When I add a "Mini app" to section 1 using the activity chooser
     Then I should see "meant to be filled in by AI"
+    And I should see "tell you which backend to select"
     And following "Download the Mini app skill" should download a file that:
       | Contains text | Building Moodle mini apps |
       | Contains text | Questionnaire             |
