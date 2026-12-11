@@ -1,0 +1,67 @@
+# camp listing manifest — descriptive content for your plugin's page.
+# Edit freely and commit; camp ingests this file at each tagged release.
+# Schema: https://camp-registry.org/schema/listing.schema.json
+name: Mini app
+summary: Vibe-code your own activity. An AI assistant writes a quiz, game, poll or simulation, and Moodle runs it in a sandbox, with grades, completion and groups.
+category: Activities
+description: |
+  Mini app is an activity whose content is a small web app, such as a quiz, a game, a poll, a chart
+  or a simulation, that an AI assistant writes from the teacher's description. The activity supports
+  completion on submission, automatic and manual grading, and group mode.
+
+  - **Flexible and safe**: the app runs in a sandboxed frame with its own origin, so it cannot read
+    the Moodle page, its cookies or its sesskey. There is no XSS or HTML injection on the site, and
+    it works even with "Content cleaning everywhere" (`$CFG->forceclean`).
+  - **Recordings and photos**: an app can ask students for an audio or video recording, or for a
+    photo from the camera.
+  - **Three ways to make one**: download the skill from the activity form and paste what your AI
+    assistant writes, let the assistant create the activity through web services, or use the
+    [AI agent](https://lmscloud.io/products/ai-agent), which already has the skill.
+
+  ## Backends
+
+  The app sends data to the server only through the activity's backend, a subplugin that checks the
+  data and records the responses, grades and completion:
+
+  - **Questionnaire** stores the answers to quizzes, polls and feedback forms, and grades them
+    automatically or by hand. Students work and submit independently. Only aggregated statistics
+    from all students can be shared, such as the results of a vote.
+  - **Collaboration** keeps a shared board for each group, where students write together and see
+    each other's changes live: a chat, a brainstorm wall, a pixel board or a wiki. Teachers can hide
+    items, lock the board and grade each student by hand. Live updates need
+    [Real time events](https://marketplace.moodle.com/plugins/tool_realtime); without it, students
+    refresh the board to see the changes.
+
+  The [AI agent demo sites](https://demo.lmscloud.io/) have a course with all the examples. The
+  [README](https://github.com/lmscloud-io/moodle-mod_miniapp#readme) shows the prompt behind each
+  screenshot.
+labels:
+  # Required disclosure labels — pick all that apply (RFC §4.7):
+  #   fully-free | freemium | paid-service | external-account
+  #   donation-supported | commercial-support-available
+  - fully-free
+screenshots:
+  - path: .camp/screenshots/flags.png
+    caption: A flag quiz with look-alike flags, drawn by the AI assistant and graded automatically.
+  - path: .camp/screenshots/animals-result.png
+    caption: A drag-and-drop game that sorts 12 animals into mammals, birds, reptiles and fish.
+  - path: .camp/screenshots/words.png
+    caption: Everyone's one-word answers about today's lesson, as a word cloud.
+  - path: .camp/screenshots/vote.png
+    caption: A vote on the class trip. The teacher sees who voted for what and who hasn't voted yet.
+  - path: .camp/screenshots/detective-teacher.png
+    caption: The teacher marks an open answer with a rubric and a comment.
+  - path: .camp/screenshots/cannon.png
+    caption: A physics simulation. Students set the angle and the speed of a cannon to hit the target.
+  - path: .camp/screenshots/wall.png
+    caption: A brainstorm wall. Students post sticky notes that everyone sees as they appear.
+  - path: .camp/screenshots/checkin.png
+    caption: A morning check-in. Students drag their picture to how they feel today.
+  - path: .camp/screenshots/tictactoe.png
+    caption: A tic-tac-toe arena. Students play a random opponent and watch the other games.
+  - path: .camp/screenshots/voices.png
+    caption: A voice discussion. Students answer with a voice message, shown as a chat with waveforms.
+links:
+  docs: https://github.com/lmscloud-io/moodle-mod_miniapp#readme
+  issues: https://github.com/lmscloud-io/moodle-mod_miniapp/issues
+  changelog: https://github.com/lmscloud-io/moodle-mod_miniapp/blob/HEAD/CHANGELOG.md
