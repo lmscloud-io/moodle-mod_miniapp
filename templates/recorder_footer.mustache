@@ -20,10 +20,18 @@
     Footer of the dialog in which the page records audio or video for the mini app, see mod_miniapp/recorder.
     The module shows the buttons that apply.
 
+    Context variables required for this template:
+    * photo - whether the dialog takes a photo
+
     Example context (json):
     {
+        "photo": false
     }
 }}
 <button type="button" class="btn btn-primary" data-action="retry" hidden>{{#str}}recordtryagain, mod_miniapp{{/str}}</button>
-<button type="button" class="btn btn-secondary" data-action="again" hidden>{{#str}}recordagain, mod_miniapp{{/str}}</button>
-<button type="button" class="btn btn-primary" data-action="use" hidden>{{#str}}recorduse, mod_miniapp{{/str}}</button>
+<button type="button" class="btn btn-secondary" data-action="again" hidden>
+    {{#photo}}{{#str}}recordtakeagain, mod_miniapp{{/str}}{{/photo}}{{^photo}}{{#str}}recordagain, mod_miniapp{{/str}}{{/photo}}
+</button>
+<button type="button" class="btn btn-primary" data-action="use" hidden>
+    {{#photo}}{{#str}}recordusephoto, mod_miniapp{{/str}}{{/photo}}{{^photo}}{{#str}}recorduse, mod_miniapp{{/str}}{{/photo}}
+</button>

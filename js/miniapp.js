@@ -160,6 +160,24 @@
         setTimeout(connect, 250);
     };
 
+    // Asks the page to open its dialog for a recording or a photo, see record() and photo().
+    const capture = (options, fields) => new Promise((resolve, reject) => {
+        if (failed) {
+            throw failed;
+        }
+        const option = (name) => (options ? options[name] : undefined);
+        const onprogress = typeof option('onprogress') === 'function' ? option('onprogress') : null;
+        const id = nextid++;
+        pending.set(id, {resolve, reject, onprogress});
+        const message = {type: 'record', id, ...fields(option),
+            prompt: typeof option('prompt') === 'string' ? option('prompt') : ''};
+        if (port) {
+            port.postMessage(message);
+        } else {
+            waiting.push(message);
+        }
+    });
+
     window.miniapp = Object.freeze({
         /**
          * Wait until the app is connected to the page and get the initial data of the backend.
@@ -248,23 +266,24 @@
          *     without a recording or the dialog is already open; rejected with an Error with its message, for example
          *     when the upload fails
          */
-        record: (options) => new Promise((resolve, reject) => {
-            if (failed) {
-                throw failed;
-            }
-            const option = (name) => (options ? options[name] : undefined);
-            const onprogress = typeof option('onprogress') === 'function' ? option('onprogress') : null;
-            const id = nextid++;
-            pending.set(id, {resolve, reject, onprogress});
-            const message = {type: 'record', id, video: option('video') === true,
-                maxseconds: Number(option('maxseconds')) || 0, maxbytes: Number(option('maxbytes')) || 0,
-                prompt: typeof option('prompt') === 'string' ? option('prompt') : ''};
-            if (port) {
-                port.postMessage(message);
-            } else {
-                waiting.push(message);
-            }
-        }),
+        record: (options) => capture(options, (option) => ({video: option('video') === true,
+            maxseconds: Number(option('maxseconds')) || 0, maxbytes: Number(option('maxbytes')) || 0})),
+
+        /**
+         * Let the user take a photo with the camera in a dialog of the page, and upload it.
+         *
+         * The frame cannot use the camera: the page asks the browser for it. The photo is a JPEG image of at most
+         * 1600 pixels on its longest side.
+         *
+         * @param {Object} [options]
+         * @param {string} [options.prompt] Plain text that the dialog shows above the camera, such as what to take a
+         *     photo of, at most 300 characters
+         * @param {Function} [options.onprogress] Called with the bytes sent and the size of the upload as it goes
+         * @returns {Promise} Resolved with the file as upload() gives it, or null if the user closes the dialog
+         *     without a photo or the dialog is already open; rejected with an Error with its message, for example
+         *     when the upload fails
+         */
+        photo: (options) => capture(options, () => ({photo: true})),
 
         /**
          * Receive the messages that the page posts to the app, for example updates in the teacher view.

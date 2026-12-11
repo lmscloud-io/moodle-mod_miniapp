@@ -110,11 +110,15 @@ export const init = (frameid, pagemodule) => {
         }
         recording = true;
         const positive = (value) => (Number.isFinite(value) && value > 0 ? value : 0);
+        let kind = message.video === true ? 'video' : 'audio';
+        if (message.photo === true) {
+            kind = 'photo';
+        }
         import('mod_miniapp/recorder')
             .then((recorder) => recorder.record({
-                video: message.video === true,
+                kind,
                 maxbytes: Math.min(positive(message.maxbytes) || config.uploadlimit, config.uploadlimit),
-                maxseconds: positive(message.maxseconds),
+                maxseconds: message.photo === true ? 0 : positive(message.maxseconds),
                 prompt: typeof message.prompt === 'string' ? [...message.prompt.trim()].slice(0, MAX_PROMPT).join('') : '',
             }))
             .then((result) => {

@@ -196,10 +196,10 @@ that is later, and after each unlock: use it for a board that closes after a les
 or `["*"]`. `maxfiles` is from 1 to 20, 1 by default; `maxbytes` is the size of each file, the course limit by
 default. A file field cannot be a key field, nor in the log.
 
-- Upload each file with `miniapp.upload(file, {filename, onprogress})`, or record with `miniapp.record({video,
-  prompt, maxseconds, maxbytes, onprogress})`, and write the field as the list of its files: the uploads as they returned, and
-  the files to keep as the item gave them, `{"filename", "filesize", "mimetype", "url"}`. A file left out is deleted;
-  an empty list or null removes them all.
+- Upload each file with `miniapp.upload(file, {filename, onprogress})`, record with `miniapp.record({video, prompt,
+  maxseconds, maxbytes, onprogress})`, or take a photo with `miniapp.photo({prompt, onprogress})`, and write the field
+  as the list of its files: the uploads as they returned, and the files to keep as the item gave them, `{"filename",
+  "filesize", "mimetype", "url"}`. A file left out is deleted; an empty list or null removes them all.
 - `userquota` is the size of the files of each user in the activity, in bytes, 100 MB by default, at most 1 GB. The
   files of deleted and hidden items count until they are deleted after 30 days.
 - Resize photos before uploading them: draw the photo on a canvas with its longest side at most 1600 px, and upload

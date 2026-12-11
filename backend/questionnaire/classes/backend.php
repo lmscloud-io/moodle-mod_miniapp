@@ -182,10 +182,13 @@ Calls:
   uploads with `onprogress(loaded, total)`.
 - Resize a photo before uploading it: draw it on a canvas with its longest side at most 1600 px, cropped if the student
   wants, and upload `canvas.toBlob(callback, "image/jpeg", 0.85)` with a name ending in `.jpg`.
-- To record, call `miniapp.record({video, prompt, maxseconds, maxbytes: question.maxbytes, onprogress})` from a button: the page
-  opens a dialog in which the student records, plays the recording back, and keeps it or records again. It returns the
-  upload as `upload()` does, or null when the student closes the dialog without a recording. Audio comes as `.m4a` or
-  `.ogg`, video as `.webm` or `.mp4`.
+- To record, call `miniapp.record({video, prompt, maxseconds, maxbytes: question.maxbytes, onprogress})` from a
+  button: the page opens a dialog in which the student records, plays the recording back, and keeps it or records
+  again. It returns the upload as `upload()` does, or null when the student closes the dialog without a recording.
+  Audio comes as `.m4a` or `.ogg`, video as `.webm` or `.mp4`.
+- To take a photo with the camera, call `miniapp.photo({prompt, onprogress})` from a button: the page opens a dialog
+  in which the student takes the photo, and keeps it or takes it again. It returns the upload as `record()` does, a
+  `.jpg` image of at most 1600 px.
 - Show an image with `<img/>`, audio with `<audio controls></audio>` and video with `<video controls></video>`, with the
   `url` as `src`, and any other file as a link to its `url`.
 

@@ -52,9 +52,20 @@
     margin-top: 1rem;
 }
 
-.mod_miniapp-recorder video {
+.mod_miniapp-recorder video,
+.mod_miniapp-recorder img {
     max-height: 55vh;
     object-fit: contain;
+}
+
+.mod_miniapp-recorder .mod_miniapp-recorder-mirrored {
+    transform: scaleX(-1);
+}
+
+.mod_miniapp-recorder .mod_miniapp-recorder-mirror {
+    width: fit-content;
+    margin-top: 0.5rem;
+    margin-inline-start: auto;
 }
 
 .mod_miniapp-recorder .mod_miniapp-recorder-button {
@@ -82,6 +93,14 @@
     left: 0.25rem;
     border-radius: 50%;
     background-color: var(--bs-danger, #ca3120);
+}
+
+.mod_miniapp-recorder-shutter .mod_miniapp-recorder-shape {
+    border-color: var(--bs-primary, #0f6cbf);
+}
+
+.mod_miniapp-recorder-shutter .mod_miniapp-recorder-shape::after {
+    background-color: var(--bs-primary, #0f6cbf);
 }
 
 .mod_miniapp-recorder-button[data-action="stop"] .mod_miniapp-recorder-shape::after {

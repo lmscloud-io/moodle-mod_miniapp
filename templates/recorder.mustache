@@ -17,17 +17,23 @@
 {{!
     @template mod_miniapp/recorder
 
-    Body of the dialog in which the page records audio or video for the mini app, see mod_miniapp/recorder.
-    The module shows and hides the parts.
+    Body of the dialog in which the page records audio or video, or takes a photo, for the mini app, see
+    mod_miniapp/recorder. The module shows and hides the parts.
 
     Context variables required for this template:
+    * audio - whether the recording is audio only
+    * camera - whether the dialog shows the camera, for a video or a photo
     * video - whether the recording has video
+    * photo - whether the dialog takes a photo
     * prompt - plain text of the app for the user, such as the question to answer, or empty
     * maxtime - the longest duration of the recording as minutes and seconds, or empty without a limit
 
     Example context (json):
     {
+        "audio": true,
+        "camera": false,
         "video": false,
+        "photo": false,
         "prompt": "What would you take to a desert island? Answer in up to 30 seconds.",
         "maxtime": "0:30"
     }
@@ -38,20 +44,37 @@
     {{/prompt}}
     {{! Display utilities would show the parts that the module hides with the hidden attribute. }}
     <div data-region="loading" class="text-center my-3">{{> core/loading }}</div>
-    {{#video}}
+    {{#camera}}
     <video data-region="preview" class="w-100 rounded bg-dark align-top" muted autoplay playsinline hidden></video>
+    <div data-region="mirror" class="form-check small mod_miniapp-recorder-mirror" hidden>
+        <input type="checkbox" class="form-check-input" id="{{uniqid}}-mirror">
+        <label class="form-check-label" for="{{uniqid}}-mirror">{{#str}}recordmirror, mod_miniapp{{/str}}</label>
+    </div>
+    {{/camera}}
+    {{#video}}
     <video data-region="playback" class="w-100 rounded bg-dark align-top" controls playsinline hidden></video>
     {{/video}}
-    {{^video}}
+    {{#photo}}
+    <img data-region="playback" class="w-100 rounded bg-dark align-top" alt="{{#str}}recordphotoalt, mod_miniapp{{/str}}" hidden>
+    {{/photo}}
+    {{#audio}}
     <canvas data-region="meter" class="mod_miniapp-recorder-meter text-muted" aria-hidden="true" hidden></canvas>
     <audio data-region="playback" class="w-100 align-top" controls hidden></audio>
-    {{/video}}
+    {{/audio}}
     <div data-region="message" class="alert alert-warning my-2" role="alert" hidden></div>
     <div data-region="controls" class="mod_miniapp-recorder-controls" hidden>
+        {{#photo}}
+        <button type="button" class="btn mod_miniapp-recorder-button mod_miniapp-recorder-shutter" data-action="start" hidden>
+            <span class="mod_miniapp-recorder-shape" aria-hidden="true"></span>
+            {{#str}}recordtakephoto, mod_miniapp{{/str}}
+        </button>
+        {{/photo}}
+        {{^photo}}
         <button type="button" class="btn mod_miniapp-recorder-button" data-action="start" hidden>
             <span class="mod_miniapp-recorder-shape" aria-hidden="true"></span>
             {{#str}}recordstart, mod_miniapp{{/str}}
         </button>
+        {{/photo}}
         <button type="button" class="btn mod_miniapp-recorder-button" data-action="stop" hidden>
             <span class="mod_miniapp-recorder-shape" aria-hidden="true"></span>
             {{#str}}recordstop, mod_miniapp{{/str}}

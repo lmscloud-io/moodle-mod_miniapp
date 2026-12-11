@@ -14,10 +14,10 @@
 // along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
 
 /**
- * Dialog in which the page records audio or video for the mini app.
+ * Dialog in which the page records audio or video, or takes a photo, for the mini app.
  *
  * Browsers do not let the frame of the app use the camera or the microphone, because its origin is opaque. The bridge
- * opens this dialog when the app asks for a recording, and uploads the recording that the user keeps.
+ * opens this dialog when the app asks for a recording or a photo, and uploads the one that the user keeps.
  *
  * @module     mod_miniapp/recorder
  * @copyright  Marina Glancy
@@ -52,7 +52,15 @@ const OPTIONS = {
 const CONSTRAINTS = {
     audio: {audio: true},
     video: {audio: true, video: {width: {ideal: 640}, height: {ideal: 480}}},
+    photo: {video: {width: {ideal: 1920}, height: {ideal: 1080}}},
 };
+
+// A photo is a JPEG image of at most this many pixels on its longest side, as the skill asks of uploaded photos.
+const PHOTO_SIZE = 1600;
+const PHOTO_QUALITY = 0.85;
+
+// Whether the user wants the preview of the camera mirrored, in the storage of the browser: mirrored by default.
+const MIRROR_KEY = 'mod_miniapp_recorder_mirror';
 
 // The recorder hands over a piece of the recording every second, so the size is known while it records.
 const SLICE = 1000;
@@ -82,7 +90,7 @@ const formatTime = (milliseconds) => {
  * The message for an error of getUserMedia() or of the MediaRecorder.
  *
  * @param {Error} error
- * @param {string} kind audio or video
+ * @param {string} kind audio, video or photo
  * @returns {Promise<string>}
  */
 const errorMessage = (error, kind) => {
@@ -100,47 +108,92 @@ const errorMessage = (error, kind) => {
 };
 
 /**
- * Let the user record audio or video in a dialog.
+ * Whether the preview of the camera is mirrored, as the user last chose.
+ *
+ * @returns {boolean}
+ */
+const getMirror = () => {
+    try {
+        return window.localStorage.getItem(MIRROR_KEY) !== '0';
+    } catch (error) {
+        return true;
+    }
+};
+
+/**
+ * Remember whether the user wants the preview of the camera mirrored.
+ *
+ * @param {boolean} mirrored
+ */
+const saveMirror = (mirrored) => {
+    try {
+        window.localStorage.setItem(MIRROR_KEY, mirrored ? '1' : '0');
+    } catch (error) {
+        // The browser does not let the page store it: the choice lasts until the dialog closes.
+    }
+};
+
+/**
+ * Let the user record audio or video, or take a photo, in a dialog.
  *
  * The browser asks the user for the microphone and the camera when the dialog opens. The user can record again
  * until they keep a recording or close the dialog. The recording stops at the time limit, and before it gets larger
- * than the size limit.
+ * than the size limit. The preview of the camera can be mirrored; the recording and the photo never are.
  *
  * @param {Object} options
- * @param {boolean} options.video Whether to record video with the audio
- * @param {number} options.maxbytes The largest size of the recording in bytes
+ * @param {string} options.kind audio, video, or photo for a JPEG image from the camera
+ * @param {number} options.maxbytes The largest size of the recording or the photo in bytes
  * @param {number} options.maxseconds The longest duration of the recording, 0 for no limit
  * @param {string} options.prompt Plain text of the app for the user, such as the question to answer, or empty
- * @returns {Promise<Object|null>} The recording that the user keeps, {blob, filename}, or null if they close the dialog
- *     without one
+ * @returns {Promise<Object|null>} The recording or the photo that the user keeps, {blob, filename}, or null if they
+ *     close the dialog without one
  */
-export const record = async({video, maxbytes, maxseconds, prompt}) => {
-    const kind = video ? 'video' : 'audio';
-    const maxtime = maxseconds > 0 ? formatTime(maxseconds * 1000) : '';
+export const record = async({kind, maxbytes, maxseconds, prompt}) => {
+    const video = kind === 'video';
+    const photo = kind === 'photo';
+    const camera = video || photo;
+    const maxtime = maxseconds > 0 && !photo ? formatTime(maxseconds * 1000) : '';
     const [body, footer] = await Promise.all([
-        Templates.render('mod_miniapp/recorder', {video, prompt, maxtime}),
-        Templates.render('mod_miniapp/recorder_footer', {}),
+        Templates.render('mod_miniapp/recorder', {audio: !camera, camera, video, photo, prompt, maxtime}),
+        Templates.render('mod_miniapp/recorder_footer', {photo}),
     ]);
     const modal = await Modal.create({
         title: getString('record' + kind, 'mod_miniapp'),
         body,
         footer,
-        large: video,
+        large: camera,
         removeOnClose: true,
     });
     const root = modal.getRoot()[0];
     const region = (name) => root.querySelector(`[data-region="${name}"]`);
     const button = (action) => root.querySelector(`[data-action="${action}"]`);
-    const [loading, preview, playback, meter, message, controls, hint, timer, dot, time, progress, bar] =
-        ['loading', 'preview', 'playback', 'meter', 'message', 'controls', 'hint', 'timer', 'dot', 'time', 'progress',
-            'bar'].map(region);
+    const [loading, preview, mirror, playback, meter, message, controls, hint, timer, dot, time, progress, bar] =
+        ['loading', 'preview', 'mirror', 'playback', 'meter', 'message', 'controls', 'hint', 'timer', 'dot', 'time',
+            'progress', 'bar'].map(region);
 
     // A recorder that hands over its data only when it stops gets an estimate of the size from the bit rate.
-    const bytesPerSecond = Object.values(OPTIONS[kind]).reduce((sum, bits) => sum + bits, 0) / 8;
+    const bytesPerSecond = Object.values(OPTIONS[kind] || {}).reduce((sum, bits) => sum + bits, 0) / 8;
     const sizeLimitMessage = getString('recordsizelimit', 'mod_miniapp');
     sizeLimitMessage.catch(() => null);
-    const tooLargeMessage = getString('recordtoolarge', 'mod_miniapp');
+    const tooLargeMessage = getString(photo ? 'recordphototoolarge' : 'recordtoolarge', 'mod_miniapp');
     tooLargeMessage.catch(() => null);
+
+    // The preview of the camera, mirrored as the user chose, as in video calls.
+    if (mirror) {
+        const checkbox = mirror.querySelector('input');
+        checkbox.checked = getMirror();
+        preview.classList.toggle('mod_miniapp-recorder-mirrored', checkbox.checked);
+        checkbox.addEventListener('change', () => {
+            preview.classList.toggle('mod_miniapp-recorder-mirrored', checkbox.checked);
+            saveMirror(checkbox.checked);
+        });
+    }
+    const showPreview = (shown) => {
+        if (preview) {
+            preview.hidden = !shown;
+            mirror.hidden = !shown;
+        }
+    };
 
     let stream = null;
     let recorder = null;
@@ -257,6 +310,7 @@ export const record = async({video, maxbytes, maxseconds, prompt}) => {
         const text = await errorMessage(error, kind);
         if (!closed) {
             showMeter(null);
+            showPreview(false);
             showMessage(text);
             showButtons('retry');
         }
@@ -288,8 +342,8 @@ export const record = async({video, maxbytes, maxseconds, prompt}) => {
         }
         if (preview) {
             preview.srcObject = stream;
-            preview.hidden = false;
         }
+        showPreview(true);
         showMeter('ready');
         showButtons('start');
     };
@@ -297,11 +351,13 @@ export const record = async({video, maxbytes, maxseconds, prompt}) => {
     const connect = () => {
         stopStream();
         showMeter(null);
+        showPreview(false);
         showMessage('');
         showButtons();
-        if (!navigator.mediaDevices || !window.MediaRecorder) {
+        if (!navigator.mediaDevices || (!photo && !window.MediaRecorder)) {
             loading.hidden = true;
-            getString('recordunsupported', 'mod_miniapp').then(showMessage).catch(() => null);
+            getString(photo ? 'recordunsupportedphoto' : 'recordunsupported', 'mod_miniapp')
+                .then(showMessage).catch(() => null);
             return;
         }
         loading.hidden = false;
@@ -385,9 +441,7 @@ export const record = async({video, maxbytes, maxseconds, prompt}) => {
                 return;
             }
             showMeter(null);
-            if (preview) {
-                preview.hidden = true;
-            }
+            showPreview(false);
             // The estimate of the size can be short for a recorder that hands over its data only when it stops.
             if (blob.size > maxbytes) {
                 tooLargeMessage.then(showMessage).catch(() => null);
@@ -418,9 +472,44 @@ export const record = async({video, maxbytes, maxseconds, prompt}) => {
         showButtons('stop');
     };
 
+    // The photo is what the camera sees, not mirrored, so that text on it reads the right way.
+    const shoot = () => {
+        const width = preview.videoWidth;
+        const height = preview.videoHeight;
+        if (!width || !height) {
+            return;
+        }
+        const scale = Math.min(1, PHOTO_SIZE / Math.max(width, height));
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.round(width * scale);
+        canvas.height = Math.round(height * scale);
+        canvas.getContext('2d').drawImage(preview, 0, 0, canvas.width, canvas.height);
+        showButtons();
+        canvas.toBlob((blob) => {
+            if (closed) {
+                return;
+            }
+            if (!blob) {
+                ready();
+                return;
+            }
+            showPreview(false);
+            if (blob.size > maxbytes) {
+                tooLargeMessage.then(showMessage).catch(() => null);
+                showButtons('again');
+                return;
+            }
+            recording = {blob, filename: 'photo.jpg'};
+            url = URL.createObjectURL(blob);
+            playback.src = url;
+            playback.hidden = false;
+            showButtons('again', 'use');
+        }, 'image/jpeg', PHOTO_QUALITY);
+    };
+
     const actions = {
         retry: connect,
-        start,
+        start: photo ? shoot : start,
         stop,
         again: ready,
         use: () => {
