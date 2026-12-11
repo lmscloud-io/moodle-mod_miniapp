@@ -19,6 +19,7 @@ the app as data, and the app must show them as text.
 - polls
 - graphs and charts
 - interactive content
+- audio and video recordings, and photos from the camera
 - and much more
 
 ## 🖼️ Examples
@@ -35,6 +36,7 @@ the app as data, and the app must show them as text.
 | 🌊 *Make a brainstorm wall about plastic in the ocean with three columns: causes, effects and solutions. Students post short sticky notes that everyone sees as they appear, and can edit or delete their own. I want to hide notes, lock the wall, and give each student a participation grade with a comment.* | ![Brainstorm wall](https://lmscloud.io/images/mod_miniapp/wall.png) |
 | 👋 *Make a morning check-in: students check in, their picture appears in a random place on a map with four moods, and they drag it to how they feel today. Everyone sees the pictures move. In my view, show who checked in and who hasn't yet.* | ![Morning check-in](https://lmscloud.io/images/mod_miniapp/checkin.png) |
 | 🎮 *Make a tic-tac-toe arena: students press "I want to play" and get a random opponent. Whoever thinks longer than 30 seconds on a move loses. When they don't play, they can watch the other games, and a log shows who played and who won.* | ![Tic-tac-toe arena](https://lmscloud.io/images/mod_miniapp/tictactoe.png) |
+| 🎙️ *Make a voice discussion: ask "If you could take only one thing to a desert island, what would it be and why?" Students answer with a voice message of up to 30 seconds. Show the answers as a chat with everyone's picture and a waveform, and let everyone play them.* | ![Voice discussion](https://lmscloud.io/images/mod_miniapp/voices.png) |
 
 ## 🚀 How to use it
 
@@ -77,7 +79,8 @@ and completion.
   the results of a vote.
 - 🤝 **Collaboration** keeps a shared board for each group, where students write together and see each other's
   changes live: a chat, a brainstorm wall, a pixel board or a wiki. Teachers can hide items, lock the board and grade
-  each student by hand. It requires [tool_realtime](https://marketplace.moodle.com/plugins/tool_realtime).
+  each student by hand. Live updates need [tool_realtime](https://marketplace.moodle.com/plugins/tool_realtime);
+  without it, students refresh the board to see the changes.
 
 If this is not enough, you can extend the plugin functionality with additional backend plugins.
 
