@@ -313,6 +313,34 @@ class backend {
     }
 
     /**
+     * Checks an entry of an import strictly, and prepares what store_import() stores, see import::run()
+     *
+     * Every entry is prepared before any is stored, so this stores nothing. The user, the group and the time are
+     * checked already. By default the backend refuses the import.
+     *
+     * @param \cm_info $cm
+     * @param array $entry with userid; groupid, a group of the user that the current user can see, or 0; time, when
+     *     the user made the work; and data, decoded from JSON with arrays for objects
+     * @param array $prepared what this method returned for the entries before this one, to count them in the limits
+     * @return array what store_import() receives for this entry
+     * @throws \moodle_exception with a message for the caller when the entry is refused
+     */
+    public function prepare_import_entry(\cm_info $cm, array $entry, array $prepared): array {
+        throw new \moodle_exception('importnotsupported', 'mod_miniapp');
+    }
+
+    /**
+     * Stores the prepared entries of an import, inside its transaction
+     *
+     * @param \cm_info $cm
+     * @param array[] $prepared as prepare_import_entry() returned them, in the order of the entries
+     * @return callable|null what to run after the commit, such as deleting the drafts of the current user
+     */
+    public function store_import(\cm_info $cm, array $prepared): ?callable {
+        throw new \coding_exception('The backend does not support the import');
+    }
+
+    /**
      * Tells the open pages of the activity that their channels have changed, see boards::move_channels()
      *
      * Called after the channel version of the activity rises: at the course reset, at the deletion of all user data,

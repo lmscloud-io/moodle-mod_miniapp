@@ -247,6 +247,14 @@ MD . "\n" . grades::get_instructions() . "\n" . <<<'MD'
 or the `value` of a form field), never as HTML, and never inside attributes or code. Only `html` values may go in
 `innerHTML`. Show the picture of an `author` or a `creator` with `miniapp.userpicture(author.id)`.
 
+**Import.** The web service `mod_miniapp_import_submissions` stores each entry as a new item on the board of its
+`groupid` (one of the user's groups, or 0 without groups), created and written by its user at its `time`, whatever the
+dates and the lock of the board. The `data` of an entry is JSON text such as `{"collection": "messages", "values":
+{"text": "Hello", "photo": [{"filename": "photo.jpg", "draftid": 123}]}}`, as the call `write` takes it without `id` and
+`seq`. A file lists a file that the caller uploaded to their own draft area. The user must be allowed to write in the
+collection, and the board must have room under `maxitems`; a key that an active item has is refused, because the
+import never changes an item. The items count as writes of the user.
+
 **Settings to recommend**: a group mode for a board for each group; the completion "Make a submission"; the grade type
 "Point" and "Receive a grade" when the teacher grades each student; for a `push` board, the opening and closing time
 of the lesson, or a teacher who locks the board after it.
@@ -763,6 +771,147 @@ MD;
     }
 
     /**
+     * Checks an entry of an import: a new item on the board of its group, which the user creates and writes
+     *
+     * The values are checked as a write of the user, under the collection's rule of who can write, its key and its
+     * maximum number of items, counting the entries before it. A key of an active item is refused: the import never
+     * changes an item. The rate limit and the lock of the board do not apply.
+     *
+     * @param \cm_info $cm
+     * @param array $entry see \mod_miniapp\backend::prepare_import_entry(); data has collection and values, as the
+     *     call "write" without id and seq, with uploads for the file fields
+     * @param array $prepared
+     * @return array with userid, groupid, time, collection, itemkey and values
+     */
+    #[\Override]
+    public function prepare_import_entry(\cm_info $cm, array $entry, array $prepared): array {
+        global $DB;
+        $data = $entry['data'];
+        $valid = is_array($data) && is_string($data['collection'] ?? null) && is_array($data['values'] ?? null)
+            && !array_diff(array_keys($data), ['collection', 'values']);
+        if (!$valid) {
+            throw new \moodle_exception('invalidimportdata', 'miniappbackend_collaboration');
+        }
+        ['userid' => $userid, 'groupid' => $groupid] = $entry;
+        if (!access::has_board($cm, $groupid)) {
+            throw new \moodle_exception('importboard', 'miniappbackend_collaboration');
+        }
+        $collection = $this->get_call_collection($data['collection']);
+        $canwrite = in_array(config::WRITE_PARTICIPANTS, $collection->write, true)
+            || (in_array(config::WRITE_CONTRIBUTORS, $collection->write, true)
+                && has_capability('mod/miniapp:contribute', $cm->context, $userid));
+        if (!$canwrite) {
+            throw new \moodle_exception('importnowrite', 'miniappbackend_collaboration', '', $collection->id);
+        }
+        $values = files::store_urls(items::clean_values($collection, $data['values'], false), $cm);
+        foreach (array_keys(config::get_file_fields($collection)) as $id) {
+            foreach ($values[$id] ?? [] as $file) {
+                if (!isset($file['draftid'])) {
+                    throw new \moodle_exception('valuefilenotfound', 'mod_miniapp', '', $file['filename']);
+                }
+            }
+        }
+        items::check_uploads($cm, $collection, $values);
+        $values = array_filter($values, fn($value) => $value !== null);
+        $itemkey = items::get_itemkey($collection, $values);
+
+        $board = boards::get_board($cm->instance, $groupid);
+        $same = array_filter($prepared, fn($other) => $other['groupid'] === $groupid
+            && $other['collection'] === $collection->id);
+        $params = ['boardid' => $board->id ?? 0, 'collection' => $collection->id, 'itemkey' => $itemkey,
+            'state' => constants::ITEM_ACTIVE];
+        if (
+            $collection->key && (in_array($itemkey, array_column($same, 'itemkey'), true)
+                || ($board && $DB->record_exists('miniapp_item', $params)))
+        ) {
+            throw new \moodle_exception('importitemexists', 'miniappbackend_collaboration', '', $collection->id);
+        }
+        $active = $board ? boards::count_active((int)$board->id, $collection->id) : 0;
+        if ($active + count($same) >= $collection->maxitems) {
+            $a = ['collection' => $collection->id, 'max' => $collection->maxitems];
+            throw new \moodle_exception('maxitems', 'miniappbackend_collaboration', '', $a);
+        }
+        return ['userid' => $userid, 'groupid' => $groupid, 'time' => $entry['time'], 'collection' => $collection->id,
+            'itemkey' => $itemkey, 'values' => $values];
+    }
+
+    /**
+     * Stores each prepared entry of an import as a new item, in a change of the board of its group
+     *
+     * The boards are locked first, in the order of their groups, and then the submissions of the users, the order of
+     * a write. The checks of the key and of the maximum number of items run again under the lock.
+     *
+     * @param \cm_info $cm
+     * @param array[] $prepared as prepare_import_entry() returned them
+     * @return callable runs what the changes registered for after the commit, and tells the open pages
+     */
+    #[\Override]
+    public function store_import(\cm_info $cm, array $prepared): ?callable {
+        $config = $this->get_config();
+        $groupids = array_unique(array_column($prepared, 'groupid'));
+        sort($groupids);
+        $changes = [];
+        foreach ($groupids as $groupid) {
+            $changes[$groupid] = boards::start_change($cm, $groupid);
+        }
+        $submissions = [];
+        $counts = [];
+        foreach ($changes as $groupid => $change) {
+            $entries = array_filter($prepared, fn($entry) => $entry['groupid'] === $groupid);
+            $this->with_ping($cm, $groupid, $change, function (board_change $change) use (
+                $cm,
+                $config,
+                $groupid,
+                $entries,
+                &$submissions,
+                &$counts
+) {
+                foreach ($entries as $entry) {
+                    ['userid' => $userid, 'time' => $time, 'itemkey' => $itemkey, 'values' => $values] = $entry;
+                    if (!isset($submissions[$userid])) {
+                        submissions::prepare_shared($cm, $userid);
+                        $submissions[$userid] = submissions::lock_shared($cm, $userid);
+                        if (!$submissions[$userid]) {
+                            throw new \moodle_exception('invalidrecord', 'error', '', 'miniapp_submission');
+                        }
+                        $counts[$userid] = submissions::decode($submissions[$userid]->data) ?? [];
+                    }
+                    $collection = $config->get_collection($entry['collection']);
+                    $row = $collection->key ? $change->get_item($collection->id, $itemkey) : null;
+                    if ($row && (int)$row->state === constants::ITEM_ACTIVE) {
+                        throw new \moodle_exception('importitemexists', 'miniappbackend_collaboration', '', $collection->id);
+                    }
+                    if (boards::count_active($change->board->id, $collection->id) >= $collection->maxitems) {
+                        $a = ['collection' => $collection->id, 'max' => $collection->maxitems];
+                        throw new \moodle_exception('maxitems', 'miniappbackend_collaboration', '', $a);
+                    }
+                    $itemid = $row ? (int)$row->id : 0;
+                    if (!$itemid && items::has_uploads($collection, $values)) {
+                        $itemid = (int)$change->save_item($collection->id, $itemkey, [], $userid, $time)->id;
+                    }
+                    $previous = $row ? items::get_filenames($collection, json_decode($row->data, true) ?: []) : [];
+                    $values = items::store_files($change, $cm, $collection, $itemid, $values, [], $previous, PHP_INT_MAX);
+                    $saved = $change->save_item($collection->id, $itemkey, $values, $userid, $time);
+                    items::add_log($change, $collection, $saved, items::ACTION_CREATE, $userid, $time);
+                    $counts[$userid] = participation::count_import($counts[$userid], $collection->id, $time);
+                    $other = ['collection' => $collection->id];
+                    event\item_imported::create_from_item($cm, (int)$saved->id, $groupid, $userid, $other)->trigger();
+                }
+            });
+        }
+        $needsgrading = (int)($this->miniapp->grade ?? 0) > 0;
+        foreach ($submissions as $userid => $submission) {
+            submissions::save_shared($submission, $counts[$userid], true, $needsgrading);
+        }
+        return function () use ($cm, $changes) {
+            foreach ($changes as $change) {
+                $change->run_after_commit();
+            }
+            $this->send_pings($cm);
+        };
+    }
+
+    /**
      * Tells the open pages of each board of the activity to sync and join the board's new channel
      *
      * The event goes to the old channel of every board that may have open pages, also of a group whose board has no
@@ -852,11 +1001,22 @@ MD;
                 $results[] = ['error' => $e->getMessage()];
             }
         }
+        $this->send_pings($cm);
+        return $results;
+    }
+
+    /**
+     * Sends the events of the changes that were committed, one for each channel, see handle_calls()
+     *
+     * @param \cm_info $cm
+     */
+    protected function send_pings(\cm_info $cm): void {
         $events = [];
         foreach ($this->pings as ['groupid' => $pinggroupid, 'channel' => $channel, 'payload' => $payload]) {
             $events[$channel] ??= ['groupid' => $pinggroupid, 'payloads' => []];
             $events[$channel]['payloads'][] = $payload;
         }
+        $this->pings = [];
         $push = $this->get_config()->live === config::LIVE_PUSH;
         foreach ($events as $channel => ['groupid' => $pinggroupid, 'payloads' => $payloads]) {
             $last = ['seq' => end($payloads)['seq']];
@@ -866,7 +1026,6 @@ MD;
             }
             $this->get_realtime()->notify($cm, $pinggroupid, (string)$channel, $payload);
         }
-        return $results;
     }
 
     /**
@@ -1424,21 +1583,31 @@ MD;
      * @return mixed what the callback returned
      */
     protected function change(\cm_info $cm, int $groupid, callable $callback): mixed {
-        return boards::change($cm, $groupid, function (board_change $change) use ($cm, $groupid, $callback) {
-            $live = $this->get_config()->live;
-            $open = !$this->is_locked($change->board) && $live !== config::LIVE_OFF;
-            $channel = realtime::get_details($this->miniapp, $cm, $change->board);
-            $result = $callback($change);
-            if ($open) {
-                $payload = $live === config::LIVE_PUSH ? $this->get_push($cm, $change)
-                    : ['seq' => (int)$change->board->seq];
-                $ping = ['groupid' => $groupid, 'channel' => $channel, 'payload' => $payload];
-                $change->after_commit(function () use ($ping) {
-                    $this->pings[] = $ping;
-                });
-            }
-            return $result;
-        });
+        return boards::change($cm, $groupid, fn(board_change $change) => $this->with_ping($cm, $groupid, $change, $callback));
+    }
+
+    /**
+     * Runs a change of a board, and registers the event for its open pages, see change()
+     *
+     * @param \cm_info $cm
+     * @param int $groupid
+     * @param board_change $change
+     * @param callable $callback receives the board_change
+     * @return mixed what the callback returned
+     */
+    protected function with_ping(\cm_info $cm, int $groupid, board_change $change, callable $callback): mixed {
+        $live = $this->get_config()->live;
+        $open = !$this->is_locked($change->board) && $live !== config::LIVE_OFF;
+        $channel = realtime::get_details($this->miniapp, $cm, $change->board);
+        $result = $callback($change);
+        if ($open) {
+            $payload = $live === config::LIVE_PUSH ? $this->get_push($cm, $change) : ['seq' => (int)$change->board->seq];
+            $ping = ['groupid' => $groupid, 'channel' => $channel, 'payload' => $payload];
+            $change->after_commit(function () use ($ping) {
+                $this->pings[] = $ping;
+            });
+        }
+        return $result;
     }
 
     /**

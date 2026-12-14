@@ -120,6 +120,59 @@ class submissions {
     }
 
     /**
+     * Adds a finished attempt that the current user imported, after the attempts of the user
+     *
+     * Called inside the transaction of the import, see import::run(), which updates the gradebook and the completion
+     * after the commit. The student gets no message.
+     *
+     * @param \cm_info $cm
+     * @param int $userid
+     * @param int $time when the student made the attempt
+     * @param callable $fill receives the new record, with its id, and returns an array with data (of the backend, that
+     *     JSON can encode), rawgrade (score from 0 to 1, or null), needsgrading (bool), feedback (the comment of the
+     *     teacher, or null) and graded (bool, whether the current user graded the attempt)
+     * @return \stdClass the record from the miniapp_submission table
+     * @throws \moodle_exception importinprogress if the user has an attempt in progress
+     */
+    public static function add_imported(\cm_info $cm, int $userid, int $time, callable $fill): \stdClass {
+        global $DB, $USER;
+        $last = self::get_last($cm, $userid);
+        if ($last && $last->status === constants::SUBMISSION_STATUS_INPROGRESS) {
+            throw new \moodle_exception('importinprogress', 'mod_miniapp', '', $userid);
+        }
+        $now = time();
+        $attempt = (object)[
+            'miniappid' => $cm->instance,
+            'userid' => $userid,
+            'attempt' => $last ? $last->attempt + 1 : 1,
+            'status' => constants::SUBMISSION_STATUS_FINISHED,
+            'data' => null,
+            'rawgrade' => null,
+            'timecreated' => $time,
+            'timemodified' => $now,
+            'timefinished' => $time,
+            'needsgrading' => 0,
+            'feedback' => null,
+            'graderid' => 0,
+            'timegraded' => 0,
+        ];
+        $attempt->id = $DB->insert_record('miniapp_submission', $attempt);
+        $fields = $fill(clone $attempt);
+        $rawgrade = $fields['rawgrade'];
+        $attempt->data = self::encode($fields['data']);
+        $attempt->rawgrade = $fields['needsgrading'] || $rawgrade === null ? null : max(0.0, min(1.0, $rawgrade));
+        $attempt->needsgrading = (int)$fields['needsgrading'];
+        $attempt->feedback = $fields['feedback'];
+        if ($fields['graded']) {
+            $attempt->graderid = $USER->id;
+            $attempt->timegraded = $now;
+        }
+        $DB->update_record('miniapp_submission', $attempt);
+        event\submission_imported::create_from_submission($attempt, $cm)->trigger();
+        return $attempt;
+    }
+
+    /**
      * Saves the data of an attempt in progress
      *
      * @param \stdClass $attempt record from the miniapp_submission table
@@ -416,13 +469,13 @@ class submissions {
     }
 
     /**
-     * Updates the gradebook and the completion of a user after a change of an attempt
+     * Updates the gradebook and the completion of a user after a change of an attempt, or after an import
      *
      * @param \cm_info $cm
      * @param int $userid
      * @param int|null $completionresult the possible completion state, null to leave the completion
      */
-    protected static function update_user_state(\cm_info $cm, int $userid, ?int $completionresult): void {
+    public static function update_user_state(\cm_info $cm, int $userid, ?int $completionresult): void {
         global $CFG, $DB;
         require_once($CFG->dirroot . '/mod/miniapp/lib.php');
         require_once($CFG->libdir . '/completionlib.php');

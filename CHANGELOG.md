@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- The web service `mod_miniapp_import_submissions` imports the work and the grades of students, for example answers
+  collected on paper, with the new capability **mod/miniapp:importsubmissions**.
+
 ### Changed
 
 - Mini apps load nothing from other servers and send them no requests, unless the administrator turns on

@@ -568,13 +568,15 @@ class items {
      * @param \stdClass $item the item as it is stored after the change
      * @param string $action ACTION_CREATE, ACTION_UPDATE or ACTION_DELETE
      * @param int $userid
+     * @param int|null $time when the user made the change, null for now
      */
     public static function add_log(
         board_change $change,
         \stdClass $collection,
         \stdClass $item,
         string $action,
-        int $userid
+        int $userid,
+        ?int $time = null
     ): void {
         if (!$collection->log) {
             return;
@@ -587,7 +589,7 @@ class items {
             $collection->id,
             $userid,
             in_array(config::LOG_ACTION, $store, true) ? $action : null,
-            in_array(config::LOG_TIME, $store, true) ? time() : 0,
+            in_array(config::LOG_TIME, $store, true) ? $time ?? time() : 0,
             $fields ? array_intersect_key(json_decode($item->data, true) ?: [], array_flip($fields)) : null
         );
     }

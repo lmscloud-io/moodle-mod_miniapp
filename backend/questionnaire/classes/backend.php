@@ -225,6 +225,17 @@ MD . "\n" . grades::get_instructions() . "\n" . <<<'MD'
   student with a grade, released or not, no longer wait for grading. Without a released grade, the marks of an attempt
   reach the gradebook when the teacher saves them.
 
+**Import.** The web service `mod_miniapp_import_submissions` stores each entry as a new finished attempt of its user,
+after the user's attempts and within `maxattempts`, whatever the dates of the activity; it never changes an attempt,
+and refuses a user with an attempt in progress. The `data` of an entry is JSON text such as `{"answers": {"q1": "b",
+"q2": ["a", "c"], "q3": [{"filename": "scan.jpg", "draftid": 123}]}, "marks": {"q3": {"mark": 4, "comment": "Clear"}},
+"comment": "Well done"}`:
+
+- `answers` holds the answers as the student gives them at the finish, with every required question answered. A file
+  answer lists files that the caller uploaded to their own draft area.
+- `marks` and `comment` are optional and need the capability to grade: they grade the attempt as `grade` does, and the
+  caller becomes its grader. Automatic questions get their marks from the answers.
+
 **Settings to recommend**: for a quiz, the grade type "Point" and the completion "Receive a grade" or "Make a
 submission"; for work graded by hand, manual questions and the review "marks"; for a poll or a feedback form, no grade
 and "Make a submission"; for a vote whose results the students see, `"stats": "aftersubmission"`, and `"maxattempts": 0`
@@ -382,6 +393,140 @@ MD;
             }
         }
         $records->close();
+    }
+
+    /**
+     * Checks an entry of an import: the answers of a new finished attempt, and optionally the teacher's grading
+     *
+     * The answers are checked as the student's answers when the attempt finishes, and the grading as the action
+     * "grade" checks it. The attempt comes after the user's attempts and the user's entries before it, within the
+     * maximum number of attempts.
+     *
+     * @param \cm_info $cm
+     * @param array $entry see \mod_miniapp\backend::prepare_import_entry(); data has answers (question id =>
+     *     answer, with uploads for the file questions), and optionally marks (question id => mark and comment) and
+     *     comment
+     * @param array $prepared
+     * @return array with userid, time, answers, grading, feedback, graded, rawgrade and needsgrading
+     */
+    #[\Override]
+    public function prepare_import_entry(\cm_info $cm, array $entry, array $prepared): array {
+        $config = $this->get_config();
+        $data = $entry['data'];
+        $valid = is_array($data) && is_array($data['answers'] ?? null) && is_array($data['marks'] ?? [])
+            && !array_diff(array_keys($data), ['answers', 'marks', 'comment']);
+        if (!$valid) {
+            throw new \moodle_exception('invalidimportdata', 'miniappbackend_questionnaire');
+        }
+        $userid = $entry['userid'];
+        $last = submissions::get_last($cm, $userid);
+        if ($last && $last->status === constants::SUBMISSION_STATUS_INPROGRESS) {
+            throw new \moodle_exception('importinprogress', 'mod_miniapp', '', $userid);
+        }
+        $used = ($last ? (int)$last->attempt : 0) + count(array_filter($prepared, fn($other) => $other['userid'] === $userid));
+        if ($config->maxattempts && $used >= $config->maxattempts) {
+            throw new \moodle_exception('noattemptsleft', 'miniappbackend_questionnaire');
+        }
+
+        foreach (array_keys($data['answers']) as $id) {
+            if (!$config->get_question((string)$id)) {
+                throw new \moodle_exception('unknownquestion', 'miniappbackend_questionnaire', '', (string)$id);
+            }
+        }
+        $answers = [];
+        $missing = [];
+        $limit = self::get_file_limit($cm);
+        foreach ($config->questions as $question) {
+            $value = $this->clean_answer($question, $data['answers'][$question->id] ?? null);
+            if ($value === null) {
+                if (empty($question->optional)) {
+                    $missing[] = $question->id;
+                }
+                continue;
+            }
+            if ($question->type === config::TYPE_FILE) {
+                foreach ($value as $file) {
+                    if (!isset($file['draftid'])) {
+                        throw new \moodle_exception('valuefilenotfound', 'mod_miniapp', '', $file['filename']);
+                    }
+                    field_types::check_draft($question, $file, $limit);
+                }
+            }
+            $answers[$question->id] = files::store_urls($value, $cm);
+        }
+        if ($missing) {
+            throw new \moodle_exception('answersmissing', 'miniappbackend_questionnaire', '', implode(', ', $missing));
+        }
+
+        $graded = array_key_exists('marks', $data) || array_key_exists('comment', $data);
+        $grading = [];
+        if ($graded) {
+            require_capability('mod/miniapp:grade', $cm->context);
+            foreach (self::parse_marks($config, $data['marks'] ?? [], 'invalidimportdata') as $id => $change) {
+                $grading[$id] = $change + ['mark' => null, 'comment' => null];
+            }
+            $grading = array_filter($grading, fn($mark) => $mark['mark'] !== null || $mark['comment'] !== null);
+        }
+        $marks = grader::get_marks($config, $answers, $grading);
+        return [
+            'userid' => $userid,
+            'time' => $entry['time'],
+            'answers' => $answers,
+            'grading' => $grading,
+            'feedback' => array_key_exists('comment', $data) ? self::clean_comment($data['comment']) : null,
+            'graded' => $graded,
+            'rawgrade' => grader::get_rawgrade($marks),
+            'needsgrading' => grader::needs_grading($marks),
+        ];
+    }
+
+    /**
+     * Stores each prepared entry of an import as a new finished attempt, with copies of its uploads
+     *
+     * @param \cm_info $cm
+     * @param array[] $prepared as prepare_import_entry() returned them
+     * @return callable deletes the drafts after the commit
+     */
+    #[\Override]
+    public function store_import(\cm_info $cm, array $prepared): ?callable {
+        $config = $this->get_config();
+        $drafts = [];
+        foreach ($prepared as $entry) {
+            $fill = function (\stdClass $record) use ($cm, $config, $entry, &$drafts): array {
+                $answers = $entry['answers'];
+                foreach ($config->questions as $question) {
+                    if ($question->type !== config::TYPE_FILE || !isset($answers[$question->id])) {
+                        continue;
+                    }
+                    foreach ($answers[$question->id] as $i => $file) {
+                        $stored = app_files::add_from_draft(
+                            $cm,
+                            (int)$record->id,
+                            $file['draftid'],
+                            $file['filename'],
+                            constants::SUBMISSION_FILEAREA,
+                            false
+                        );
+                        $answers[$question->id][$i] = ['filename' => $stored->get_filename()];
+                        $drafts[] = $file;
+                    }
+                }
+                $grading = $entry['grading'] ? ['grading' => (object)grader::export_grading($entry['grading'])] : [];
+                return [
+                    'data' => ['answers' => (object)$answers] + $grading,
+                    'rawgrade' => $entry['rawgrade'],
+                    'needsgrading' => $entry['needsgrading'],
+                    'feedback' => $entry['feedback'],
+                    'graded' => $entry['graded'],
+                ];
+            };
+            submissions::add_imported($cm, $entry['userid'], $entry['time'], $fill);
+        }
+        return function () use ($drafts) {
+            foreach ($drafts as $file) {
+                app_files::get_draft_file($file['draftid'], $file['filename'])?->delete();
+            }
+        };
     }
 
     /**
@@ -734,15 +879,32 @@ MD;
             $valid = $valid && is_int($data[$key] ?? null);
         }
         $marks = $valid ? ($data['marks'] ?? []) : null;
-        $valid = $valid && is_array($marks) && ($marks || array_key_exists('comment', $data));
-        foreach ($valid ? $marks : [] as $change) {
-            $valid = $valid && is_array($change) && !array_diff(array_keys($change), ['mark', 'comment']);
-        }
-        if (!$valid) {
+        if (!$valid || !is_array($marks) || (!$marks && !array_key_exists('comment', $data))) {
             throw new \moodle_exception('invalidgradedata', 'miniappbackend_questionnaire');
         }
+        $changes = ['marks' => self::parse_marks($config, $marks, 'invalidgradedata')];
+        if (array_key_exists('comment', $data)) {
+            $changes['comment'] = self::clean_comment($data['comment']);
+        }
+        return $changes;
+    }
 
-        $changes = ['marks' => []];
+    /**
+     * Validates the marks and comments of questions, as the action "grade" and the import take them
+     *
+     * @param config $config
+     * @param array $marks question id => the keys mark and comment to change
+     * @param string $error the string of the error when the marks are not in this form
+     * @return array question id => the keys mark and comment that are given; comments are trimmed, and null when empty
+     * @throws \moodle_exception $error, gradeunknownquestion, grademark, gradecomment
+     */
+    protected static function parse_marks(config $config, array $marks, string $error): array {
+        foreach ($marks as $change) {
+            if (!is_array($change) || array_diff(array_keys($change), ['mark', 'comment'])) {
+                throw new \moodle_exception($error, 'miniappbackend_questionnaire');
+            }
+        }
+        $changes = [];
         foreach ($marks as $id => $change) {
             $question = $config->get_question((string)$id);
             $maxmark = $question ? config::get_maxmark($question) : 0.0;
@@ -755,14 +917,11 @@ MD;
                     $a = ['id' => (string)$id, 'max' => (string)$maxmark];
                     throw new \moodle_exception('grademark', 'miniappbackend_questionnaire', '', $a);
                 }
-                $changes['marks'][$id]['mark'] = $mark === null ? null : (float)$mark;
+                $changes[$id]['mark'] = $mark === null ? null : (float)$mark;
             }
             if (array_key_exists('comment', $change)) {
-                $changes['marks'][$id]['comment'] = self::clean_comment($change['comment']);
+                $changes[$id]['comment'] = self::clean_comment($change['comment']);
             }
-        }
-        if (array_key_exists('comment', $data)) {
-            $changes['comment'] = self::clean_comment($data['comment']);
         }
         return $changes;
     }

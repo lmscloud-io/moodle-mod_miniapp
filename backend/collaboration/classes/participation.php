@@ -72,6 +72,26 @@ class participation {
     }
 
     /**
+     * Counts a write that an import brings, at the time when the student made it, outside the rate limit
+     *
+     * @param array $data the decoded data of the submission
+     * @param string $collection
+     * @param int $time
+     * @return array the data with the counts
+     */
+    public static function count_import(array $data, string $collection, int $time): array {
+        $counts = self::get_counts($data, $collection);
+        $data['collections'][$collection] = [
+            'writes' => $counts['writes'] + 1,
+            'hidden' => $counts['hidden'],
+            'first' => $counts['first'] ? min($counts['first'], $time) : $time,
+            'last' => max($counts['last'], $time),
+            'recent' => $counts['recent'],
+        ];
+        return $data;
+    }
+
+    /**
      * The counts of a submission that a restore brings, in the form that check_and_count() writes
      *
      * @param mixed $data the decoded data of the submission

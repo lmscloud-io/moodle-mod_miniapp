@@ -303,40 +303,52 @@ class grades {
      */
     public static function handle_call(\cm_info $cm, \stdClass $miniapp, mixed $data): void {
         require_capability('mod/miniapp:grade', $cm->context);
-        $keys = ['userid', 'grade', 'comment', 'graderdata', 'studentdata', 'released'];
         $entries = is_array($data) && array_keys($data) === ['grades'] ? $data['grades'] : null;
-        $valid = is_array($entries) && $entries && array_is_list($entries);
-        foreach ($valid ? $entries : [] as $entry) {
-            $valid = $valid && is_array($entry) && is_int($entry['userid'] ?? null) && count($entry) > 1
-                && !array_diff(array_keys($entry), $keys)
-                && (!array_key_exists('released', $entry) || is_bool($entry['released']));
-        }
-        if (!$valid || count(array_unique(array_column($entries, 'userid'))) !== count($entries)) {
+        if (!is_array($entries) || !$entries || !array_is_list($entries)) {
             throw new \moodle_exception('invalidgradesdata', 'mod_miniapp');
         }
-
-        $grades = [];
-        foreach ($entries as $entry) {
-            $grade = array_intersect_key($entry, array_flip(['userid', 'released']));
-            if (array_key_exists('grade', $entry)) {
-                $grade['grade'] = $entry['grade'] === null ? null : self::from_points($miniapp, $entry['grade']);
-            }
-            if (array_key_exists('comment', $entry)) {
-                $grade['feedback'] = self::clean_comment($entry['comment']);
-            }
-            foreach (self::DATA_FIELDS as $field) {
-                if (!array_key_exists($field, $entry)) {
-                    continue;
-                }
-                $value = $entry[$field];
-                if ($value !== null && (!is_array($value) || ($value && array_is_list($value)))) {
-                    throw new \moodle_exception('gradedatainvalid', 'mod_miniapp');
-                }
-                $grade[$field] = $value;
-            }
-            $grades[] = $grade;
+        $grades = array_map(fn($entry) => self::parse_entry($miniapp, $entry), $entries);
+        if (count(array_unique(array_column($grades, 'userid'))) !== count($grades)) {
+            throw new \moodle_exception('invalidgradesdata', 'mod_miniapp');
         }
         self::save($cm, $grades);
+    }
+
+    /**
+     * Validates an entry in the form of the call "setgrades" and converts it for save()
+     *
+     * @param \stdClass $miniapp record from the miniapp table
+     * @param mixed $entry with userid and any of grade (in points, or null), comment (plain text, or null), graderdata
+     *     and studentdata (an object, or null) and released (bool)
+     * @return array the entry as save() takes it
+     * @throws \moodle_exception invalidgradesdata, gradeoutofrange, gradenotpoints, gradecomment, gradedatainvalid
+     */
+    public static function parse_entry(\stdClass $miniapp, mixed $entry): array {
+        $keys = ['userid', 'grade', 'comment', 'graderdata', 'studentdata', 'released'];
+        $valid = is_array($entry) && is_int($entry['userid'] ?? null) && count($entry) > 1
+            && !array_diff(array_keys($entry), $keys)
+            && (!array_key_exists('released', $entry) || is_bool($entry['released']));
+        if (!$valid) {
+            throw new \moodle_exception('invalidgradesdata', 'mod_miniapp');
+        }
+        $grade = array_intersect_key($entry, array_flip(['userid', 'released']));
+        if (array_key_exists('grade', $entry)) {
+            $grade['grade'] = $entry['grade'] === null ? null : self::from_points($miniapp, $entry['grade']);
+        }
+        if (array_key_exists('comment', $entry)) {
+            $grade['feedback'] = self::clean_comment($entry['comment']);
+        }
+        foreach (self::DATA_FIELDS as $field) {
+            if (!array_key_exists($field, $entry)) {
+                continue;
+            }
+            $value = $entry[$field];
+            if ($value !== null && (!is_array($value) || ($value && array_is_list($value)))) {
+                throw new \moodle_exception('gradedatainvalid', 'mod_miniapp');
+            }
+            $grade[$field] = $value;
+        }
+        return $grade;
     }
 
     /**

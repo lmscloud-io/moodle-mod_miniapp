@@ -84,11 +84,12 @@ class board_change {
      * @param string $itemkey
      * @param array $data the values of the fields
      * @param int $userid
+     * @param int|null $time when the user wrote it, null for now
      * @return \stdClass the item as it is stored
      */
-    public function save_item(string $collection, string $itemkey, array $data, int $userid): \stdClass {
+    public function save_item(string $collection, string $itemkey, array $data, int $userid, ?int $time = null): \stdClass {
         global $DB;
-        $now = time();
+        $now = $time ?? time();
         $item = $this->get_item($collection, $itemkey);
         $replaced = !$item || (int)$item->state !== constants::ITEM_ACTIVE;
         $values = [

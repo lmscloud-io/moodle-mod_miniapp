@@ -146,18 +146,12 @@ class boards {
      */
     public static function change(\cm_info $cm, int $groupid, callable $callback): mixed {
         global $DB;
-        $board = self::get_board($cm->instance, $groupid);
-        if (!$board) {
+        if (!self::get_board($cm->instance, $groupid)) {
             self::create_board($cm->instance, $groupid);
-            $board = self::get_board($cm->instance, $groupid);
         }
         $transaction = $DB->start_delegated_transaction();
         try {
-            $DB->execute(
-                'UPDATE {miniapp_board} SET seq = seq + 1, timemodified = :now WHERE id = :id',
-                ['now' => time(), 'id' => $board->id]
-            );
-            $change = new board_change($cm, $DB->get_record('miniapp_board', ['id' => $board->id], '*', MUST_EXIST));
+            $change = self::start_change($cm, $groupid);
             $result = $callback($change);
             $transaction->allow_commit();
         } catch (\Throwable $e) {
@@ -165,6 +159,31 @@ class boards {
         }
         $change->run_after_commit();
         return $result;
+    }
+
+    /**
+     * Starts a change of a board inside the caller's transaction, for a change of several boards in one transaction
+     *
+     * The board gets the next sequence number, and is created first if it has no row yet; a request that creates it
+     * at the same time makes the caller's transaction fail. The caller runs board_change::run_after_commit() after its
+     * commit, see change().
+     *
+     * @param \cm_info $cm
+     * @param int $groupid
+     * @return board_change
+     */
+    public static function start_change(\cm_info $cm, int $groupid): board_change {
+        global $DB;
+        $board = self::get_board($cm->instance, $groupid);
+        if (!$board) {
+            self::create_board($cm->instance, $groupid);
+            $board = self::get_board($cm->instance, $groupid);
+        }
+        $DB->execute(
+            'UPDATE {miniapp_board} SET seq = seq + 1, timemodified = :now WHERE id = :id',
+            ['now' => time(), 'id' => $board->id]
+        );
+        return new board_change($cm, $DB->get_record('miniapp_board', ['id' => $board->id], '*', MUST_EXIST));
     }
 
     /**

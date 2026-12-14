@@ -67,6 +67,19 @@ $functions = [
         'tool_aiagent' => ['relevancescore' => 8, 'tags' => ['teacher', 'update', 'content']],
     ],
 
+    'mod_miniapp_import_submissions' => [
+        'classname' => mod_miniapp\external\import_submissions::class,
+        'description' => 'Import (add, upload, transfer) the work and the grades of students into a Mini app activity, ' .
+            'for example answers collected on paper or in another tool: new attempts or new items on boards, and ' .
+            'overall grades. Read the import format in the instructions of the backend from mod_miniapp_get_backends.',
+        'type' => 'write',
+        'capabilities' => 'mod/miniapp:importsubmissions',
+        'tool_aiagent' => [
+            'relevancescore' => 6,
+            'tags' => ['teacher', 'create', 'update', 'send', 'participation', 'grading'],
+        ],
+    ],
+
     // Called by the page that displays the mini app, with the calls that the app in its frame makes.
     'mod_miniapp_call_backend' => [
         'classname' => mod_miniapp\external\call_backend::class,
