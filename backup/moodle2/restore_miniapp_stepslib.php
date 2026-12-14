@@ -29,6 +29,9 @@ class restore_miniapp_activity_structure_step extends restore_activity_structure
      *     allow each once */
     protected array $restoredkeys = ['submissions' => [], 'grades' => [], 'boards' => [], 'items' => []];
 
+    /** @var int[] the sequence numbers of the restored boards, by their new ids */
+    protected array $boardseqs = [];
+
     /**
      * Structure step to restore one miniapp activity
      *
@@ -55,6 +58,8 @@ class restore_miniapp_activity_structure_step extends restore_activity_structure
     /**
      * Process a miniapp restore
      *
+     * The display settings keep only their texts, which is what they all are.
+     *
      * @param array $data
      * @return void
      */
@@ -66,6 +71,9 @@ class restore_miniapp_activity_structure_step extends restore_activity_structure
         $data->course = $this->get_courseid();
         $data->timeopen = $this->apply_date_offset($data->timeopen ?? 0);
         $data->timeclose = $this->apply_date_offset($data->timeclose ?? 0);
+        $displayconfig = json_decode((string)($data->displayconfig ?? ''), true);
+        $displayconfig = is_array($displayconfig) ? array_filter($displayconfig, 'is_string') : [];
+        $data->displayconfig = $displayconfig ? json_encode($displayconfig) : null;
 
         // Insert the miniapp record.
         $newitemid = $DB->insert_record('miniapp', $data);
@@ -134,8 +142,9 @@ class restore_miniapp_activity_structure_step extends restore_activity_structure
     /**
      * Process the restore of a board; the board of a group that is not restored is left out with its items and log
      *
-     * The backend checks the board, see \mod_miniapp\backend::clean_restored_record(), and a second board of the same
-     * group is left out.
+     * The sequence numbers of the board's purge and clears, and those of its items and log, are at most the board's
+     * own, so that the open pages do not get the same changes again or reload at every sync. The backend checks the
+     * board, see \mod_miniapp\backend::clean_restored_record(), and a second board of the same group is left out.
      *
      * @param array $data
      * @return int|void self::SKIP_ALL_CHILDREN for a board that is left out
@@ -152,8 +161,11 @@ class restore_miniapp_activity_structure_step extends restore_activity_structure
                 return self::SKIP_ALL_CHILDREN;
             }
         }
+        $data->seq = max(0, (int)$data->seq);
+        $data->purgedseq = $this->get_seq($data->purgedseq, $data->seq);
         $cleared = json_decode((string)($data->cleared ?? ''), true);
         $cleared = is_array($cleared) ? array_filter($cleared, 'is_int') : [];
+        $cleared = array_map(fn($seq) => $this->get_seq($seq, $data->seq), $cleared);
         $data->cleared = $cleared ? json_encode($cleared) : null;
         $data = $this->backend->clean_restored_record('miniapp_board', $data);
         if (!$data || isset($this->restoredkeys['boards'][$data->groupid])) {
@@ -163,12 +175,14 @@ class restore_miniapp_activity_structure_step extends restore_activity_structure
 
         $newitemid = $DB->insert_record('miniapp_board', $data);
         $this->set_mapping('miniapp_board', $oldid, $newitemid);
+        $this->boardseqs[$newitemid] = $data->seq;
     }
 
     /**
      * Process the restore of an item on a board
      *
-     * The item needs a known state and a key that fits its column; the backend checks the rest, see
+     * The item needs a known state and a key that fits its column, and its sequence numbers are at most the board's;
+     * the backend checks the rest, see
      * \mod_miniapp\backend::clean_restored_record(). A second item with the same key is left out, compared without
      * case as the unique index compares it on some databases.
      *
@@ -184,6 +198,9 @@ class restore_miniapp_activity_structure_step extends restore_activity_structure
         $data->miniappid = $this->get_new_parentid('miniapp');
         foreach (['creatorid', 'authorid', 'stateuserid'] as $field) {
             $data->$field = $this->get_mappingid('user', $data->$field, 0);
+        }
+        foreach (['seq', 'loghiddenseq'] as $field) {
+            $data->$field = $this->get_seq($data->$field, $this->boardseqs[$data->boardid]);
         }
         $states = [\mod_miniapp\constants::ITEM_ACTIVE, \mod_miniapp\constants::ITEM_DELETED,
             \mod_miniapp\constants::ITEM_HIDDEN];
@@ -207,7 +224,8 @@ class restore_miniapp_activity_structure_step extends restore_activity_structure
     /**
      * Process the restore of an entry in the log of the items on a board
      *
-     * The entry of an item that is left out is left out too, and the backend checks the rest, see
+     * The entry of an item that is left out is left out too, its sequence number is at most the board's, and the
+     * backend checks the rest, see
      * \mod_miniapp\backend::clean_restored_record().
      *
      * @param array $data
@@ -224,12 +242,24 @@ class restore_miniapp_activity_structure_step extends restore_activity_structure
         }
         $data->miniappid = $this->get_new_parentid('miniapp');
         $data->userid = $this->get_mappingid('user', $data->userid, 0);
+        $data->seq = $this->get_seq($data->seq, $this->boardseqs[$data->boardid]);
         $data = $this->backend->clean_restored_record('miniapp_itemlog', $data);
         if (!$data) {
             return;
         }
 
         $DB->insert_record('miniapp_itemlog', $data);
+    }
+
+    /**
+     * A sequence number of a board or of what it holds, from 0 to the board's
+     *
+     * @param mixed $seq as the backup has it
+     * @param int $boardseq the sequence number of the board
+     * @return int
+     */
+    protected function get_seq(mixed $seq, int $boardseq): int {
+        return max(0, min((int)$seq, $boardseq));
     }
 
     /**

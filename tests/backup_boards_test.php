@@ -141,29 +141,31 @@ final class backup_boards_test extends \advanced_testcase {
                  "c": {"type": "choice", "options": ["red", "blue"]}}, "visible": ["x", "c"]}]}']);
 
         $board1 = $DB->insert_record('miniapp_board', ['miniappid' => $miniapp->id, 'groupid' => $group1->id, 'seq' => 9,
-            'cleared' => '"notes"']);
+            'purgedseq' => 20, 'cleared' => '{"notes": 20, "pixels": "x"}']);
         $board2 = $DB->insert_record('miniapp_board', ['miniappid' => $miniapp->id, 'groupid' => $group2->id, 'seq' => 1]);
-        $item = function (int $boardid, string $collection, string $key, ?string $data, int $state = 0) use ($DB, $miniapp) {
-            return $DB->insert_record('miniapp_item', ['miniappid' => $miniapp->id, 'boardid' => $boardid,
-                'collection' => $collection, 'itemkey' => $key, 'data' => $data, 'state' => $state, 'seq' => 1]);
+        $item = function (int $boardid, string $collection, string $key, ?string $data, array $fields = []) use ($DB, $miniapp) {
+            return $DB->insert_record('miniapp_item', $fields + ['miniappid' => $miniapp->id, 'boardid' => $boardid,
+                'collection' => $collection, 'itemkey' => $key, 'data' => $data, 'state' => 0, 'seq' => 1]);
         };
-        $log = function (int $itemid, string $collection, ?string $action, ?string $data) use ($DB, $miniapp, $board1) {
-            $DB->insert_record('miniapp_itemlog', ['miniappid' => $miniapp->id, 'boardid' => $board1,
-                'collection' => $collection, 'itemid' => $itemid, 'seq' => 1, 'action' => $action, 'data' => $data]);
-        };
+        $log = fn(int $itemid, string $collection, ?string $action, ?string $data, int $seq = 1) => $DB->insert_record(
+            'miniapp_itemlog',
+            ['miniappid' => $miniapp->id, 'boardid' => $board1, 'collection' => $collection, 'itemid' => $itemid,
+                'seq' => $seq, 'action' => $action, 'data' => $data]
+        );
         $item($board1, 'notes', 'scalar', '5');
         $values = $item($board1, 'notes', 'values', '{"t": ["x"], "h": "<p>hi</p><script>alert(1)</script>", "n": "5",
             "f": "a.png", "zz": 1}');
-        $files = $item($board1, 'notes', 'files', '{"t": "ok", "n": 50,
-            "f": [{"filename": "a.png", "draftid": 5}, {"filename": "a.png"}, {"filename": "b.png"}]}');
-        $unknownstate = $item($board1, 'notes', 'state', '{"t": "x"}', 7);
+        $filesdata = '{"t": "ok", "n": 50,
+            "f": [{"filename": "a.png", "draftid": 5}, {"filename": "a.png"}, {"filename": "b.png"}]}';
+        $files = $item($board1, 'notes', 'files', $filesdata, ['seq' => 50, 'loghiddenseq' => 60]);
+        $unknownstate = $item($board1, 'notes', 'state', '{"t": "x"}', ['state' => 7]);
         $item($board1, 'ghost', 'ghost', '{"t": "x"}');
         $pixel = $item($board1, 'pixels', 'k1', '{"x": 1, "c": "red"}');
         $item($board1, 'pixels', 'k2', '{"x": 1, "c": "green"}');
         $item($board1, 'pixels', 'k3', '{"c": "red"}');
         $item($board2, 'notes', 'other', '{"t": "two"}');
         $log($values, 'notes', 'hack', '"x"');
-        $log($files, 'notes', 'update', '{"t": "fine", "n": "30"}');
+        $log($files, 'notes', 'update', '{"t": "fine", "n": "30"}', 50);
         $log($unknownstate, 'notes', 'create', '{"t": "x"}');
         $log($pixel, 'pixels', 'create', null);
         $submission = fn(int $userid, int $attempt, string $data) => $DB->insert_record('miniapp_submission', ['miniappid' =>
@@ -182,7 +184,9 @@ final class backup_boards_test extends \advanced_testcase {
         $cm = current(get_fast_modinfo($restored)->get_instances_of('miniapp'));
         $newgroup1 = $DB->get_field('groups', 'id', ['courseid' => $restored->id, 'name' => 'G1']);
         $board = $DB->get_record('miniapp_board', ['miniappid' => $cm->instance], '*', MUST_EXIST);
-        $this->assertEquals([$newgroup1, 9, null], [$board->groupid, $board->seq, $board->cleared]);
+        // The sequence numbers are at most the board's, so that the pages neither reload nor clear at every sync.
+        $this->assertEquals([$newgroup1, 9, 9, '{"notes":9}'], [$board->groupid, $board->seq, $board->purgedseq,
+            $board->cleared]);
         $items = $DB->get_records_menu('miniapp_item', ['boardid' => $board->id], 'id', 'itemkey, data');
         $pixelkey = \miniappbackend_collaboration\items::get_itemkey((object)['key' => ['x']], ['x' => 1]);
         $this->assertSame(['scalar', 'values', 'files', $pixelkey], array_keys($items));
@@ -191,10 +195,14 @@ final class backup_boards_test extends \advanced_testcase {
                 ['x' => 1, 'c' => 'red']],
             array_values(array_map(fn($data) => json_decode($data, true), $items))
         );
-        $entries = $DB->get_records('miniapp_itemlog', ['miniappid' => $cm->instance], 'id', 'id, action, data');
         $this->assertEquals(
-            [[null, null], ['update', '{"t":"fine"}']],
-            array_map(fn($entry) => [$entry->action, $entry->data], array_values($entries))
+            ['seq' => 9, 'loghiddenseq' => 9],
+            (array)$DB->get_record('miniapp_item', ['boardid' => $board->id, 'itemkey' => 'files'], 'seq, loghiddenseq')
+        );
+        $entries = $DB->get_records('miniapp_itemlog', ['miniappid' => $cm->instance], 'id', 'id, action, data, seq');
+        $this->assertEquals(
+            [[null, null, 1], ['update', '{"t":"fine"}', 9]],
+            array_map(fn($entry) => [$entry->action, $entry->data, $entry->seq], array_values($entries))
         );
         $this->assertSame(
             [$student1->id => '{"collections":[]}',
@@ -214,7 +222,8 @@ final class backup_boards_test extends \advanced_testcase {
         };
         $this->assertCount(3, $call(constants::VIEW_TEACHER, 'read', ['collection' => 'notes'])['result']['items']);
         $this->assertCount(2, $call(constants::VIEW_TEACHER, 'log', ['collection' => 'notes'])['result']['entries']);
-        $this->assertNotNull(boards::get_changes($cm->instance, (int)$newgroup1, 0));
+        $changes = boards::get_changes($cm->instance, (int)$newgroup1, 9);
+        $this->assertSame([9, [], []], [$changes['seq'], $changes['items'], $changes['cleared']]);
         $this->setUser($student2);
         $this->assertArrayHasKey('result', $call(constants::VIEW_STUDENT, 'write', ['collection' => 'notes',
             'values' => ['t' => 'new']]));

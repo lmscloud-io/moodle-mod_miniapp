@@ -278,7 +278,8 @@ final class lib_test extends \advanced_testcase {
 
     /**
      * A restore leaves out a second submission of the same user and attempt, a second grade of the same user, and the
-     * submissions and grades of users that the backup does not have, as an edited backup may bring them
+     * submissions and grades of users that the backup does not have, as an edited backup may bring them; the display
+     * settings keep only their texts
      */
     public function test_restore_edited_userdata(): void {
         global $DB;
@@ -296,6 +297,8 @@ final class lib_test extends \advanced_testcase {
             $DB->insert_record('miniapp_grade', ['miniappid' => $mod->id, 'userid' => $student->id, 'grade' => 0.7,
                 'feedback' => 'Seven']);
         }
+        $displayconfig = '{"width": ["x"], "height": "300px", "studentviewlabel": 5}';
+        $DB->set_field('miniapp', 'displayconfig', $displayconfig, ['id' => $mod->id]);
 
         // Each record of the first student comes twice, the copy with another comment, and the second student is
         // replaced by a user that the backup does not have.
@@ -320,6 +323,7 @@ final class lib_test extends \advanced_testcase {
         ));
         $this->assertSame([[(int)$student1->id, null]], $records('submission'));
         $this->assertSame([[(int)$student1->id, 'Seven']], $records('grade'));
+        $this->assertSame('{"height":"300px"}', $DB->get_field('miniapp', 'displayconfig', ['id' => $miniappid]));
     }
 
     /**
