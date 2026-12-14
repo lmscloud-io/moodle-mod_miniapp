@@ -85,9 +85,9 @@ If this is not enough, you can extend the plugin functionality with additional b
 - 🌐 **No external resources**: by default the app loads and requests only its own files from the site, so it does not
   share the students' IP addresses or data with other servers by accident. The administrator can allow external
   resources, for example for libraries from a CDN.
-- ⚠️ **Why the XSS risk flag**: `mod/miniapp:addinstance` carries RISK_XSS only because of the activity description,
-  which Moodle shows without cleaning, as it does for every activity. The app itself adds no XSS risk, and mod_miniapp
-  works with "Content cleaning everywhere" (`$CFG->forceclean`).
+- 🚩 **No XSS risk flag**: `mod/miniapp:addinstance` carries no risk, because the app adds no XSS risk. The activity
+  description is shown without cleaning, as in every activity, and `moodle/course:manageactivities` already carries
+  RISK_XSS for it. mod_miniapp works with "Content cleaning everywhere" (`$CFG->forceclean`).
 - 📁 **Files**: the app gets its files, recordings and user pictures from the plugin's own endpoint, with a key that
   belongs to one user and one activity and expires within two days. The endpoint serves only the files of this
   activity.

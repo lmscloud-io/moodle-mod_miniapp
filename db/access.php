@@ -43,7 +43,6 @@ $capabilities = [
 
     'mod/miniapp:addinstance' => [
         'captype' => 'write',
-        'riskbitmask' => RISK_XSS,
         'contextlevel' => CONTEXT_COURSE,
         'archetypes' => [
             'editingteacher' => CAP_ALLOW,
