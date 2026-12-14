@@ -22,6 +22,13 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class restore_miniapp_activity_structure_step extends restore_activity_structure_step {
+    /** @var \mod_miniapp\backend|null the backend of the restored activity, which checks its user data */
+    protected ?\mod_miniapp\backend $backend = null;
+
+    /** @var array[] the groups of the restored boards and the keys of the restored items, which their unique indexes
+     *     allow once */
+    protected array $restoredkeys = ['boards' => [], 'items' => []];
+
     /**
      * Structure step to restore one miniapp activity
      *
@@ -64,10 +71,14 @@ class restore_miniapp_activity_structure_step extends restore_activity_structure
         $newitemid = $DB->insert_record('miniapp', $data);
         // Immediately after inserting "activity" record, call this.
         $this->apply_activity_instance($newitemid);
+        $data->id = $newitemid;
+        $this->backend = \mod_miniapp\backend::create($data);
     }
 
     /**
      * Process a miniapp submission restore
+     *
+     * The backend checks the submission, see \mod_miniapp\backend::clean_restored_record().
      *
      * @param array $data
      * @return void
@@ -80,6 +91,10 @@ class restore_miniapp_activity_structure_step extends restore_activity_structure
         $data->miniappid = $this->get_new_parentid('miniapp');
         $data->userid = $this->get_mappingid('user', $data->userid);
         $data->graderid = $this->get_mappingid('user', $data->graderid ?? 0, 0);
+        $data = $this->backend->clean_restored_record('miniapp_submission', $data);
+        if (!$data) {
+            return;
+        }
 
         $newitemid = $DB->insert_record('miniapp_submission', $data);
         $this->set_mapping('miniapp_submission', $oldid, $newitemid, true);
@@ -107,6 +122,9 @@ class restore_miniapp_activity_structure_step extends restore_activity_structure
     /**
      * Process the restore of a board; the board of a group that is not restored is left out with its items and log
      *
+     * The backend checks the board, see \mod_miniapp\backend::clean_restored_record(), and a second board of the same
+     * group is left out.
+     *
      * @param array $data
      * @return int|void self::SKIP_ALL_CHILDREN for a board that is left out
      */
@@ -122,6 +140,14 @@ class restore_miniapp_activity_structure_step extends restore_activity_structure
                 return self::SKIP_ALL_CHILDREN;
             }
         }
+        $cleared = json_decode((string)($data->cleared ?? ''), true);
+        $cleared = is_array($cleared) ? array_filter($cleared, 'is_int') : [];
+        $data->cleared = $cleared ? json_encode($cleared) : null;
+        $data = $this->backend->clean_restored_record('miniapp_board', $data);
+        if (!$data || isset($this->restoredkeys['boards'][$data->groupid])) {
+            return self::SKIP_ALL_CHILDREN;
+        }
+        $this->restoredkeys['boards'][$data->groupid] = true;
 
         $newitemid = $DB->insert_record('miniapp_board', $data);
         $this->set_mapping('miniapp_board', $oldid, $newitemid);
@@ -129,6 +155,10 @@ class restore_miniapp_activity_structure_step extends restore_activity_structure
 
     /**
      * Process the restore of an item on a board
+     *
+     * The item needs a known state and a key that fits its column; the backend checks the rest, see
+     * \mod_miniapp\backend::clean_restored_record(). A second item with the same key is left out, compared without
+     * case as the unique index compares it on some databases.
      *
      * @param array $data
      * @return void
@@ -143,6 +173,20 @@ class restore_miniapp_activity_structure_step extends restore_activity_structure
         foreach (['creatorid', 'authorid', 'stateuserid'] as $field) {
             $data->$field = $this->get_mappingid('user', $data->$field, 0);
         }
+        $states = [\mod_miniapp\constants::ITEM_ACTIVE, \mod_miniapp\constants::ITEM_DELETED,
+            \mod_miniapp\constants::ITEM_HIDDEN];
+        if (!in_array((int)$data->state, $states, true)) {
+            return;
+        }
+        if ((string)$data->itemkey === '' || core_text::strlen($data->itemkey) > 40) {
+            $data->itemkey = \core\uuid::generate();
+        }
+        $data = $this->backend->clean_restored_record('miniapp_item', $data);
+        $key = $data ? core_text::strtolower($data->boardid . '/' . $data->collection . '/' . $data->itemkey) : null;
+        if (!$data || isset($this->restoredkeys['items'][$key])) {
+            return;
+        }
+        $this->restoredkeys['items'][$key] = true;
 
         $newitemid = $DB->insert_record('miniapp_item', $data);
         $this->set_mapping('miniapp_item', $oldid, $newitemid, true);
@@ -150,6 +194,9 @@ class restore_miniapp_activity_structure_step extends restore_activity_structure
 
     /**
      * Process the restore of an entry in the log of the items on a board
+     *
+     * The entry of an item that is left out is left out too, and the backend checks the rest, see
+     * \mod_miniapp\backend::clean_restored_record().
      *
      * @param array $data
      * @return void
@@ -165,6 +212,10 @@ class restore_miniapp_activity_structure_step extends restore_activity_structure
         }
         $data->miniappid = $this->get_new_parentid('miniapp');
         $data->userid = $this->get_mappingid('user', $data->userid, 0);
+        $data = $this->backend->clean_restored_record('miniapp_itemlog', $data);
+        if (!$data) {
+            return;
+        }
 
         $DB->insert_record('miniapp_itemlog', $data);
     }

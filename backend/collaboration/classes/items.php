@@ -108,6 +108,54 @@ class items {
     }
 
     /**
+     * Checks the values of an item or of an entry of its log that a restore brings
+     *
+     * Each value must have the type of its field, as the code that reads it expects: a text without tags, a string for
+     * a choice, a list of files, which keeps only their names. Html is cleaned again. The limits, the options and the
+     * number of files are not checked: the configuration can change them while the collection has items.
+     *
+     * @param \stdClass $collection
+     * @param mixed $data the decoded data
+     * @param bool $partial whether the key fields may be missing, as in the log
+     * @return array|null field id => value; null when a key field is missing
+     */
+    public static function clean_stored(\stdClass $collection, mixed $data, bool $partial): ?array {
+        $result = [];
+        foreach (is_array($data) ? $data : [] as $id => $value) {
+            $field = $collection->fields[$id] ?? null;
+            if (!$field) {
+                continue;
+            }
+            if ($field->type === config::TYPE_FILE) {
+                $files = field_types::parse_files($value);
+                $filenames = $files ? array_values(array_unique(array_column($files, 'filename'))) : [];
+                $value = $filenames ? array_map(fn($filename) => ['filename' => $filename], $filenames) : null;
+            } else if (in_array($field->type, field_types::TEXT_TYPES, true)) {
+                $valid = is_string($value) && ($field->type !== config::TYPE_TEXT || !field_types::has_tag($value));
+                $value = $valid ? field_types::clean_text($field->type, $value) : null;
+            } else {
+                $valid = match ($field->type) {
+                    config::TYPE_INT => is_int($value),
+                    config::TYPE_NUMBER => is_int($value) || is_float($value),
+                    config::TYPE_BOOL => is_bool($value),
+                    config::TYPE_CHOICE => is_string($value),
+                    default => false,
+                };
+                $value = $valid ? $value : null;
+            }
+            if ($value !== null) {
+                $result[$id] = $value;
+            }
+        }
+        foreach ($partial ? [] : $collection->key ?? [] as $id) {
+            if (!array_key_exists($id, $result)) {
+                return null;
+            }
+        }
+        return $result;
+    }
+
+    /**
      * The limit of the site and the course for the files that users upload
      *
      * @param \cm_info $cm

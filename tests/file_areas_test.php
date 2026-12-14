@@ -148,7 +148,8 @@ final class file_areas_test extends \advanced_testcase {
         $course = $generator->create_course();
         $student1 = $generator->create_and_enrol($course, 'student');
         $student2 = $generator->create_and_enrol($course, 'student');
-        $miniapp = $generator->create_module('miniapp', ['course' => $course->id]);
+        $miniapp = $generator->create_module('miniapp', ['course' => $course->id, 'backend' => 'collaboration',
+            'backendconfig' => '{"collections": [{"id": "notes", "fields": {"t": {"type": "text"}}, "visible": ["t"]}]}']);
         $cm = get_fast_modinfo($course)->get_cm($miniapp->cmid);
         foreach (constants::ACTIVITY_FILEAREAS as $area) {
             $this->create_file($cm, $area, 0, 'activity.txt');

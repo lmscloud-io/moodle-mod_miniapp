@@ -72,6 +72,29 @@ class participation {
     }
 
     /**
+     * The counts of a submission that a restore brings, in the form that check_and_count() writes
+     *
+     * @param mixed $data the decoded data of the submission
+     * @return array with collections: collection id => writes, hidden, first, last and recent
+     */
+    public static function clean(mixed $data): array {
+        $stored = is_array($data) && is_array($data['collections'] ?? null) ? $data['collections'] : [];
+        $collections = [];
+        foreach ($stored as $id => $counts) {
+            if (!is_array($counts)) {
+                continue;
+            }
+            $clean = [];
+            foreach (['writes', 'hidden', 'first', 'last'] as $name) {
+                $clean[$name] = is_int($counts[$name] ?? null) ? max(0, $counts[$name]) : 0;
+            }
+            $clean['recent'] = array_values(array_filter(is_array($counts['recent'] ?? null) ? $counts['recent'] : [], 'is_int'));
+            $collections[$id] = $clean;
+        }
+        return ['collections' => $collections];
+    }
+
+    /**
      * The counts of a collection
      *
      * @param array $data

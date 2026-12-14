@@ -297,6 +297,22 @@ class backend {
     }
 
     /**
+     * Checks a record of the user data that a restore brings, before it is stored
+     *
+     * A backup can be edited, so the restore stores only what the backend could have written itself. It cannot report
+     * a problem: the backend drops what does not pass, or leaves the record out. The ids in the record are already
+     * mapped. By default the submissions are kept, for the backends that check their data when they read it, and the
+     * boards, their items and their log are left out, for the backends that do not use them.
+     *
+     * @param string $table miniapp_submission, miniapp_board, miniapp_item or miniapp_itemlog
+     * @param \stdClass $record the record as the backup has it
+     * @return \stdClass|null the record to store, or null to leave it out with what belongs to it
+     */
+    public function clean_restored_record(string $table, \stdClass $record): ?\stdClass {
+        return $table === 'miniapp_submission' ? $record : null;
+    }
+
+    /**
      * Tells the open pages of the activity that their channels have changed, see boards::move_channels()
      *
      * Called after the channel version of the activity rises: at the course reset, at the deletion of all user data,

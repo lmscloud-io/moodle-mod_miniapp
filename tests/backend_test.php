@@ -64,7 +64,8 @@ final class backend_test extends \advanced_testcase {
     }
 
     /**
-     * By default a backend is available, gives the page module no options and does not fix a group for the page
+     * By default a backend is available, gives the page module no options, does not fix a group for the page, and
+     * keeps the restored submissions but not the boards
      */
     public function test_default_hooks(): void {
         $this->resetAfterTest();
@@ -83,6 +84,11 @@ final class backend_test extends \advanced_testcase {
             $backend = backend::create($instance);
             $this->assertSame([], $backend->get_page_module_options($cm, constants::VIEW_STUDENT));
             $this->assertSame(0, $backend->get_page_group($cm));
+            $record = (object)['data' => '{"x": 1}'];
+            $this->assertSame($record, $backend->clean_restored_record('miniapp_submission', $record));
+            foreach (['miniapp_board', 'miniapp_item', 'miniapp_itemlog'] as $table) {
+                $this->assertNull($backend->clean_restored_record($table, $record));
+            }
         }
     }
 

@@ -51,6 +51,10 @@ class backend extends \mod_miniapp\backend {
      *     see change() */
     protected array $pings = [];
 
+    /** @var config|false|null the configuration that a restore checks the user data against, false if it is not valid,
+     *     null before it is read, see clean_restored_record() */
+    protected config|false|null $restoreconfig = null;
+
     #[\Override]
     public static function get_instructions(): string {
         return <<<'MD'
@@ -698,6 +702,64 @@ MD;
         }
         return ['channel' => $channel, 'hash' => $registered['hash'] ?? null,
             'subscription' => $registered['subscription'] ?? null];
+    }
+
+    /**
+     * Checks the user data that a restore brings against the configuration, as the writes of the app are checked
+     *
+     * Without a valid configuration nothing is kept. A submission is the first attempt and keeps the counts of its
+     * user, see participation::clean(). An item of a collection keeps the values that pass, see items::clean_stored(),
+     * and is left out without its key fields, whose key is computed again. An entry of the log is kept for a
+     * collection with a log, with the values that pass and only a known action.
+     *
+     * @param string $table
+     * @param \stdClass $record
+     * @return \stdClass|null
+     */
+    #[\Override]
+    public function clean_restored_record(string $table, \stdClass $record): ?\stdClass {
+        if ($this->restoreconfig === null) {
+            try {
+                $this->restoreconfig = $this->get_config();
+            } catch (\moodle_exception $e) {
+                $this->restoreconfig = false;
+            }
+        }
+        if (!$this->restoreconfig) {
+            return null;
+        }
+        if ($table === 'miniapp_board') {
+            return $record;
+        }
+        if ($table === 'miniapp_submission') {
+            if ((int)$record->attempt !== 1) {
+                return null;
+            }
+            $data = submissions::decode($record->data);
+            $record->data = $data === null ? null : json_encode(participation::clean($data));
+            return $record;
+        }
+        $collection = $this->restoreconfig->get_collection((string)$record->collection);
+        if ($table === 'miniapp_item' && $collection) {
+            $values = items::clean_stored($collection, json_decode((string)$record->data, true), false);
+            if ($values === null) {
+                return null;
+            }
+            $record->data = json_encode((object)$values);
+            if ($collection->key) {
+                $record->itemkey = items::get_itemkey($collection, $values);
+            }
+            return $record;
+        }
+        if ($table === 'miniapp_itemlog' && $collection && $collection->log) {
+            $values = $record->data === null ? [] :
+                items::clean_stored($collection, json_decode((string)$record->data, true), true);
+            $record->data = $values ? json_encode((object)$values) : null;
+            $actions = [items::ACTION_CREATE, items::ACTION_UPDATE, items::ACTION_DELETE];
+            $record->action = in_array($record->action, $actions, true) ? $record->action : null;
+            return $record;
+        }
+        return null;
     }
 
     /**
