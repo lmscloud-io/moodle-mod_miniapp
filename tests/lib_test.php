@@ -16,6 +16,11 @@
 
 namespace mod_miniapp;
 
+defined('MOODLE_INTERNAL') || die();
+
+global $CFG;
+require_once($CFG->dirroot . '/mod/miniapp/tests/fixtures/backup_helper.php');
+
 #[\PHPUnit\Framework\Attributes\CoversFunction('miniapp_add_instance')]
 #[\PHPUnit\Framework\Attributes\CoversFunction('miniapp_update_instance')]
 #[\PHPUnit\Framework\Attributes\CoversFunction('miniapp_delete_instance')]
@@ -47,6 +52,8 @@ namespace mod_miniapp;
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 final class lib_test extends \advanced_testcase {
+    use backup_helper;
+
     /**
      * Test create and delete module
      */
@@ -267,6 +274,52 @@ final class lib_test extends \advanced_testcase {
         $fs = get_file_storage();
         $this->assertSame([], $fs->get_area_files($cmnousers->context->id, 'mod_miniapp', constants::SUBMISSION_FILEAREA));
         $this->assertSame([$student1->id => null, $student2->id => null], $grades($cmnousers));
+    }
+
+    /**
+     * A restore leaves out a second submission of the same user and attempt, a second grade of the same user, and the
+     * submissions and grades of users that the backup does not have, as an edited backup may bring them
+     */
+    public function test_restore_edited_userdata(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $generator = $this->getDataGenerator();
+        $course = $generator->create_course();
+        $student1 = $generator->create_and_enrol($course, 'student');
+        $student2 = $generator->create_and_enrol($course, 'student');
+        $mod = $generator->create_module('miniapp', ['course' => $course->id, 'grade' => 10]);
+        $cm = get_fast_modinfo($course)->get_cm($mod->cmid);
+        submissions::finish($cm, submissions::start($cm, $student1->id), ['q1' => 'cat'], 0.5);
+        submissions::start($cm, $student2->id);
+        foreach ([$student1, $student2] as $student) {
+            $DB->insert_record('miniapp_grade', ['miniappid' => $mod->id, 'userid' => $student->id, 'grade' => 0.7,
+                'feedback' => 'Seven']);
+        }
+
+        // Each record of the first student comes twice, the copy with another comment, and the second student is
+        // replaced by a user that the backup does not have.
+        $edit = fn(string $xml) => preg_replace_callback(
+            '~<(submission|grade) id="(\d+)">.*?</\1>(?=\s*(<\1 id=|</\1s>))~s',
+            function (array $match) use ($student2): string {
+                $student2tag = '<userid>' . $student2->id . '</userid>';
+                if (str_contains($match[0], $student2tag)) {
+                    return str_replace($student2tag, '<userid>999999</userid>', $match[0]);
+                }
+                $copy = preg_replace('~<feedback>.*?</feedback>~s', '<feedback>Copy</feedback>', $match[0]);
+                return $match[0] . str_replace('id="' . $match[2] . '"', 'id="' . ($match[2] + 1000) . '"', $copy);
+            },
+            $xml
+        );
+        $restored = $this->restore($this->backup($course), true, $edit);
+
+        $miniappid = current(get_fast_modinfo($restored)->get_instances_of('miniapp'))->instance;
+        $records = fn(string $table) => array_values(array_map(
+            fn($record) => [(int)$record->userid, $record->feedback],
+            $DB->get_records('miniapp_' . $table, ['miniappid' => $miniappid], 'id', 'id, userid, feedback')
+        ));
+        $this->assertSame([[(int)$student1->id, null]], $records('submission'));
+        $this->assertSame([[(int)$student1->id, 'Seven']], $records('grade'));
     }
 
     /**

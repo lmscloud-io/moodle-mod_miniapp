@@ -25,9 +25,9 @@ class restore_miniapp_activity_structure_step extends restore_activity_structure
     /** @var \mod_miniapp\backend|null the backend of the restored activity, which checks its user data */
     protected ?\mod_miniapp\backend $backend = null;
 
-    /** @var array[] the groups of the restored boards and the keys of the restored items, which their unique indexes
-     *     allow once */
-    protected array $restoredkeys = ['boards' => [], 'items' => []];
+    /** @var array[] the restored submissions, grades, boards and items by the fields of their unique indexes, which
+     *     allow each once */
+    protected array $restoredkeys = ['submissions' => [], 'grades' => [], 'boards' => [], 'items' => []];
 
     /**
      * Structure step to restore one miniapp activity
@@ -78,7 +78,8 @@ class restore_miniapp_activity_structure_step extends restore_activity_structure
     /**
      * Process a miniapp submission restore
      *
-     * The backend checks the submission, see \mod_miniapp\backend::clean_restored_record().
+     * A submission of a user that the backup does not have is left out, and so is a second one of the same user and
+     * attempt. The backend checks the rest, see \mod_miniapp\backend::clean_restored_record().
      *
      * @param array $data
      * @return void
@@ -91,10 +92,15 @@ class restore_miniapp_activity_structure_step extends restore_activity_structure
         $data->miniappid = $this->get_new_parentid('miniapp');
         $data->userid = $this->get_mappingid('user', $data->userid);
         $data->graderid = $this->get_mappingid('user', $data->graderid ?? 0, 0);
-        $data = $this->backend->clean_restored_record('miniapp_submission', $data);
-        if (!$data) {
+        if (!$data->userid) {
             return;
         }
+        $data = $this->backend->clean_restored_record('miniapp_submission', $data);
+        $key = $data ? $data->userid . '/' . (int)$data->attempt : null;
+        if (!$data || isset($this->restoredkeys['submissions'][$key])) {
+            return;
+        }
+        $this->restoredkeys['submissions'][$key] = true;
 
         $newitemid = $DB->insert_record('miniapp_submission', $data);
         $this->set_mapping('miniapp_submission', $oldid, $newitemid, true);
@@ -102,6 +108,8 @@ class restore_miniapp_activity_structure_step extends restore_activity_structure
 
     /**
      * Process the restore of a grade that a teacher gave
+     *
+     * A grade of a user that the backup does not have is left out, and so is a second one of the same user.
      *
      * @param array $data
      * @return void
@@ -114,6 +122,10 @@ class restore_miniapp_activity_structure_step extends restore_activity_structure
         $data->miniappid = $this->get_new_parentid('miniapp');
         $data->userid = $this->get_mappingid('user', $data->userid);
         $data->graderid = $this->get_mappingid('user', $data->graderid ?? 0, 0);
+        if (!$data->userid || isset($this->restoredkeys['grades'][$data->userid])) {
+            return;
+        }
+        $this->restoredkeys['grades'][$data->userid] = true;
 
         $newitemid = $DB->insert_record('miniapp_grade', $data);
         $this->set_mapping('miniapp_grade', $oldid, $newitemid);

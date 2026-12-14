@@ -16,6 +16,11 @@
 
 namespace mod_miniapp;
 
+defined('MOODLE_INTERNAL') || die();
+
+global $CFG;
+require_once($CFG->dirroot . '/mod/miniapp/tests/fixtures/backup_helper.php');
+
 #[\PHPUnit\Framework\Attributes\CoversClass(\backup_miniapp_activity_structure_step::class)]
 #[\PHPUnit\Framework\Attributes\CoversClass(\restore_miniapp_activity_structure_step::class)]
 #[\PHPUnit\Framework\Attributes\CoversClass(\miniappbackend_collaboration\backend::class)]
@@ -35,6 +40,8 @@ namespace mod_miniapp;
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 final class backup_boards_test extends \advanced_testcase {
+    use backup_helper;
+
     /**
      * The boards come back with their groups, items, files and log; without the groups, only the board of the whole
      * activity does
@@ -211,65 +218,6 @@ final class backup_boards_test extends \advanced_testcase {
         $this->setUser($student2);
         $this->assertArrayHasKey('result', $call(constants::VIEW_STUDENT, 'write', ['collection' => 'notes',
             'values' => ['t' => 'new']]));
-    }
-
-    /**
-     * Backs up a course with its users
-     *
-     * @param \stdClass $course
-     * @return \stored_file the backup
-     */
-    private function backup(\stdClass $course): \stored_file {
-        global $CFG;
-        require_once($CFG->dirroot . '/backup/util/includes/backup_includes.php');
-        $bc = new \backup_controller(
-            \backup::TYPE_1COURSE,
-            $course->id,
-            \backup::FORMAT_MOODLE,
-            \backup::INTERACTIVE_NO,
-            \backup::MODE_GENERAL,
-            get_admin()->id
-        );
-        $bc->get_plan()->get_setting('users')->set_value(true);
-        $bc->execute_plan();
-        $backup = $bc->get_results()['backup_destination'];
-        $bc->destroy();
-        return $backup;
-    }
-
-    /**
-     * Restores a backup with its users into a new course
-     *
-     * @param \stored_file $backup
-     * @param bool $withgroups
-     * @param callable|null $edit changes the XML of the mini app before the restore, as a teacher may edit a backup
-     * @return \stdClass the new course
-     */
-    private function restore(\stored_file $backup, bool $withgroups, ?callable $edit = null): \stdClass {
-        global $CFG;
-        require_once($CFG->dirroot . '/backup/util/includes/restore_includes.php');
-        $backupid = 'miniapp_boards_' . random_string(8);
-        $dir = make_backup_temp_directory($backupid);
-        $backup->extract_to_pathname(get_file_packer('application/vnd.moodle.backup'), $dir);
-        if ($edit) {
-            $path = glob($dir . '/activities/miniapp_*/miniapp.xml')[0];
-            file_put_contents($path, $edit(file_get_contents($path)));
-        }
-        $courseid = \restore_dbops::create_new_course('Restored', 'R' . $backupid, \core_course_category::get_default()->id);
-        $rc = new \restore_controller(
-            $backupid,
-            $courseid,
-            \backup::INTERACTIVE_NO,
-            \backup::MODE_GENERAL,
-            get_admin()->id,
-            \backup::TARGET_NEW_COURSE
-        );
-        $rc->get_plan()->get_setting('users')->set_value(true);
-        $rc->get_plan()->get_setting('groups')->set_value($withgroups);
-        $this->assertTrue($rc->execute_precheck());
-        $rc->execute_plan();
-        $rc->destroy();
-        return get_course($courseid);
     }
 
     /**
