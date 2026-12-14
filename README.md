@@ -82,6 +82,9 @@ If this is not enough, you can extend the plugin functionality with additional b
 - 🧱 **Sandbox**: the app runs in a sandboxed frame with its own origin. It cannot read the Moodle page, its cookies or
   its sesskey, and the Moodle page cannot reach into the app. Its HTML is never added to a Moodle page, so text
   cleaning does not apply to it.
+- 🌐 **No external resources**: by default the app loads and requests only its own files from the site, so it does not
+  share the students' IP addresses or data with other servers by accident. The administrator can allow external
+  resources, for example for libraries from a CDN.
 - ⚠️ **Why the XSS risk flag**: `mod/miniapp:addinstance` carries RISK_XSS only because of the activity description,
   which Moodle shows without cleaning, as it does for every activity. The app itself adds no XSS risk, and mod_miniapp
   works with "Content cleaning everywhere" (`$CFG->forceclean`).

@@ -34,7 +34,7 @@ class miniappbackend extends \core\plugininfo\base {
     }
 
     /**
-     * Backends can be disabled on the page "Manage backends"
+     * Backends can be disabled on the page "Manage mini app backend plugins"
      *
      * @return bool
      */
@@ -43,12 +43,12 @@ class miniappbackend extends \core\plugininfo\base {
     }
 
     /**
-     * The page "Manage backends"
+     * The page "Manage mini app backend plugins"
      *
      * @return \moodle_url
      */
     public static function get_manage_url(): \moodle_url {
-        return new \moodle_url('/admin/settings.php', ['section' => 'modsettingminiapp']);
+        return new \moodle_url('/admin/settings.php', ['section' => 'miniappbackendplugins']);
     }
 
     /**

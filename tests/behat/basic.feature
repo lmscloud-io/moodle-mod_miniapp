@@ -72,10 +72,32 @@ Feature: Basic operations with module Mini app
       | activity | name | course | section | backend       | backendconfig     | content     |
       | miniapp  | Quiz | C1     | 1       | questionnaire | {"questions": []} | <p>Quiz</p> |
     And I log in as "admin"
-    And I navigate to "Plugins > Activity modules > Mini app > Manage backends" in site administration
+    And I navigate to "Plugins > Activity modules > Mini app > Manage mini app backend plugins" in site administration
     When I toggle the "Disable Questionnaire" admin switch "off"
     And I should see "Questionnaire disabled."
     And I log out
     And I am on the "Quiz" "miniapp activity" page logged in as "student1"
     Then I should see "is disabled on this site"
     And ".mod_miniapp-frame" "css_element" should not exist
+
+  @javascript
+  Scenario: A mini app sends no requests to other servers unless the administrator allows external resources, and teachers see what was blocked
+    Given the following "activities" exist:
+      | activity | name  | course | section | content                                                                                                                                                                                                                                                                                                                     |
+      | miniapp  | Fetch | C1     | 1       | <p id="out"></p><script>const out = document.getElementById('out'); document.addEventListener('securitypolicyviolation', (e) => { out.textContent = 'Blocked ' + e.effectiveDirective; }); fetch('https://example.com/', {mode: 'no-cors'}).catch(() => null); setTimeout(() => { if (!out.textContent) { out.textContent = 'Not blocked'; } }, 1000);</script> |
+    When I am on the "Fetch" "miniapp activity" page logged in as "student1"
+    And I switch to "mod_miniapp-frame" class iframe
+    Then I should see "Blocked connect-src"
+    And I switch to the main frame
+    And I should not see "This site does not allow mini apps to use other servers"
+    And I log out
+    And I am on the "Fetch" "miniapp activity" page logged in as "teacher1"
+    And I should see "This site does not allow mini apps to use other servers, so parts of this app may not work. It tried to use: https://example.com."
+    And the following config values are set as admin:
+      | allowexternal | 1 | mod_miniapp |
+    And I reload the page
+    And I switch to "mod_miniapp-frame" class iframe
+    And I should see "Not blocked"
+    And I should not see "Blocked"
+    And I switch to the main frame
+    And I should not see "This site does not allow mini apps to use other servers"

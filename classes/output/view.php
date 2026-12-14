@@ -132,6 +132,9 @@ class view implements \core\output\named_templatable, \renderable {
             'uploaderror' => $uploaderror,
             'userpictureurl' => $userpictures ? \moodle_url::make_file_url('/mod/miniapp/file.php', '/' . $this->cm->id . '/'
                 . app_files::get_key($this->cm) . '/user/')->out(false) : '',
+            // Whether the page warns about what the content security policy of the site blocks, see bridge::get_policy().
+            'showblocked' => !get_config('mod_miniapp', 'allowexternal') &&
+                has_capability('moodle/course:manageactivities', $this->cm->context),
         ];
 
         return [

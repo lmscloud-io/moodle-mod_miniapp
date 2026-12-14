@@ -49,6 +49,23 @@ final class skill_test extends \advanced_testcase {
     }
 
     /**
+     * The skill tells the assistant whether the site allows external resources
+     */
+    public function test_external_resources(): void {
+        $this->resetAfterTest();
+        $markdown = skill::get_markdown();
+        $this->assertStringContainsString('This site blocks everything that the app loads from other servers', $markdown);
+        $this->assertStringNotContainsString('absolute URL', $markdown);
+
+        set_config('allowexternal', 1, 'mod_miniapp');
+        $markdown = skill::get_markdown();
+        $this->assertStringNotContainsString('{{', $markdown);
+        $this->assertStringContainsString('Inline any CSS and JavaScript or load them from absolute URLs.', $markdown);
+        $this->assertStringContainsString('Use images from the files of the activity or by absolute URL,', $markdown);
+        $this->assertStringNotContainsString('This site blocks', $markdown);
+    }
+
+    /**
      * Both skills tell the same about the grades that teachers give, and the downloaded skill has the shared text of
      * the call "setgrades"
      */

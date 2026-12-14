@@ -38,11 +38,16 @@ class skill {
     public static function get_markdown(): string {
         global $CFG;
         $template = file_get_contents($CFG->dirroot . '/mod/miniapp/skills/mod_miniapp_building.md');
-        // The app gets the colour mode only where Moodle has colour modes, from 5.3.
-        $hascolourmodes = class_exists('\\theme_boost\\colour_mode');
+        $sections = [
+            // The app gets the colour mode only where Moodle has colour modes, from 5.3.
+            'colourmode' => class_exists('\\theme_boost\\colour_mode'),
+            'external' => (bool)get_config('mod_miniapp', 'allowexternal'),
+        ];
+        // A section {{#name}}...{{/name}} stays when its condition is true, an inverted one {{^name}}...{{/name}} when
+        // it is false.
         $template = preg_replace_callback(
-            '/\{\{#colourmode\}\}(.*?)\{\{\/colourmode\}\}/s',
-            fn($matches) => $hascolourmodes ? $matches[1] : '',
+            '/\{\{([#^])(\w+)\}\}(.*?)\{\{\/\2\}\}/s',
+            fn($matches) => ($matches[1] === '#') === $sections[$matches[2]] ? $matches[3] : '',
             $template
         );
         return strtr($template, [

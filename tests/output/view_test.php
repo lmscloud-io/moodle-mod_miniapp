@@ -107,6 +107,33 @@ final class view_test extends \advanced_testcase {
     }
 
     /**
+     * The editors of the activity see what the content security policy blocks, unless the site allows external resources
+     */
+    public function test_show_blocked(): void {
+        global $DB, $PAGE;
+        $this->resetAfterTest();
+        $course = $this->getDataGenerator()->create_course();
+        $teacher = $this->getDataGenerator()->create_and_enrol($course, 'editingteacher');
+        $student = $this->getDataGenerator()->create_and_enrol($course, 'student');
+        $instance = $this->getDataGenerator()->create_module('miniapp', ['course' => $course->id, 'content' => '<p>App</p>']);
+        $cm = get_fast_modinfo($course)->get_cm($instance->cmid);
+        $record = $DB->get_record('miniapp', ['id' => $instance->id]);
+        $PAGE->set_url($cm->url);
+        $showblocked = function (\stdClass $user) use ($record, $cm, $PAGE): bool {
+            $this->setUser($user);
+            $html = $PAGE->get_renderer('core')->render(new view($record, $cm, constants::VIEW_STUDENT, false));
+            $doc = new \DOMDocument();
+            $doc->loadHTML('<?xml encoding="utf-8"?>' . $html, LIBXML_NOERROR | LIBXML_NOWARNING);
+            return json_decode($doc->getElementsByTagName('iframe')->item(0)->getAttribute('data-config'), true)['showblocked'];
+        };
+
+        $this->assertTrue($showblocked($teacher));
+        $this->assertFalse($showblocked($student));
+        set_config('allowexternal', 1, 'mod_miniapp');
+        $this->assertFalse($showblocked($teacher));
+    }
+
+    /**
      * The page module gets the course module id as a number, the options of the backend, and the transport the group of
      * the page, 0 for the questionnaire also under separate groups
      */

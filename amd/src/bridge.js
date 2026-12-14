@@ -22,7 +22,8 @@
  * which cannot use the camera or the microphone in its frame, and uploads the recording. The page module
  * decides how the calls reach the server; the default is mod_miniapp/transport. A frame with the height auto
  * gets the height of the document that the app reports. The app gets the colour mode of the page when it
- * connects and whenever it changes.
+ * connects and whenever it changes. The editors of the activity see what the content security policy of the site
+ * blocked in the frame.
  *
  * @module     mod_miniapp/bridge
  * @copyright  Marina Glancy
@@ -152,22 +153,56 @@ export const init = (frameid, pagemodule) => {
         },
     });
 
+    // The editors of the activity see the servers that the content security policy of the site blocked.
+    const servers = new Set();
+    let warning = null;
+    const blocked = (url) => {
+        let server = url;
+        try {
+            const parsed = new URL(url);
+            server = parsed.origin === 'null' ? parsed.protocol : parsed.origin;
+        } catch (error) {
+            // Not a URL, such as "inline": show it as it is.
+        }
+        if (servers.has(server)) {
+            return;
+        }
+        servers.add(server);
+        if (!warning) {
+            warning = document.createElement('div');
+            warning.className = 'alert alert-warning';
+            frame.before(warning);
+        }
+        getString('externalblocked', 'mod_miniapp', [...servers].join(', '))
+            .then((text) => {
+                warning.textContent = text;
+                return null;
+            })
+            .catch(() => null);
+    };
+
     const receive = (event) => {
         const message = event.data;
-        if (config.autoheight && message && message.type === 'height' && Number.isFinite(message.height) &&
-                message.height >= 0) {
+        if (!message) {
+            return;
+        }
+        if (config.showblocked && message.type === 'blocked' && typeof message.url === 'string') {
+            blocked(message.url);
+            return;
+        }
+        if (config.autoheight && message.type === 'height' && Number.isFinite(message.height) && message.height >= 0) {
             frame.style.height = message.height + 'px';
             return;
         }
-        if (message && message.type === 'upload' && Number.isInteger(message.id) && message.data instanceof ArrayBuffer) {
+        if (message.type === 'upload' && Number.isInteger(message.id) && message.data instanceof ArrayBuffer) {
             upload(message.id, new Blob([message.data], {type: String(message.mimetype || '')}), message.filename);
             return;
         }
-        if (message && message.type === 'record' && Number.isInteger(message.id)) {
+        if (message.type === 'record' && Number.isInteger(message.id)) {
             record(message);
             return;
         }
-        if (!message || message.type !== 'call' || !Number.isInteger(message.id) || typeof message.action !== 'string') {
+        if (message.type !== 'call' || !Number.isInteger(message.id) || typeof message.action !== 'string') {
             return;
         }
         Promise.resolve()

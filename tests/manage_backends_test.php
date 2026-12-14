@@ -26,7 +26,7 @@ use mod_miniapp\table\backend_management_table;
 #[\PHPUnit\Framework\Attributes\CoversClass(backend::class)]
 #[\PHPUnit\Framework\Attributes\CoversClass(view::class)]
 /**
- * Tests for the page "Manage backends" and for the activities whose backend is disabled or not installed
+ * Tests for the page "Manage mini app backend plugins" and for the activities whose backend is disabled or not installed
  *
  * @covers     \mod_miniapp\plugininfo\miniappbackend
  * @covers     \mod_miniapp\table\backend_management_table
@@ -165,7 +165,7 @@ final class manage_backends_test extends \advanced_testcase {
         $this->assertStringContainsString(get_string('backendwarning', 'mod_miniapp'), $html);
         $this->assertStringContainsString('data-plugin="miniappbackend_questionnaire"', $html);
         $this->assertSame(
-            '/admin/settings.php?section=modsettingminiapp',
+            '/admin/settings.php?section=miniappbackendplugins',
             miniappbackend::get_manage_url()->out_as_local_url(false)
         );
         $this->assertNotNull(\core_plugin_manager::instance()->get_plugin_info('mod_miniapp')->get_settings_url());

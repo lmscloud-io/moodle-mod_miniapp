@@ -20,7 +20,7 @@ use mod_miniapp\backend;
 use mod_miniapp\plugininfo\miniappbackend;
 
 /**
- * The table on the page "Manage backends", which enables and disables them and shows their warnings
+ * The table on the page "Manage mini app backend plugins", which enables and disables them and shows their warnings
  *
  * @package    mod_miniapp
  * @copyright  Marina Glancy

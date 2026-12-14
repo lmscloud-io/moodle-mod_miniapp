@@ -39,7 +39,10 @@ class bridge {
         global $CFG;
         $url = parse_url($CFG->wwwroot);
         $origin = $url['scheme'] . '://' . $url['host'] . (isset($url['port']) ? ':' . $url['port'] : '');
-        $script = '<script data-origin="' . s($origin) . '" data-nonce="' . s($nonce) . '" data-colourmode="' .
+        // The policy comes first, so that it covers everything the document loads.
+        $script = (get_config('mod_miniapp', 'allowexternal') ? '' :
+            '<meta http-equiv="Content-Security-Policy" content="' . s(self::get_policy()) . '">') .
+            '<script data-origin="' . s($origin) . '" data-nonce="' . s($nonce) . '" data-colourmode="' .
             s(self::get_colour_mode()) . '">' . file_get_contents($CFG->dirroot . '/mod/miniapp/js/miniapp.js') . '</script>';
 
         // A script before the doctype would switch the document to quirks mode.
@@ -47,6 +50,30 @@ class bridge {
             return $matches[0] . $script . substr($content, strlen($matches[0]));
         }
         return $script . $content;
+    }
+
+    /**
+     * The content security policy of the app's document when the site does not allow external resources
+     *
+     * The app loads and requests only the files of the plugin, which file.php serves: the files of the activity, the
+     * uploads and the user pictures. It talks to the page with messages, which the policy does not restrict.
+     *
+     * @return string
+     */
+    public static function get_policy(): string {
+        global $CFG;
+        $files = $CFG->wwwroot . '/mod/miniapp/';
+        return implode('; ', [
+            "default-src 'none'",
+            "script-src 'unsafe-inline' 'unsafe-eval' {$files}",
+            "style-src 'unsafe-inline' {$files}",
+            "img-src {$files} data: blob:",
+            "media-src {$files} data: blob:",
+            "font-src {$files} data:",
+            "connect-src {$files} data: blob:",
+            "frame-src {$files}",
+            "form-action 'none'",
+        ]);
     }
 
     /**

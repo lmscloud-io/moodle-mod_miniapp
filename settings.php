@@ -15,7 +15,7 @@
 // along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
 
 /**
- * Settings of Mini app: the page "Manage backends"
+ * Settings of Mini app: the page "Mini app settings" and the page "Manage mini app backend plugins"
  *
  * @package    mod_miniapp
  * @copyright  Marina Glancy
@@ -32,15 +32,31 @@ $ADMIN->add('modsettings', new admin_category(
 
 $settings = new admin_settingpage(
     $section,
+    new lang_string('settings', 'mod_miniapp'),
+    'moodle/site:config',
+    $module->is_enabled() === false
+);
+if ($ADMIN->fulltree) {
+    $settings->add(new admin_setting_configcheckbox(
+        'mod_miniapp/allowexternal',
+        new lang_string('allowexternal', 'mod_miniapp'),
+        new lang_string('allowexternal_desc', 'mod_miniapp'),
+        0
+    ));
+}
+$ADMIN->add('modminiappfolder', $settings);
+
+$backends = new admin_settingpage(
+    'miniappbackendplugins',
     new lang_string('managebackends', 'mod_miniapp'),
     'moodle/site:config',
     $module->is_enabled() === false
 );
-$settings->add(new \core_admin\admin\admin_setting_plugin_manager(
+$backends->add(new \core_admin\admin\admin_setting_plugin_manager(
     'miniappbackend',
     \mod_miniapp\table\backend_management_table::class,
     'mod_miniapp_managebackends',
     new lang_string('managebackends', 'mod_miniapp')
 ));
-$ADMIN->add('modminiappfolder', $settings);
+$ADMIN->add('modminiappfolder', $backends);
 $settings = null;

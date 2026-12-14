@@ -115,7 +115,7 @@ class backend {
     }
 
     /**
-     * A warning about the backend on this site, for the page "Manage backends" and for the editors of its activities
+     * A warning about the backend on this site, for the page that manages the backends and for the editors of its activities
      *
      * For example, that a plugin that the backend uses is missing, so that some of it does not work. By default none.
      *

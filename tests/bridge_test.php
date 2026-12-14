@@ -34,6 +34,7 @@ final class bridge_test extends \advanced_testcase {
         global $CFG;
         $this->resetAfterTest();
         $CFG->wwwroot = 'https://example.com:8080/moodle';
+        set_config('allowexternal', 1, 'mod_miniapp');
         $script = '<script data-origin="https://example.com:8080" data-nonce="abc" data-colourmode="light">';
 
         $content = bridge::inject("<!DOCTYPE html>\n<html><body>App</body></html>", 'abc');
@@ -44,6 +45,28 @@ final class bridge_test extends \advanced_testcase {
         $content = bridge::inject('<p>App</p>', 'abc');
         $this->assertStringStartsWith($script, $content);
         $this->assertStringEndsWith('</script><p>App</p>', $content);
+    }
+
+    /**
+     * Unless the site allows external resources, a content security policy goes before the script, and the app loads
+     * and requests only the files of the plugin
+     */
+    public function test_policy(): void {
+        global $CFG;
+        $this->resetAfterTest();
+        $CFG->wwwroot = 'https://example.com:8080/moodle';
+        $policy = bridge::get_policy();
+        $this->assertStringStartsWith("default-src 'none'; ", $policy);
+        $this->assertStringContainsString('; connect-src https://example.com:8080/moodle/mod/miniapp/ data: blob:; ', $policy);
+        $this->assertStringEndsWith("; form-action 'none'", $policy);
+
+        $meta = '<meta http-equiv="Content-Security-Policy" content="' . s($policy) . '"><script ';
+        $content = bridge::inject("<!DOCTYPE html>\n<html><body>App</body></html>", 'abc');
+        $this->assertStringStartsWith('<!DOCTYPE html>' . $meta, $content);
+        $this->assertStringStartsWith($meta, bridge::inject('<p>App</p>', 'abc'));
+
+        set_config('allowexternal', 1, 'mod_miniapp');
+        $this->assertStringStartsWith('<script ', bridge::inject('<p>App</p>', 'abc'));
     }
 
     /**

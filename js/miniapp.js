@@ -22,7 +22,8 @@
  * frame has the height auto, it also tells the page the height of the document.
  *
  * It keeps the colour mode of the page, "light" or "dark", in the data-colourmode attribute of the app's html
- * element: the script tag has the mode the page starts with, and the page posts every change.
+ * element: the script tag has the mode the page starts with, and the page posts every change. It reports to the
+ * page what the content security policy of the site blocks, see bridge::get_policy().
  *
  * The frame has no Moodle libraries, so this file is plain JavaScript with native promises.
  *
@@ -320,6 +321,20 @@
             }
             return userpictureurl + userid + '/' + size;
         },
+    });
+
+    // Tell the page what the content security policy of the site blocked, for the warning to the editors of the
+    // activity. Only the events of the browser count, not the ones that the app dispatches.
+    document.addEventListener('securitypolicyviolation', (event) => {
+        if (!event.isTrusted || failed) {
+            return;
+        }
+        const message = {type: 'blocked', url: String(event.blockedURI)};
+        if (port) {
+            port.postMessage(message);
+        } else {
+            waiting.push(message);
+        }
     });
 
     connect();
