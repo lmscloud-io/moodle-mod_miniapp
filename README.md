@@ -19,7 +19,8 @@ of other users reach the app as data, and the app must show them as text.
 - polls
 - graphs and charts
 - interactive content
-- audio and video recordings, and photos from the camera
+- audio and video recordings
+- file uploads
 - and much more
 
 ## 🖼️ Examples
