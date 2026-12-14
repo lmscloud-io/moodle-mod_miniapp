@@ -278,6 +278,8 @@ class submissions {
      *     and html exist in mod_miniapp
      */
     public static function send_graded_message(\cm_info $cm, int $userid, string $identifier): void {
+        // phpcs:ignore Squiz.PHP.CommentedOutCode.Found
+        // Mdlcode assume: $identifier ['messageattemptgraded', 'messagegradeupdated'].
         $url = new \moodle_url('/mod/miniapp/view.php', ['id' => $cm->id]);
         $a = (object)['name' => $cm->get_formatted_name(), 'url' => $url->out(false)];
         $message = new \core\message\message();

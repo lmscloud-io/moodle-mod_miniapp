@@ -94,6 +94,7 @@ const formatTime = (milliseconds) => {
  * @returns {Promise<string>}
  */
 const errorMessage = (error, kind) => {
+    // Mdlcode assume: kind ['audio', 'video', 'photo'].
     const name = error && error.name;
     if (name === 'NotAllowedError' || name === 'SecurityError') {
         return getString('recordblocked' + kind, 'mod_miniapp');
