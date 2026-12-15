@@ -213,7 +213,7 @@ class restore_miniapp_activity_structure_step extends restore_activity_structure
         if (!in_array((int)$data->state, $states, true)) {
             return;
         }
-        $data->itemkey = \mod_miniapp\files::remove_placeholders((string)$data->itemkey);
+        $data->itemkey = \mod_miniapp\files::remove_placeholders((string)$data->itemkey, true);
         if ($data->itemkey === '' || core_text::strlen($data->itemkey) > 40) {
             $data->itemkey = \core\uuid::generate();
         }
@@ -261,16 +261,18 @@ class restore_miniapp_activity_structure_step extends restore_activity_structure
     }
 
     /**
-     * JSON of user data without the placeholders, which call_backend takes out of what an app sends
+     * JSON of user data without the placeholder of the files of the activity, which call_backend takes out of what an
+     * app sends
      *
-     * See \mod_miniapp\files::remove_placeholders(). The JSON is encoded again only when it had a placeholder.
+     * The placeholder of stored values stays, see \mod_miniapp\files::remove_placeholders(). The JSON is encoded again
+     * only when it had a placeholder.
      *
      * @param string|null $json as the backup has it
      * @return string|null
      */
     protected function remove_placeholders(?string $json): ?string {
         $data = json_decode((string)$json);
-        $clean = \mod_miniapp\files::remove_placeholders($data);
+        $clean = \mod_miniapp\files::remove_placeholders($data, true);
         return $clean == $data ? $json : json_encode($clean);
     }
 

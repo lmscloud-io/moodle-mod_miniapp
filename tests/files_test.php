@@ -162,6 +162,11 @@ final class files_test extends \advanced_testcase {
                 'c' => ['d' => '@@PLUGIN@@FILEURL@@FILE@@@@FILEURL@@x']])
         );
         $this->assertEquals((object)['t' => ''], files::remove_placeholders((object)['t' => '@@FILE@@PLUGINFILE@@URL@@']));
+        // A restore keeps the placeholder of stored values, which a reader gets with their key only at the start.
+        $this->assertSame(
+            ['@@FILEURL@@/files/a.png', 'x@@FILEURL@@'],
+            files::remove_placeholders(['@@FILEURL@@/files/a@@PLUGIN@@PLUGINFILE@@FILE@@.png', 'x@@FILEURL@@'], true)
+        );
     }
 
     /**

@@ -126,21 +126,27 @@ class files {
      * placeholder that a user typed into a value would send the key of each reader wherever the value points.
      *
      * @param mixed $data data that JSON decoded, with arrays or \stdClass for objects
+     * @param bool $keepfileurls whether to keep the placeholder of stored values, as values that were stored have it:
+     *     a reader gets it with their key only at the start of a string, see store_urls()
      * @return mixed
      */
-    public static function remove_placeholders(mixed $data): mixed {
+    public static function remove_placeholders(mixed $data, bool $keepfileurls = false): mixed {
         if (is_array($data)) {
-            return array_map(fn($value) => self::remove_placeholders($value), $data);
+            return array_map(fn($value) => self::remove_placeholders($value, $keepfileurls), $data);
         }
         if ($data instanceof \stdClass) {
-            return (object)self::remove_placeholders((array)$data);
+            return (object)self::remove_placeholders((array)$data, $keepfileurls);
         }
         if (!is_string($data)) {
             return $data;
         }
+        $placeholders = [constants::FILES_PLACEHOLDER];
+        if (!$keepfileurls) {
+            $placeholders[] = constants::FILE_URL_PLACEHOLDER;
+        }
         do {
             $before = $data;
-            $data = str_replace([constants::FILES_PLACEHOLDER, constants::FILE_URL_PLACEHOLDER], '', $data);
+            $data = str_replace($placeholders, '', $data);
         } while ($data !== $before);
         return $data;
     }

@@ -155,7 +155,7 @@ final class backup_boards_test extends \advanced_testcase {
         $item($board1, 'notes', 'scalar', '5');
         $values = $item($board1, 'notes', 'values', '{"t": ["x"], "h": "<p>hi</p><script>alert(1)</script>", "n": "5",
             "f": "a.png", "zz": 1}');
-        $filesdata = '{"t": "o@@PLUGINFILE@@k", "n": 50,
+        $filesdata = '{"t": "@@FILEURL@@/files/o@@PLUGINFILE@@k.png", "n": 50,
             "f": [{"filename": "a.png", "draftid": 5}, {"filename": "a.png"}, {"filename": "b.png"}]}';
         $files = $item($board1, 'notes', 'files', $filesdata, ['seq' => 50, 'loghiddenseq' => 60]);
         $unknownstate = $item($board1, 'notes', 'state', '{"t": "x"}', ['state' => 7]);
@@ -191,8 +191,8 @@ final class backup_boards_test extends \advanced_testcase {
         $pixelkey = \miniappbackend_collaboration\items::get_itemkey((object)['key' => ['x']], ['x' => 1]);
         $this->assertSame(['scalar', 'values', 'files', $pixelkey], array_keys($items));
         $this->assertSame(
-            [[], ['h' => '<p>hi</p>'], ['t' => 'ok', 'n' => 50, 'f' => [['filename' => 'a.png'], ['filename' => 'b.png']]],
-                ['x' => 1, 'c' => 'red']],
+            [[], ['h' => '<p>hi</p>'], ['t' => '@@FILEURL@@/files/ok.png', 'n' => 50,
+                'f' => [['filename' => 'a.png'], ['filename' => 'b.png']]], ['x' => 1, 'c' => 'red']],
             array_values(array_map(fn($data) => json_decode($data, true), $items))
         );
         $this->assertEquals(
