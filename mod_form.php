@@ -60,11 +60,23 @@ class mod_miniapp_mod_form extends moodleform_mod {
 
         $textareaattributes = ['rows' => 5, 'cols' => 80, 'spellcheck' => 'false'];
 
-        $mform->addElement(new code_textarea('content', get_string('content', 'miniapp'), $textareaattributes));
+        $mform->addElement(new code_textarea(
+            'content',
+            get_string('content', 'miniapp'),
+            $textareaattributes,
+            ['.html', '.htm', '.txt'],
+            'codehint_html'
+        ));
         $mform->setType('content', PARAM_RAW);
         $mform->addHelpButton('content', 'content', 'miniapp');
 
-        $mform->addElement(new code_textarea('teachercontent', get_string('teachercontent', 'miniapp'), $textareaattributes));
+        $mform->addElement(new code_textarea(
+            'teachercontent',
+            get_string('teachercontent', 'miniapp'),
+            $textareaattributes,
+            ['.html', '.htm', '.txt'],
+            'codehint_html'
+        ));
         $mform->setType('teachercontent', PARAM_RAW);
         $mform->addHelpButton('teachercontent', 'teachercontent', 'miniapp');
 
@@ -92,7 +104,13 @@ class mod_miniapp_mod_form extends moodleform_mod {
         $mform->setType('backend', PARAM_PLUGIN);
         $mform->addHelpButton('backend', 'backend', 'miniapp');
 
-        $mform->addElement(new code_textarea('backendconfig', get_string('backendconfig', 'miniapp'), $textareaattributes));
+        $mform->addElement(new code_textarea(
+            'backendconfig',
+            get_string('backendconfig', 'miniapp'),
+            $textareaattributes,
+            ['.json', '.txt'],
+            'codehint_json'
+        ));
         $mform->setType('backendconfig', PARAM_RAW);
         $mform->addHelpButton('backendconfig', 'backendconfig', 'miniapp');
 

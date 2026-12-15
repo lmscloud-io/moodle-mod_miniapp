@@ -11,6 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The web service `mod_miniapp_import_submissions` imports the work and the grades of students, for example answers
   collected on paper, with the new capability **mod/miniapp:importsubmissions**.
+- The HTML and the backend configuration in the activity settings load the text of a file dropped on them or chosen
+  with a link, and have buttons to copy and download their text.
 
 ### Changed
 

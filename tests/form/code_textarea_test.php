@@ -42,4 +42,24 @@ final class code_textarea_test extends \advanced_testcase {
         $doc->loadHTML('<?xml encoding="utf-8"?>' . $html, LIBXML_NOERROR | LIBXML_NOWARNING);
         $this->assertSame($value, $doc->getElementsByTagName('textarea')->item(0)->textContent);
     }
+
+    /**
+     * With file types, the page loads the module that adds the row under the field and loads the files; a frozen
+     * field and a field without file types do not
+     */
+    public function test_file_loading(): void {
+        global $OUTPUT, $PAGE;
+        $element = new code_textarea('content', 'Content', ['id' => 'id_content'], ['.html', '.txt'], 'codehint_html');
+        $element->freeze();
+        $OUTPUT->mform_element($element, false, false, '', false);
+        $OUTPUT->mform_element(new code_textarea('other', 'Other', ['id' => 'id_other']), false, false, '', false);
+        $this->assertStringNotContainsString('mod_miniapp/code_textarea', $PAGE->requires->get_end_code());
+
+        $element = new code_textarea('content', 'Content', ['id' => 'id_content'], ['.html', '.txt'], 'codehint_html');
+        $OUTPUT->mform_element($element, false, false, '', false);
+        $js = $PAGE->requires->get_end_code();
+        $this->assertStringContainsString('mod_miniapp/code_textarea', $js);
+        $this->assertStringContainsString('"accept":".html,.txt","filename":"content.html"', $js);
+        $this->assertStringContainsString('"copylabel":"Copy Content"', $js);
+    }
 }
