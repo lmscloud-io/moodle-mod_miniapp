@@ -77,7 +77,7 @@ Feature: Basic operations with module Mini app
     And I should see "Questionnaire disabled."
     And I log out
     And I am on the "Quiz" "miniapp activity" page logged in as "student1"
-    Then I should see "is disabled on this site"
+    Then I should see "is not available on this site"
     And ".mod_miniapp-frame" "css_element" should not exist
 
   @javascript
