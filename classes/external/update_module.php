@@ -175,10 +175,9 @@ class update_module extends external_api {
             files::check_icon_draft($params['icondraftitemid']);
             $data->icon = $params['icondraftitemid'];
         }
-        if (isset($params['filesdraftitemid']) || isset($params['deletefiles'])) {
-            files::update($context, (int)($params['filesdraftitemid'] ?? 0), $params['deletefiles'] ?? []);
-        }
+        $delete = files::get_files($context, $params['deletefiles'] ?? []);
         \update_moduleinfo($cm, $data, $course);
+        files::update($context, (int)($params['filesdraftitemid'] ?? 0), $delete);
         return [];
     }
 

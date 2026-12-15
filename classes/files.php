@@ -289,22 +289,30 @@ class files {
     }
 
     /**
+     * The files of the activity at the given paths
+     *
+     * @param \context_module $context
+     * @param string[] $paths paths of the files, as they follow the placeholder
+     * @return \stored_file[]
+     * @throws \moodle_exception filenotfound if one of them is not found
+     */
+    public static function get_files(\context_module $context, array $paths): array {
+        return array_map(
+            fn(string $path) => self::get_file($context, $path)
+                ?? throw new \moodle_exception('filenotfound', 'mod_miniapp', '', $path),
+            $paths
+        );
+    }
+
+    /**
      * Adds files from a draft area of the current user and deletes files, keeping the other files
      *
      * @param \context_module $context
      * @param int $draftitemid draft area with the files to add; a file replaces the file with the same path; 0 for none
-     * @param string[] $deletepaths paths of the files to delete, as they follow the placeholder; if one of them is
-     *     not found, nothing changes
+     * @param \stored_file[] $delete the files to delete, see get_files()
      */
-    public static function update(\context_module $context, int $draftitemid, array $deletepaths): void {
+    public static function update(\context_module $context, int $draftitemid, array $delete): void {
         global $USER;
-        $delete = [];
-        foreach ($deletepaths as $path) {
-            if (!$file = self::get_file($context, $path)) {
-                throw new \moodle_exception('filenotfound', 'mod_miniapp', '', $path);
-            }
-            $delete[] = $file;
-        }
         foreach ($delete as $file) {
             $file->delete();
         }

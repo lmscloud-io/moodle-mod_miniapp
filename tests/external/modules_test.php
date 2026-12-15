@@ -326,14 +326,17 @@ final class modules_test extends \advanced_testcase {
         $this->assertSame(['words.json', 'img/dog.png'], array_column($files, 'path'));
         $this->assertSame([5, 3], array_column($files, 'size'));
 
+        // A missing file to delete is refused before the settings or the files change.
         try {
-            self::call('mod_miniapp_update_module', ['cmid' => $cmid, 'deletefiles' => ['words.json', 'img/cat.png']]);
+            self::call('mod_miniapp_update_module', ['cmid' => $cmid, 'name' => 'Not saved',
+                'deletefiles' => ['words.json', 'img/cat.png']]);
             $this->fail('Deleting a missing file must be refused');
         } catch (\moodle_exception $e) {
             $this->assertSame('filenotfound', json_decode($e->debuginfo)->errorcode);
         }
-        $files = self::call('mod_miniapp_pre_update', ['cmid' => $cmid])['files'];
-        $this->assertSame(['words.json', 'img/dog.png'], array_column($files, 'path'));
+        $result = self::call('mod_miniapp_pre_update', ['cmid' => $cmid]);
+        $this->assertSame(['words.json', 'img/dog.png'], array_column($result['files'], 'path'));
+        $this->assertNotSame('Not saved', $result['name']);
     }
 
     /**
