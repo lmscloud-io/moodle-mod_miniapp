@@ -16,16 +16,18 @@
 
 namespace mod_miniapp;
 
+#[\PHPUnit\Framework\Attributes\CoversClass(\mod_miniapp\error_codes::class)]
+#[\PHPUnit\Framework\Attributes\CoversClass(\mod_miniapp\api_exception::class)]
 /**
  * Tests for the codes of the errors that an app gets
  *
+ * @covers     \mod_miniapp\error_codes
+ * @covers     \mod_miniapp\api_exception
  * @package    mod_miniapp
  * @category   test
  * @copyright  Marina Glancy
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
-#[\PHPUnit\Framework\Attributes\CoversClass(error_codes::class)]
-#[\PHPUnit\Framework\Attributes\CoversClass(api_exception::class)]
 final class error_codes_test extends \basic_testcase {
     /**
      * An error in English has its own code, a translated error the code of its error code, and any other error "error"

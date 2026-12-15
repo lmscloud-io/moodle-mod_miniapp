@@ -59,6 +59,7 @@ final class code_textarea_test extends \advanced_testcase {
         $OUTPUT->mform_element($element, false, false, '', false);
         $js = $PAGE->requires->get_end_code();
         $this->assertStringContainsString('mod_miniapp/code_textarea', $js);
+        $this->assertStringContainsString('"label":"Content","hint"', $js);
         $this->assertStringContainsString('"accept":".html,.htm,.txt","filename":"content.html"', $js);
     }
 }

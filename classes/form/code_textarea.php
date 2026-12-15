@@ -78,6 +78,7 @@ class code_textarea extends \MoodleQuickForm_textarea {
             };
             $PAGE->requires->js_call_amd('mod_miniapp/code_textarea', 'init', [[
                 'id' => $this->getAttribute('id'),
+                'label' => $this->getLabel(),
                 'hint' => $hint,
                 'accept' => implode(',', $accept),
                 'filename' => $this->getName() . $accept[0],
