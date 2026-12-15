@@ -91,6 +91,7 @@ class mod_miniapp_mod_form extends moodleform_mod {
 
         // Backend fieldset.
         $mform->addElement('header', 'backendsection', get_string('backend', 'miniapp'));
+        $mform->setExpanded('backendsection');
 
         // An unavailable backend is offered only to the activity that uses it.
         $current = (string)($this->current->backend ?? '');
@@ -127,13 +128,11 @@ class mod_miniapp_mod_form extends moodleform_mod {
         $mform->addElement('text', 'width', get_string('width', 'miniapp'), ['size' => 10]);
         $mform->setType('width', PARAM_RAW_TRIMMED);
         $mform->setDefault('width', \mod_miniapp\constants::DEFAULT_WIDTH);
-        $mform->addRule('width', null, 'required', null, 'client');
         $mform->addHelpButton('width', 'width', 'miniapp');
 
         $mform->addElement('text', 'height', get_string('height', 'miniapp'), ['size' => 10]);
         $mform->setType('height', PARAM_RAW_TRIMMED);
         $mform->setDefault('height', \mod_miniapp\constants::DEFAULT_HEIGHT);
-        $mform->addRule('height', null, 'required', null, 'client');
         $mform->addHelpButton('height', 'height', 'miniapp');
 
         foreach (['studentviewlabel', 'teacherviewlabel'] as $field) {
