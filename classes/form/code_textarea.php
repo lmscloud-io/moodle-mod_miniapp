@@ -27,7 +27,7 @@ require_once($CFG->libdir . '/form/textarea.php');
  * The template of the textarea escapes the value with s(), which leaves numeric character references such as
  * &#39; as they are: the browser would decode them, and the form would send back the characters instead.
  *
- * With file types, the user can also drop a file on the field or choose one with the link under it, to load its text,
+ * With a format, the user can also drop a file on the field or choose one with the link under it, to load its text,
  * and copy or download the text with the buttons over it.
  *
  * @package    mod_miniapp
@@ -35,11 +35,14 @@ require_once($CFG->libdir . '/form/textarea.php');
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class code_textarea extends \MoodleQuickForm_textarea {
-    /** @var string[] the file types whose text the field loads, as extensions with their dots */
-    protected array $accept;
+    /** @var string Format of an HTML document */
+    public const HTML = 'html';
 
-    /** @var string the identifier of the string in mod_miniapp under the field, with {$a} for the link to choose a file */
-    protected string $hint;
+    /** @var string Format of JSON */
+    public const JSON = 'json';
+
+    /** @var string the format of the code, HTML or JSON; empty for a field that loads no files */
+    protected string $format;
 
     /**
      * Constructor
@@ -47,20 +50,11 @@ class code_textarea extends \MoodleQuickForm_textarea {
      * @param string|null $elementname
      * @param string|null $elementlabel
      * @param mixed $attributes
-     * @param string[] $accept the file types whose text the field loads, such as ['.html', '.txt']; none to load no files
-     * @param string $hint the identifier of the string in mod_miniapp under the field, with {$a} for the link to choose a
-     *     file, such as "Paste the HTML, drag an HTML file here, or {$a}."
+     * @param string $format the format of the code, HTML or JSON, whose files the field loads; empty to load no files
      */
-    public function __construct(
-        $elementname = null,
-        $elementlabel = null,
-        $attributes = null,
-        array $accept = [],
-        string $hint = ''
-    ) {
+    public function __construct($elementname = null, $elementlabel = null, $attributes = null, string $format = '') {
         parent::__construct($elementname, $elementlabel, $attributes);
-        $this->accept = $accept;
-        $this->hint = $hint;
+        $this->format = $format;
     }
 
     /**
@@ -75,14 +69,18 @@ class code_textarea extends \MoodleQuickForm_textarea {
         if (s('&#38;') === '&#38;') {
             $context['value'] = str_replace('&', '&#38;', (string)$context['value']);
         }
-        if ($this->accept && $this->hint !== '' && !$this->isFrozen()) {
+        if ($this->format !== '' && !$this->isFrozen()) {
             $link = \html_writer::link('#', get_string('codechoosefile', 'miniapp'), ['role' => 'button',
                 'data-action' => 'mod_miniapp-choosefile']);
+            [$hint, $accept] = match ($this->format) {
+                self::HTML => [get_string('codehint_html', 'miniapp', $link), ['.html', '.htm', '.txt']],
+                self::JSON => [get_string('codehint_json', 'miniapp', $link), ['.json', '.txt']],
+            };
             $PAGE->requires->js_call_amd('mod_miniapp/code_textarea', 'init', [[
                 'id' => $this->getAttribute('id'),
-                'hint' => get_string($this->hint, 'miniapp', $link),
-                'accept' => implode(',', $this->accept),
-                'filename' => $this->getName() . $this->accept[0],
+                'hint' => $hint,
+                'accept' => implode(',', $accept),
+                'filename' => $this->getName() . $accept[0],
                 'copylabel' => get_string('codecopy_label', 'miniapp', $this->getLabel()),
                 'downloadlabel' => get_string('codedownload_label', 'miniapp', $this->getLabel()),
             ]]);

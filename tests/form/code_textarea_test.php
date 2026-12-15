@@ -49,17 +49,17 @@ final class code_textarea_test extends \advanced_testcase {
      */
     public function test_file_loading(): void {
         global $OUTPUT, $PAGE;
-        $element = new code_textarea('content', 'Content', ['id' => 'id_content'], ['.html', '.txt'], 'codehint_html');
+        $element = new code_textarea('content', 'Content', ['id' => 'id_content'], code_textarea::HTML);
         $element->freeze();
         $OUTPUT->mform_element($element, false, false, '', false);
         $OUTPUT->mform_element(new code_textarea('other', 'Other', ['id' => 'id_other']), false, false, '', false);
         $this->assertStringNotContainsString('mod_miniapp/code_textarea', $PAGE->requires->get_end_code());
 
-        $element = new code_textarea('content', 'Content', ['id' => 'id_content'], ['.html', '.txt'], 'codehint_html');
+        $element = new code_textarea('content', 'Content', ['id' => 'id_content'], code_textarea::HTML);
         $OUTPUT->mform_element($element, false, false, '', false);
         $js = $PAGE->requires->get_end_code();
         $this->assertStringContainsString('mod_miniapp/code_textarea', $js);
-        $this->assertStringContainsString('"accept":".html,.txt","filename":"content.html"', $js);
+        $this->assertStringContainsString('"accept":".html,.htm,.txt","filename":"content.html"', $js);
         $this->assertStringContainsString('"copylabel":"Copy Content"', $js);
     }
 }

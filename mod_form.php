@@ -64,8 +64,7 @@ class mod_miniapp_mod_form extends moodleform_mod {
             'content',
             get_string('content', 'miniapp'),
             $textareaattributes,
-            ['.html', '.htm', '.txt'],
-            'codehint_html'
+            code_textarea::HTML
         ));
         $mform->setType('content', PARAM_RAW);
         $mform->addHelpButton('content', 'content', 'miniapp');
@@ -74,8 +73,7 @@ class mod_miniapp_mod_form extends moodleform_mod {
             'teachercontent',
             get_string('teachercontent', 'miniapp'),
             $textareaattributes,
-            ['.html', '.htm', '.txt'],
-            'codehint_html'
+            code_textarea::HTML
         ));
         $mform->setType('teachercontent', PARAM_RAW);
         $mform->addHelpButton('teachercontent', 'teachercontent', 'miniapp');
@@ -109,8 +107,7 @@ class mod_miniapp_mod_form extends moodleform_mod {
             'backendconfig',
             get_string('backendconfig', 'miniapp'),
             $textareaattributes,
-            ['.json', '.txt'],
-            'codehint_json'
+            code_textarea::JSON
         ));
         $mform->setType('backendconfig', PARAM_RAW);
         $mform->addHelpButton('backendconfig', 'backendconfig', 'miniapp');
