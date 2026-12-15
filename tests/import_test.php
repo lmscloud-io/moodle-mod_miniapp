@@ -130,7 +130,7 @@ final class import_test extends \advanced_testcase {
 
         $this->setUser($this->teacher);
         $file = self::upload('scan.txt');
-        $data = ['answers' => ['fruit' => 'a', 'essay' => 'On paper', 'scan' => [$file]],
+        $data = ['answers' => ['fruit' => 'a', 'essay' => 'On @@PLUGINFILE@@paper', 'scan' => [$file]],
             'marks' => ['essay' => ['mark' => 3, 'comment' => 'Good']], 'comment' => 'Well done'];
         $events = $this->redirectEvents();
         $messages = $this->redirectMessages();
@@ -273,15 +273,16 @@ final class import_test extends \advanced_testcase {
 
         $events = $this->redirectEvents();
         $result = import::run($cm, $miniapp, [], [
-            ['userid' => $student->id, 'grade' => 7.5, 'comment' => 'Paper test', 'released' => true],
-            ['userid' => $other->id, 'studentdata' => '{"rubric": [1, 2]}'],
+            ['userid' => $student->id, 'grade' => 7.5, 'comment' => 'Paper @@PLUGINFILE@@test', 'released' => true],
+            ['userid' => $other->id, 'studentdata' => '{"rubric": [1, 2], "note": "@@FILEURL@@/x"}'],
         ]);
         $this->assertSame(['entries' => 0, 'grades' => 2], $result);
         $records = grades::get($miniapp->id);
         $this->assertEqualsWithDelta(0.75, (float)$records[$student->id]->grade, 0.00001);
         $this->assertEquals(1, $records[$student->id]->released);
+        $this->assertSame('Paper test', $records[$student->id]->feedback);
         $this->assertSame('Kept', $records[$other->id]->feedback);
-        $this->assertSame('{"rubric":[1,2]}', $records[$other->id]->studentdata);
+        $this->assertSame('{"rubric":[1,2],"note":"/x"}', $records[$other->id]->studentdata);
         $updated = array_filter($events->get_events(), fn($event) => $event instanceof event\grade_updated);
         $this->assertCount(2, $updated);
         $grades = grade_get_grades($this->course->id, 'mod', 'miniapp', $miniapp->id, $student->id);

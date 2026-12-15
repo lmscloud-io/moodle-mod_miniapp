@@ -103,6 +103,8 @@ class restore_miniapp_activity_structure_step extends restore_activity_structure
         if (!$data->userid) {
             return;
         }
+        $data->data = $this->remove_placeholders($data->data ?? null);
+        $data->feedback = \mod_miniapp\files::remove_placeholders($data->feedback ?? null);
         $data = $this->backend->clean_restored_record('miniapp_submission', $data);
         $key = $data ? $data->userid . '/' . (int)$data->attempt : null;
         if (!$data || isset($this->restoredkeys['submissions'][$key])) {
@@ -134,6 +136,10 @@ class restore_miniapp_activity_structure_step extends restore_activity_structure
             return;
         }
         $this->restoredkeys['grades'][$data->userid] = true;
+        foreach (['graderdata', 'studentdata'] as $field) {
+            $data->$field = $this->remove_placeholders($data->$field ?? null);
+        }
+        $data->feedback = \mod_miniapp\files::remove_placeholders($data->feedback ?? null);
 
         $newitemid = $DB->insert_record('miniapp_grade', $data);
         $this->set_mapping('miniapp_grade', $oldid, $newitemid);
@@ -207,9 +213,11 @@ class restore_miniapp_activity_structure_step extends restore_activity_structure
         if (!in_array((int)$data->state, $states, true)) {
             return;
         }
-        if ((string)$data->itemkey === '' || core_text::strlen($data->itemkey) > 40) {
+        $data->itemkey = \mod_miniapp\files::remove_placeholders((string)$data->itemkey);
+        if ($data->itemkey === '' || core_text::strlen($data->itemkey) > 40) {
             $data->itemkey = \core\uuid::generate();
         }
+        $data->data = $this->remove_placeholders($data->data ?? null);
         $data = $this->backend->clean_restored_record('miniapp_item', $data);
         $key = $data ? core_text::strtolower($data->boardid . '/' . $data->collection . '/' . $data->itemkey) : null;
         if (!$data || isset($this->restoredkeys['items'][$key])) {
@@ -243,12 +251,27 @@ class restore_miniapp_activity_structure_step extends restore_activity_structure
         $data->miniappid = $this->get_new_parentid('miniapp');
         $data->userid = $this->get_mappingid('user', $data->userid, 0);
         $data->seq = $this->get_seq($data->seq, $this->boardseqs[$data->boardid]);
+        $data->data = $this->remove_placeholders($data->data ?? null);
         $data = $this->backend->clean_restored_record('miniapp_itemlog', $data);
         if (!$data) {
             return;
         }
 
         $DB->insert_record('miniapp_itemlog', $data);
+    }
+
+    /**
+     * JSON of user data without the placeholders, which call_backend takes out of what an app sends
+     *
+     * See \mod_miniapp\files::remove_placeholders(). The JSON is encoded again only when it had a placeholder.
+     *
+     * @param string|null $json as the backup has it
+     * @return string|null
+     */
+    protected function remove_placeholders(?string $json): ?string {
+        $data = json_decode((string)$json);
+        $clean = \mod_miniapp\files::remove_placeholders($data);
+        return $clean == $data ? $json : json_encode($clean);
     }
 
     /**

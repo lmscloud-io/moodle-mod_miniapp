@@ -33,6 +33,9 @@ class files {
     /** @var array Options of the icon file area, for the file manager and file_save_draft_area_files() */
     public const ICON_OPTIONS = ['subdirs' => 0, 'maxfiles' => 1, 'maxbytes' => 0, 'accepted_types' => ['.svg']];
 
+    /** @var string Key in the URLs of file.php that store_urls() takes the key out of, which no user has */
+    protected const NO_KEY = 'nokey';
+
     /**
      * Gives the content the URLs of file.php with the key of the current user
      *
@@ -51,7 +54,7 @@ class files {
      *
      * The placeholder of the files of the activity becomes the URL of the files, the placeholder of stored values the
      * URL of file.php of the activity, and a URL of file.php of the activity with the key of another user gets the key
-     * of the current user.
+     * of the current user, both only at the start of a string, see store_urls().
      *
      * @param mixed $data data that JSON can encode, with arrays or \stdClass for objects
      * @param \cm_info $cm
@@ -84,10 +87,13 @@ class files {
     }
 
     /**
-     * Replaces the URLs of file.php of the activity, with any key, with the placeholder in all strings of a value to store
+     * Replaces the URL of file.php of the activity, with any key, with the placeholder at the start of all strings of a
+     * value to store, and takes the key out of these URLs and placeholders elsewhere in the strings
      *
      * A URL of file.php that an app stores has the key of the user who wrote it, and the key logs in as that user. The
      * stored value has the placeholder instead, which every reader gets with their own key, see rewrite_urls_in_data().
+     * Only a URL at the start of a string surely points at this site: elsewhere, such as in the query of another URL,
+     * it would send the key of each reader wherever the value points.
      *
      * @param mixed $data data that JSON can encode, with arrays or \stdClass for objects
      * @param \cm_info $cm
@@ -100,11 +106,17 @@ class files {
         if ($data instanceof \stdClass) {
             return (object)self::store_urls((array)$data, $cm);
         }
-        if (!is_string($data) || !str_contains($data, '/mod/miniapp/file.php')) {
+        if (
+            !is_string($data)
+            || (!str_contains($data, '/mod/miniapp/file.php') && !str_contains($data, constants::FILE_URL_PLACEHOLDER))
+        ) {
             return $data;
         }
         $prefix = \moodle_url::make_file_url('/mod/miniapp/file.php', '/' . $cm->id . '/')->out(false);
-        return preg_replace('~' . preg_quote($prefix, '~') . '[a-zA-Z0-9]+(?=/|%2F)~', constants::FILE_URL_PLACEHOLDER, $data);
+        $pattern = preg_quote($prefix, '~') . '[a-zA-Z0-9]+(?=/|%2F)|' . preg_quote(constants::FILE_URL_PLACEHOLDER, '~');
+        $start = preg_match('~^(?:' . $pattern . ')~', $data, $match) ? constants::FILE_URL_PLACEHOLDER : '';
+        $rest = $start === '' ? $data : substr($data, strlen($match[0]));
+        return $start . preg_replace_callback('~' . $pattern . '~', fn() => $prefix . self::NO_KEY, $rest);
     }
 
     /**

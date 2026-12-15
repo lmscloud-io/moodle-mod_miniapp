@@ -96,13 +96,16 @@ const confirm = (action) => {
 /**
  * Replaces the placeholders of file URLs in every string of a value
  *
+ * The placeholder of file.php is replaced only at the start of a string, as the server does, see files::store_urls().
+ *
  * @param {*} value
  * @param {string} fileurl the URL of file.php with the key of the user
  * @returns {*}
  */
 const fillUrls = (value, fileurl) => {
     if (typeof value === 'string') {
-        return value.split(FILE_URL_PLACEHOLDER).join(fileurl).split(FILES_PLACEHOLDER).join(fileurl + '/files');
+        const start = value.startsWith(FILE_URL_PLACEHOLDER) ? fileurl + value.slice(FILE_URL_PLACEHOLDER.length) : value;
+        return start.split(FILES_PLACEHOLDER).join(fileurl + '/files');
     }
     if (Array.isArray(value)) {
         return value.map((entry) => fillUrls(entry, fileurl));

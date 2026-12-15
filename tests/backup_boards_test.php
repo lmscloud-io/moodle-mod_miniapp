@@ -155,7 +155,7 @@ final class backup_boards_test extends \advanced_testcase {
         $item($board1, 'notes', 'scalar', '5');
         $values = $item($board1, 'notes', 'values', '{"t": ["x"], "h": "<p>hi</p><script>alert(1)</script>", "n": "5",
             "f": "a.png", "zz": 1}');
-        $filesdata = '{"t": "ok", "n": 50,
+        $filesdata = '{"t": "o@@PLUGINFILE@@k", "n": 50,
             "f": [{"filename": "a.png", "draftid": 5}, {"filename": "a.png"}, {"filename": "b.png"}]}';
         $files = $item($board1, 'notes', 'files', $filesdata, ['seq' => 50, 'loghiddenseq' => 60]);
         $unknownstate = $item($board1, 'notes', 'state', '{"t": "x"}', ['state' => 7]);

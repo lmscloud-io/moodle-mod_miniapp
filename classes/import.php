@@ -102,7 +102,8 @@ class import {
      *
      * @param \cm_info $cm
      * @param array $entry with userid, and optionally groupid, time and data
-     * @return array with userid, groupid, time (now when it was 0) and data (decoded, with arrays for objects)
+     * @return array with userid, groupid, time (now when it was 0) and data (decoded, with arrays for objects, and
+     *     without placeholders as call_backend takes them out, see files::remove_placeholders())
      * @throws \moodle_exception importunknownuser, importgroup, importtime, importdatainvalid
      */
     protected static function check_entry(\cm_info $cm, array $entry): array {
@@ -122,7 +123,8 @@ class import {
         if ($time < 0 || $time > $now) {
             throw new \moodle_exception('importtime', 'mod_miniapp');
         }
-        return ['userid' => $userid, 'groupid' => $groupid, 'time' => $time, 'data' => self::decode($entry['data'] ?? '')];
+        $data = files::remove_placeholders(self::decode($entry['data'] ?? ''));
+        return ['userid' => $userid, 'groupid' => $groupid, 'time' => $time, 'data' => $data];
     }
 
     /**
@@ -141,8 +143,11 @@ class import {
         }
         foreach (['graderdata', 'studentdata'] as $field) {
             if (isset($grade[$field])) {
-                $grade[$field] = self::decode($grade[$field]);
+                $grade[$field] = files::remove_placeholders(self::decode($grade[$field]));
             }
+        }
+        if (isset($grade['comment'])) {
+            $grade['comment'] = files::remove_placeholders($grade['comment']);
         }
         return grades::parse_entry($miniapp, ['userid' => $userid] + $grade);
     }
