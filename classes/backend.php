@@ -144,6 +144,23 @@ class backend {
     }
 
     /**
+     * Available backend subplugins that accept the import, with the format of its data, see get_import_format()
+     *
+     * @return string[] backend name => format
+     */
+    public static function get_import_formats(): array {
+        $result = [];
+        foreach (array_keys(self::get_available_backends()) as $name) {
+            $classname = self::get_class_name($name);
+            $format = $classname ? trim($classname::get_import_format()) : '';
+            if ($format !== '') {
+                $result[$name] = $format;
+            }
+        }
+        return $result;
+    }
+
+    /**
      * Checks that the current user may see the instructions of the backends, in the skill or from mod_miniapp_get_backends
      *
      * Mini app must be enabled, and the user must be a site administrator or able to add or manage activities in
@@ -174,6 +191,18 @@ class backend {
      * @return string empty string if the backend has no instructions
      */
     public static function get_instructions(): string {
+        return '';
+    }
+
+    /**
+     * The format of the data of an entry of an import, see prepare_import_entry()
+     *
+     * It is added to the description of mod_miniapp_import_submissions: in English, in plain text, what an entry
+     * becomes and an example of its JSON with what the example does not show.
+     *
+     * @return string empty string if the backend refuses the import
+     */
+    public static function get_import_format(): string {
         return '';
     }
 

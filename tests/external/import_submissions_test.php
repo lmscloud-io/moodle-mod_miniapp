@@ -43,6 +43,17 @@ final class import_submissions_test extends \advanced_testcase {
     }
 
     /**
+     * The description of the data of an entry gives the format of each backend that accepts the import
+     */
+    public function test_data_description(): void {
+        $description = import_submissions::execute_parameters()->keys['entries']->content->keys['data']->desc;
+        foreach (['collaboration', 'questionnaire'] as $name) {
+            $classname = "\\miniappbackend_{$name}\\backend";
+            $this->assertStringContainsString("\n- {$name}: " . $classname::get_import_format(), $description);
+        }
+    }
+
+    /**
      * A manager imports an attempt and grades; a grade field left out keeps its value, and null clears it; a teacher
      * cannot import
      */

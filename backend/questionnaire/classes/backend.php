@@ -36,6 +36,16 @@ use mod_miniapp\constants;
  */
 class backend extends \mod_miniapp\backend {
     #[\Override]
+    public static function get_import_format(): string {
+        return 'a new finished attempt of the student, such as {"answers": {"q1": "b", "q2": ["a", "c"], "q3": "Paris", ' .
+            '"q4": [{"filename": "scan.jpg", "draftid": 123}]}, "marks": {"q4": {"mark": 4, "comment": "Clear"}}, ' .
+            '"comment": "Well done"}. "answers" has the answer to each question by its id: the key of an option, a list ' .
+            'of keys when several options can be chosen, a text, a number, or the files that the caller uploaded to ' .
+            'their own draft area. "marks", the marks and comments of questions graded by hand, and "comment", the ' .
+            'teacher\'s comment on the attempt, are optional and need the capability to grade.';
+    }
+
+    #[\Override]
     public static function get_instructions(): string {
         return <<<'MD'
 Stores the answers to polls, feedback forms and quizzes in attempts, and grades them. A finished attempt sends its score
@@ -224,17 +234,6 @@ MD . "\n" . grades::get_instructions() . "\n" . <<<'MD'
   with a released grade. A released grade replaces the grade of the attempts in the gradebook, and the attempts of a
   student with a grade, released or not, no longer wait for grading. Without a released grade, the marks of an attempt
   reach the gradebook when the teacher saves them.
-
-**Import.** The web service `mod_miniapp_import_submissions` stores each entry as a new finished attempt of its user,
-after the user's attempts and within `maxattempts`, whatever the dates of the activity; it never changes an attempt,
-and refuses a user with an attempt in progress. The `data` of an entry is JSON text such as `{"answers": {"q1": "b",
-"q2": ["a", "c"], "q3": [{"filename": "scan.jpg", "draftid": 123}]}, "marks": {"q3": {"mark": 4, "comment": "Clear"}},
-"comment": "Well done"}`:
-
-- `answers` holds the answers as the student gives them at the finish, with every required question answered. A file
-  answer lists files that the caller uploaded to their own draft area.
-- `marks` and `comment` are optional and need the capability to grade: they grade the attempt as `grade` does, and the
-  caller becomes its grader. Automatic questions get their marks from the answers.
 
 **Settings to recommend**: for a quiz, the grade type "Point" and the completion "Receive a grade" or "Make a
 submission"; for work graded by hand, manual questions and the review "marks"; for a poll or a feedback form, no grade

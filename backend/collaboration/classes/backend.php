@@ -56,6 +56,14 @@ class backend extends \mod_miniapp\backend {
     protected config|false|null $restoreconfig = null;
 
     #[\Override]
+    public static function get_import_format(): string {
+        return 'a new item on the board of the entry\'s group, such as {"collection": "messages", "values": {"text": ' .
+            '"Hello", "photo": [{"filename": "photo.jpg", "draftid": 123}]}}: the id of a collection, and the value of ' .
+            'each field by its id, of the field\'s type. A file field has the files that the caller uploaded to their ' .
+            'own draft area.';
+    }
+
+    #[\Override]
     public static function get_instructions(): string {
         return <<<'MD'
 Keeps one shared board for each group, or one for the course without group mode. Everybody on a board reads and writes
@@ -246,14 +254,6 @@ MD . "\n" . grades::get_instructions() . "\n" . <<<'MD'
 **Showing what users wrote.** Show `text` and `rawtext` values, names, filenames and comments as text (`textContent`,
 or the `value` of a form field), never as HTML, and never inside attributes or code. Only `html` values may go in
 `innerHTML`. Show the picture of an `author` or a `creator` with `miniapp.userpicture(author.id)`.
-
-**Import.** The web service `mod_miniapp_import_submissions` stores each entry as a new item on the board of its
-`groupid` (one of the user's groups, or 0 without groups), created and written by its user at its `time`, whatever the
-dates and the lock of the board. The `data` of an entry is JSON text such as `{"collection": "messages", "values":
-{"text": "Hello", "photo": [{"filename": "photo.jpg", "draftid": 123}]}}`, as the call `write` takes it without `id` and
-`seq`. A file lists a file that the caller uploaded to their own draft area. The user must be allowed to write in the
-collection, and the board must have room under `maxitems`; a key that an active item has is refused, because the
-import never changes an item. The items count as writes of the user.
 
 **Settings to recommend**: a group mode for a board for each group; the completion "Make a submission"; the grade type
 "Point" and "Receive a grade" when the teacher grades each student; for a `push` board, the opening and closing time

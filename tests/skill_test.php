@@ -85,6 +85,8 @@ final class skill_test extends \advanced_testcase {
             $this->assertStringContainsString($sentence, $json['instructions']);
         }
         $this->assertStringContainsString(grades::get_instructions(), $markdown);
+        // The import is described with its web service, for whoever imports, not for writing an app.
+        $this->assertStringNotContainsString('import_submissions', $markdown);
     }
 
     /**

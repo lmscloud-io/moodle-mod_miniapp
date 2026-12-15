@@ -71,7 +71,7 @@ $functions = [
         'classname' => mod_miniapp\external\import_submissions::class,
         'description' => 'Import (add, upload, transfer) the work and the grades of students into a Mini app activity, ' .
             'for example answers collected on paper or in another tool: new attempts or new items on boards, and ' .
-            'overall grades. Read the import format in the instructions of the backend from mod_miniapp_get_backends.',
+            'overall grades.',
         'type' => 'write',
         'capabilities' => 'mod/miniapp:importsubmissions',
         'tool_aiagent' => [

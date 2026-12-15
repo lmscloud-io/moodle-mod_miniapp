@@ -21,6 +21,7 @@ use core_external\external_function_parameters;
 use core_external\external_multiple_structure;
 use core_external\external_single_structure;
 use core_external\external_value;
+use mod_miniapp\backend;
 use mod_miniapp\import;
 
 /**
@@ -49,13 +50,9 @@ class import_submissions extends external_api {
                         0
                     ),
                     'time' => new external_value(PARAM_INT, 'When the student made the work, 0 for now', VALUE_DEFAULT, 0),
-                    'data' => new external_value(
-                        PARAM_RAW,
-                        'The work as JSON text, in the format that the instructions of the activity\'s backend describe ' .
-                            'for the import'
-                    ),
+                    'data' => new external_value(PARAM_RAW, self::get_data_description()),
                 ]),
-                'The work of students, each entry stored as the backend describes: a new attempt, or a new item on a board',
+                'The work of students. Each entry adds new work and never changes the work that is stored',
                 VALUE_DEFAULT,
                 []
             ),
@@ -102,6 +99,20 @@ class import_submissions extends external_api {
                 []
             ),
         ]);
+    }
+
+    /**
+     * The description of the data of an entry, with the format of each backend that accepts the import
+     *
+     * @return string
+     */
+    protected static function get_data_description(): string {
+        $lines = [];
+        foreach (backend::get_import_formats() as $name => $format) {
+            $lines[] = '- ' . $name . ': ' . $format;
+        }
+        return "The work as JSON text. Its format depends on the backend of the activity, which mod_miniapp_pre_update " .
+            "returns with its configuration:\n" . implode("\n", $lines);
     }
 
     /**
