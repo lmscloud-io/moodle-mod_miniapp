@@ -82,14 +82,15 @@ final class stats_test extends \advanced_testcase {
     }
 
     /**
-     * Html answers are counted by their plain text, which the statistics show
+     * Html answers are counted by their plain text, which the statistics show, without a placeholder that the tags spell
      */
     public function test_html(): void {
         $question = ['id' => 'q', 'type' => 'html'];
-        $answers = ['<i>fun</i>', 'fun', '<p>Fun</p>', '<b>hard</b> work', 'Tom &amp; Jerry'];
-        $this->assertSame(['answered' => 5, 'answers' => [
+        $answers = ['<i>fun</i>', 'fun', '<p>Fun</p>', '<b>hard</b> work', 'Tom &amp; Jerry', 'k=@@PLUGIN<b>F</b>ILE@@'];
+        $this->assertSame(['answered' => 6, 'answers' => [
             ['value' => 'fun', 'count' => 3],
             ['value' => 'hard work', 'count' => 1],
+            ['value' => 'k=', 'count' => 1],
             ['value' => 'Tom & Jerry', 'count' => 1],
         ]], self::count_answers($question, $answers));
     }

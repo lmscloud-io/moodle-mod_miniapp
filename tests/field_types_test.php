@@ -85,13 +85,15 @@ final class field_types_test extends \advanced_testcase {
     }
 
     /**
-     * The plain text of html: tags as spaces between blocks, entities decoded
+     * The plain text of html: tags as spaces between blocks, entities decoded, and no placeholder that they spell
      */
     public function test_get_plain_text(): void {
         $this->assertSame('a < b', field_types::get_plain_text('<p>a &lt; b</p>'));
         $this->assertSame('Pa ris', field_types::get_plain_text('<div>Pa</div><div>ris</div>'));
         $this->assertSame('one two', field_types::get_plain_text('<i>one</i> <b>two</b>'));
         $this->assertSame('boldly', field_types::get_plain_text('<b>bold</b>ly'));
+        $this->assertSame('a ?k= b', field_types::get_plain_text('a ?k=@@PLUGIN<b>F</b>ILE@@ b'));
+        $this->assertSame('x/f', field_types::get_plain_text('x@@FILE&#85;RL@@/f'));
     }
 
     /**

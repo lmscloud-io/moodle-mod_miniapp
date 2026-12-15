@@ -136,6 +136,9 @@ class field_types {
     /**
      * The plain text of HTML: block elements and line breaks become spaces, the other tags go, entities are decoded
      *
+     * Removing the tags and decoding the entities can spell a placeholder, which the text loses, see
+     * files::remove_placeholders().
+     *
      * @param string $html
      * @return string with the spaces collapsed and trimmed
      */
@@ -144,7 +147,7 @@ class field_types {
             . 'section|table|td|th|tr|ul';
         $text = preg_replace('~<(?:/?(?:' . $blocks . '))\b[^>]*>~i', ' ', $html);
         $text = html_entity_decode(strip_tags($text), ENT_QUOTES | ENT_HTML5, 'UTF-8');
-        return trim(preg_replace('/\s+/u', ' ', $text));
+        return trim(preg_replace('/\s+/u', ' ', files::remove_placeholders($text)));
     }
 
     /**
