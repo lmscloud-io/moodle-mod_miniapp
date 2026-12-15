@@ -132,8 +132,10 @@ final class write_test extends \advanced_testcase {
         $again = $this->ok('write', ['collection' => 'pixels', 'values' => ['x' => 1, 'c' => 'red']]);
         $this->assertSame([$pixel['id'], (int)$student1->id, true], [$again['id'], $again['creator']['id'], $again['mine']]);
         // A change by id cannot change the key.
-        $this->assertSame(self::str('keychange'), $this->refused('write', ['collection' => 'pixels', 'id' => $pixel['id'],
-            'values' => ['x' => 2]]));
+        $this->assertSame(
+            'The values of the key fields of an item cannot change.',
+            $this->refused('write', ['collection' => 'pixels', 'id' => $pixel['id'], 'values' => ['x' => 2]])
+        );
 
         // Rule "none": nobody changes or deletes, not even the creator.
         $fixed = $this->ok('write', ['collection' => 'fixed', 'values' => ['t' => 'a']]);
@@ -151,10 +153,10 @@ final class write_test extends \advanced_testcase {
         $this->assertSame(['t' => 'Hello'], $this->ok('write', ['collection' => 'news', 'values' => ['t' => 'Hello']])['values']);
 
         // Calls that are not valid.
-        $this->assertSame(self::str('unknowncollection', 'nothere'), $this->refused('write', ['collection' => 'nothere',
+        $this->assertSame('Unknown collection "nothere".', $this->refused('write', ['collection' => 'nothere',
             'values' => []]));
-        $this->assertSame(self::str('invalidcall', 'write'), $this->refused('write', ['values' => []]));
-        $this->assertSame(self::str('invalidcall', 'delete'), $this->refused('delete', ['collection' => 'notes']));
+        $this->assertSame('The data of the call "write" is not valid.', $this->refused('write', ['values' => []]));
+        $this->assertSame('The data of the call "delete" is not valid.', $this->refused('delete', ['collection' => 'notes']));
         $this->assertSame('Field "n": expected a whole number', $this->refused('write', ['collection' => 'notes',
             'values' => ['n' => 'x']]));
     }
@@ -292,7 +294,7 @@ final class write_test extends \advanced_testcase {
         $this->ok('write', ['collection' => 'fixed', 'values' => ['t' => 'a']]);
         $this->ok('write', ['collection' => 'fixed', 'values' => ['t' => 'b']]);
         $error = $this->refused('write', ['collection' => 'fixed', 'values' => ['t' => 'c']]);
-        $this->assertContains($error, [self::str('ratelimited', 60), self::str('ratelimited', 59)]);
+        $this->assertSame(self::str('ratelimited'), $error);
         $this->ok('write', ['collection' => 'notes', 'values' => ['t' => 'c']]);
     }
 
@@ -364,8 +366,10 @@ final class write_test extends \advanced_testcase {
             'author' => (int)$student1->id])));
         $this->assertSame([], $ids($this->ok('read', ['collection' => 'notes', 'author' => (int)$student2->id])));
         $this->assertCount(1, $this->ok('read', ['collection' => 'fixed', 'author' => (int)$student1->id])['items']);
-        $this->assertSame(self::str('noauthorfilter'), $this->refused('read', ['collection' => 'fixed',
-            'author' => (int)$student2->id]));
+        $this->assertSame(
+            'Authors are not visible in this collection: you can only read your own items by author.',
+            $this->refused('read', ['collection' => 'fixed', 'author' => (int)$student2->id])
+        );
         // By key, and only some fields.
         $pixel = $this->ok('read', ['collection' => 'pixels', 'key' => ['x' => 7], 'fields' => ['c']])['items'];
         $this->assertSame([['c' => 'red']], array_column($pixel, 'values'));
@@ -380,7 +384,10 @@ final class write_test extends \advanced_testcase {
             [true, ['t' => 'b'], (int)$student2->id],
             [$all['items'][0]['deleted'], $all['items'][0]['values'], $all['items'][0]['stateuser']['id']]
         );
-        $this->assertSame(self::str('invalidcall', 'read'), $this->refused('read', ['collection' => 'notes', 'limit' => 0]));
+        $this->assertSame(
+            'The data of the call "read" is not valid.',
+            $this->refused('read', ['collection' => 'notes', 'limit' => 0])
+        );
     }
 
     /**

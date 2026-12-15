@@ -297,7 +297,8 @@ final class app_files_test extends \advanced_testcase {
             app_files::upload($cm, constants::VIEW_STUDENT, $path, 'big.txt');
             $this->fail('Exception expected');
         } catch (\moodle_exception $e) {
-            $this->assertSame(get_string('uploadtoolarge', 'mod_miniapp', display_size(10)), $e->getMessage());
+            $this->assertSame(get_string('dndmaxbytes', 'error', ['size' => display_size(10)]), $e->getMessage());
+            $this->assertSame(error_codes::INVALID, error_codes::get($e));
         }
         $this->expectExceptionMessage(get_string('uploadnotaccepted', 'mod_miniapp'));
         app_files::upload($cm, constants::VIEW_TEACHER, $CFG->dirroot . '/mod/miniapp/tests/fixtures/fruit.txt', 'a.txt');

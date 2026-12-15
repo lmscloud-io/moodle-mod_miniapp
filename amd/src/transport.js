@@ -27,6 +27,39 @@
 
 import Ajax from 'core/ajax';
 
+// Codes for the app of the errors that fail a whole request, see \mod_miniapp\error_codes.
+const REQUEST_ERRORS = {
+    servicerequireslogin: 'session',
+    requireloginerror: 'session',
+    invalidsesskey: 'session',
+    nopermissions: 'notallowed',
+    groupnotamember: 'notallowed',
+    noboardaccess: 'notallowed',
+    apierror: 'apperror',
+};
+
+/**
+ * The code for the app of an error of a request: an exception of the server, or a failure of the network.
+ *
+ * @param {Object} exception The rejection of core/ajax or the response of the server with the exception
+ * @returns {string} See \mod_miniapp\error_codes
+ */
+export const errorCode = (exception) => {
+    if (!exception || typeof exception.errorcode !== 'string') {
+        return 'later';
+    }
+    return REQUEST_ERRORS[exception.errorcode] || 'error';
+};
+
+/**
+ * An Error with the message and the code for the app.
+ *
+ * @param {string} message
+ * @param {string} code See \mod_miniapp\error_codes
+ * @returns {Error}
+ */
+export const appError = (message, code) => Object.assign(new Error(message), {code});
+
 /**
  * Start the transport for one mini app.
  *
@@ -60,14 +93,14 @@ export const init = ({cmid, view, groupid, interval}) => {
         Promise.resolve(request).then((response) => {
             response.results.forEach((result, index) => {
                 if (result.error !== '') {
-                    batch[index].reject(new Error(result.error));
+                    batch[index].reject(appError(result.error, result.code || 'error'));
                 } else {
                     batch[index].resolve(JSON.parse(result.result));
                 }
             });
             return null;
         }).catch((exception) => {
-            const error = new Error(exception.message || String(exception));
+            const error = appError(exception.message || String(exception), errorCode(exception));
             batch.forEach((call) => call.reject(error));
         }).finally(() => {
             inflight = false;

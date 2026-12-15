@@ -21,8 +21,10 @@ use core_external\external_function_parameters;
 use core_external\external_multiple_structure;
 use core_external\external_single_structure;
 use core_external\external_value;
+use mod_miniapp\api_exception;
 use mod_miniapp\backend;
 use mod_miniapp\constants;
+use mod_miniapp\error_codes;
 use mod_miniapp\files;
 
 /**
@@ -73,17 +75,17 @@ class call_backend extends external_api {
         if ($view === constants::VIEW_TEACHER) {
             require_capability('mod/miniapp:viewsubmissions', $context);
         } else if ($view !== constants::VIEW_STUDENT) {
-            throw new \moodle_exception('invalidview', 'mod_miniapp');
+            throw api_exception::invalid_value('view');
         }
         $groups = $groupid && groups_get_activity_groupmode($cm) ? groups_get_activity_allowed_groups($cm) : [];
         if ($groupid && !array_key_exists($groupid, $groups)) {
-            throw new \moodle_exception('invalidgroupid', 'mod_miniapp');
+            throw new \moodle_exception('groupnotamember', 'group');
         }
 
         foreach ($calls as $i => $call) {
             $data = json_decode($call['data'], true);
             if (json_last_error() !== JSON_ERROR_NONE) {
-                throw new \moodle_exception('bridgeinvalidjson', 'mod_miniapp');
+                throw api_exception::invalid_value('data');
             }
             $calls[$i]['data'] = files::remove_placeholders($data);
         }
@@ -99,9 +101,10 @@ class call_backend extends external_api {
                 if ($json === false) {
                     throw new \coding_exception('The backend returned a result that JSON cannot encode');
                 }
-                $results[$i] = ['result' => $json, 'error' => ''];
+                $results[$i] = ['result' => $json, 'error' => '', 'code' => ''];
             } else if (is_array($result) && is_string($result['error'] ?? null) && $result['error'] !== '') {
-                $results[$i] = ['result' => '', 'error' => $result['error']];
+                $code = is_string($result['code'] ?? null) && $result['code'] !== '' ? $result['code'] : error_codes::ERROR;
+                $results[$i] = ['result' => '', 'error' => $result['error'], 'code' => $code];
             } else {
                 throw new \coding_exception('Each result of the backend must have a result or an error');
             }
@@ -120,6 +123,8 @@ class call_backend extends external_api {
                 new external_single_structure([
                     'result' => new external_value(PARAM_RAW, 'Result of the call, JSON; empty if the call failed'),
                     'error' => new external_value(PARAM_RAW, 'Error message, to show as text; empty if the call succeeded'),
+                    'code' => new external_value(PARAM_ALPHA, 'Code of the error for the app, see error_codes; empty if ' .
+                        'the call succeeded'),
                 ]),
                 'Results of the calls, in the order of the calls'
             ),

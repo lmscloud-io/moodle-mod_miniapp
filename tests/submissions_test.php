@@ -305,15 +305,19 @@ final class submissions_test extends \advanced_testcase {
     /**
      * Asserts that a call fails with an error
      *
-     * @param string $errorcode
+     * @param string $expected the error code of a translated error, or a part of the message of an api_exception
      * @param callable $call
      */
-    private function assert_error(string $errorcode, callable $call): void {
+    private function assert_error(string $expected, callable $call): void {
         try {
             $call();
             $this->fail('Exception expected');
         } catch (\moodle_exception $e) {
-            $this->assertSame($errorcode, $e->errorcode);
+            if ($e instanceof api_exception) {
+                $this->assertStringContainsString($expected, $e->getMessage());
+            } else {
+                $this->assertSame($expected, $e->errorcode);
+            }
         }
     }
 
@@ -409,7 +413,7 @@ final class submissions_test extends \advanced_testcase {
             $called = true;
             return ['data' => null, 'rawgrade' => 1.0, 'needsgrading' => false, 'feedback' => null];
         };
-        $this->assert_error('attemptnotfinished', fn() => submissions::grade($cm, $waiting, $timemodified, $update));
+        $this->assert_error('Only finished attempts', fn() => submissions::grade($cm, $waiting, $timemodified, $update));
         $this->assertFalse($called);
         $this->assertSame(constants::SUBMISSION_STATUS_INPROGRESS, submissions::get_last($cm, $student->id)->status);
     }
@@ -458,6 +462,10 @@ final class submissions_test extends \advanced_testcase {
         $this->assertEquals($student->id, $sent[0]->useridto);
         $this->assertSame('mod_miniapp', $sent[0]->component);
         $this->assertSame('attemptgraded', $sent[0]->eventtype);
+        $url = (new \moodle_url('/mod/miniapp/view.php', ['id' => $cm->id]))->out(false);
+        $this->assertStringContainsString($url, $sent[0]->fullmessage);
+        $this->assertStringNotContainsString('<a', $sent[0]->fullmessage);
+        $this->assertStringContainsString('<a href="' . s($url) . '">', $sent[0]->fullmessagehtml);
 
         // Grading the attempt again sends no message.
         $messages->clear();
@@ -493,7 +501,7 @@ final class submissions_test extends \advanced_testcase {
         $this->assert_error('attemptchanged', fn() => submissions::grade($cm, $attempt, (int)$attempt->timemodified - 1, $update));
         $inprogress = submissions::reopen($cm, $attempt);
         $this->assert_error(
-            'attemptnotfinished',
+            'Only finished attempts can be graded.',
             fn() => submissions::grade($cm, $inprogress, (int)$inprogress->timemodified, $update)
         );
         $this->assertFalse($called);

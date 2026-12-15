@@ -98,7 +98,7 @@ class backend {
      * An activity without a backend always works. The view page shows the error in place of the app.
      *
      * @param \stdClass $miniapp record from the miniapp table
-     * @throws \moodle_exception activitybackendmissing or activitybackenddisabled
+     * @throws \moodle_exception activitybackendunavailable if the backend is not installed or is disabled
      */
     public static function check_enabled(\stdClass $miniapp): void {
         $name = (string)($miniapp->backend ?? '');
@@ -106,11 +106,11 @@ class backend {
             return;
         }
         $installed = self::get_installed_backends();
-        if (!isset($installed[$name]) || !self::get_class_name($name)) {
-            throw new \moodle_exception('activitybackendmissing', 'mod_miniapp', '', $name);
-        }
-        if (!isset(plugininfo\miniappbackend::get_enabled_plugins()[$name])) {
-            throw new \moodle_exception('activitybackenddisabled', 'mod_miniapp', '', $installed[$name]);
+        if (
+            !isset($installed[$name]) || !self::get_class_name($name)
+            || !isset(plugininfo\miniappbackend::get_enabled_plugins()[$name])
+        ) {
+            throw new \moodle_exception('activitybackendunavailable', 'mod_miniapp', '', $installed[$name] ?? $name);
         }
     }
 
@@ -219,7 +219,7 @@ class backend {
         }
         json_decode($config);
         if (json_last_error() !== JSON_ERROR_NONE) {
-            return get_string('invalidbackendconfig', 'mod_miniapp', json_last_error_msg());
+            return 'The configuration is not valid JSON: ' . json_last_error_msg();
         }
         return null;
     }
@@ -355,7 +355,7 @@ class backend {
      * @throws \moodle_exception with a message for the caller when the entry is refused
      */
     public function prepare_import_entry(\cm_info $cm, array $entry, array $prepared): array {
-        throw new \moodle_exception('importnotsupported', 'mod_miniapp');
+        throw new api_exception('The backend of this activity does not support the import of work.');
     }
 
     /**
@@ -467,7 +467,7 @@ class backend {
      * @param int $groupid the group of the page, see get_page_group(): 0, or a group that the user can see in the
      *     activity
      * @return array[] one per call, in the same order: ['result' => data that JSON can encode, with arrays or
-     *     \stdClass for objects] or ['error' => message for the app]
+     *     \stdClass for objects] or ['error' => message for the app, 'code' => code for the app, see error_codes]
      */
     public function handle_calls(\cm_info $cm, string $view, array $calls, int $groupid = 0): array {
         $results = [];
@@ -477,7 +477,7 @@ class backend {
             } catch (\coding_exception $e) {
                 throw $e;
             } catch (\moodle_exception $e) {
-                $results[] = ['error' => $e->getMessage()];
+                $results[] = ['error' => $e->getMessage(), 'code' => error_codes::get($e)];
             }
         }
         return $results;
@@ -496,9 +496,9 @@ class backend {
      */
     public function handle_call(\cm_info $cm, string $view, string $action, mixed $data): mixed {
         if ($this->get_name() === '') {
-            throw new \moodle_exception('nobackendcalls', 'mod_miniapp');
+            throw new api_exception('This mini app has no backend to receive the data.');
         }
-        throw new \moodle_exception('backendactionnotsupported', 'mod_miniapp', '', $action);
+        throw new api_exception('The backend does not support the action "' . $action . '".');
     }
 
     /**

@@ -162,8 +162,8 @@ final class moderation_test extends \advanced_testcase {
         // Nothing left to hide: the call still succeeds.
         $this->setUser($teacher);
         $this->assertSame([], $this->ok('hide', ['collection' => 'notes', 'author' => (int)$student1->id])['items']);
-        $this->assertSame(self::str('invalidcall', 'hide'), $this->refused('hide', ['collection' => 'notes']));
-        $this->assertSame(self::str('invalidcall', 'hide'), $this->refused('hide', ['collection' => 'notes',
+        $this->assertSame('The data of the call "hide" is not valid.', $this->refused('hide', ['collection' => 'notes']));
+        $this->assertSame('The data of the call "hide" is not valid.', $this->refused('hide', ['collection' => 'notes',
             'id' => $kept['id'], 'author' => (int)$student2->id]));
     }
 
@@ -207,7 +207,7 @@ final class moderation_test extends \advanced_testcase {
         $this->assertCount(1, $this->ok('hide', ['collection' => 'secret', 'author' => (int)$student->id])['items']);
         $this->assertTrue($this->ok('lock', ['locked' => true])['locked']);
         $this->assertSame(self::str('noclear'), $this->refused('clear', ['collection' => 'notes']));
-        $this->assertSame(self::str('invalidcall', 'lock'), $this->refused('lock', []));
+        $this->assertSame('The data of the call "lock" is not valid.', $this->refused('lock', []));
 
         $this->setUser($editingteacher);
         $this->assertSame(8, $this->ok('clear', ['collection' => 'secret'])['seq']);
@@ -318,12 +318,12 @@ final class moderation_test extends \advanced_testcase {
         $this->assertSame(self::str('boardlocked'), $this->refused('write', ['collection' => 'notes', 'values' => ['t' => 'a']]));
 
         $this->setUser($teacher);
-        $this->assertSame(self::str('activityclosed'), $this->refused('lock', ['locked' => false]));
+        $this->assertSame(get_string('activityclosed', 'mod_miniapp'), $this->refused('lock', ['locked' => false]));
         $this->assertSame(['seq' => 1, 'locked' => true], $this->ok('lock', ['locked' => true]));
 
         // Before the opening time too; once it is open, the board can be unlocked.
         $dates(time() + 100, 0);
-        $this->assertSame(self::str('activityclosed'), $this->refused('lock', ['locked' => false]));
+        $this->assertSame(get_string('activityclosed', 'mod_miniapp'), $this->refused('lock', ['locked' => false]));
         $dates(time() - 1, 0);
         $this->assertSame(['seq' => 2, 'locked' => false], $this->ok('lock', ['locked' => false]));
         $this->setUser($student);

@@ -96,10 +96,13 @@ final class manage_backends_test extends \advanced_testcase {
         $result = self::call('mod_miniapp_create_modules', ['courseid' => $course->id,
             'modules' => [['name' => 'Quiz', 'backend' => 'questionnaire', 'backendconfig' => '{"questions": []}']]]);
         $this->assertSame([], $result['data']['modules']);
-        $this->assertSame(['backenddisabled'], array_column($result['data']['warnings'], 'warningcode'));
+        $this->assertSame(
+            ['The backend "questionnaire" is disabled on this site.'],
+            array_column($result['data']['warnings'], 'message')
+        );
 
         $response = self::call('mod_miniapp_update_module', ['cmid' => $other->cmid, 'backend' => 'questionnaire']);
-        $this->assertSame('backenddisabled', $response['exception']->errorcode);
+        $this->assertSame('The backend "questionnaire" is disabled on this site.', $response['exception']->message);
 
         $response = self::call('mod_miniapp_update_module', ['cmid' => $miniapp->cmid, 'backend' => 'questionnaire',
             'name' => 'Renamed']);
@@ -136,15 +139,15 @@ final class manage_backends_test extends \advanced_testcase {
         $html = $render();
         $this->assertStringNotContainsString('mod_miniapp-frame', $html);
         $this->assertStringContainsString(s(get_string(
-            'activitybackenddisabled',
+            'activitybackendunavailable',
             'mod_miniapp',
             get_string('pluginname', 'miniappbackend_questionnaire')
         )), $html);
-        $this->assertSame('activitybackenddisabled', $call()['exception']->errorcode);
+        $this->assertSame('activitybackendunavailable', $call()['exception']->errorcode);
 
         $DB->set_field('miniapp', 'backend', 'nosuchbackend', ['id' => $miniapp->id]);
-        $this->assertStringContainsString(s(get_string('activitybackendmissing', 'mod_miniapp', 'nosuchbackend')), $render());
-        $this->assertSame('activitybackendmissing', $call()['exception']->errorcode);
+        $this->assertStringContainsString(s(get_string('activitybackendunavailable', 'mod_miniapp', 'nosuchbackend')), $render());
+        $this->assertSame('activitybackendunavailable', $call()['exception']->errorcode);
 
         $DB->set_field('miniapp', 'backend', '', ['id' => $miniapp->id]);
         backend::check_enabled($DB->get_record('miniapp', ['id' => $miniapp->id]));
@@ -162,7 +165,7 @@ final class manage_backends_test extends \advanced_testcase {
         miniappbackend::enable_plugin('questionnaire', 0);
         $html = (new backend_management_table())->get_content();
         $this->assertStringContainsString(get_string('pluginname', 'miniappbackend_questionnaire'), $html);
-        $this->assertStringContainsString(get_string('backendwarning', 'mod_miniapp'), $html);
+        $this->assertStringContainsString(get_string('warning'), $html);
         $this->assertStringContainsString('data-plugin="miniappbackend_questionnaire"', $html);
         $this->assertSame(
             '/admin/settings.php?section=miniappbackendplugins',

@@ -31,9 +31,23 @@
  */
 
 import {getString} from 'core/str';
+import {errorCode} from 'mod_miniapp/transport';
 
 // The most characters of the text that the app shows in the recording dialog.
 const MAX_PROMPT = 300;
+
+/**
+ * The code for the app of an error: its own, or the one of the exception of the server that it is.
+ *
+ * @param {*} error
+ * @returns {string} See \mod_miniapp\error_codes
+ */
+const codeOf = (error) => {
+    if (error && typeof error.code === 'string') {
+        return error.code;
+    }
+    return error && typeof error.errorcode === 'string' ? errorCode(error) : 'error';
+};
 
 /**
  * Connect the mini app in the frame to the backend's page module.
@@ -57,7 +71,7 @@ export const init = (frameid, pagemodule) => {
             port.postMessage(message);
         } catch (error) {
             // The result cannot be cloned, for example it holds a function.
-            port.postMessage({type: 'result', id: message.id, error: error.message || String(error)});
+            port.postMessage({type: 'result', id: message.id, error: error.message || String(error), code: 'error'});
         }
     };
 
@@ -66,8 +80,8 @@ export const init = (frameid, pagemodule) => {
     const upload = (id, blob, filename) => {
         const result = (data) => post({type: 'result', id, ...data});
         const fail = () => getString('uploadfailed', 'mod_miniapp')
-            .then((error) => result({error}))
-            .catch(() => result({error: 'The file could not be uploaded.'}));
+            .then((error) => result({error, code: 'later'}))
+            .catch(() => result({error: 'The file could not be uploaded.', code: 'later'}));
         const params = new URLSearchParams({cmid: config.cmid, view: config.view, sesskey: M.cfg.sesskey});
         const form = new FormData();
         form.append('file', blob, filename || 'file');
@@ -85,7 +99,8 @@ export const init = (frameid, pagemodule) => {
                 response = null;
             }
             if (response && typeof response.error === 'string') {
-                result({error: response.error});
+                // An exception before the upload, such as an expired session, has errorcode in place of code.
+                result({error: response.error, code: typeof response.code === 'string' ? response.code : codeOf(response)});
             } else if (response && typeof response.url === 'string') {
                 result({result: response});
             } else {
@@ -102,7 +117,7 @@ export const init = (frameid, pagemodule) => {
     let recording = false;
     const record = (message) => {
         if (!(config.uploadlimit > 0)) {
-            post({type: 'result', id: message.id, error: config.uploaderror});
+            post({type: 'result', id: message.id, error: config.uploaderror, code: config.uploaderrorcode});
             return;
         }
         if (recording) {
@@ -133,7 +148,7 @@ export const init = (frameid, pagemodule) => {
             })
             .catch((error) => {
                 recording = false;
-                post({type: 'result', id: message.id, error: (error && error.message) || String(error)});
+                post({type: 'result', id: message.id, error: (error && error.message) || String(error), code: codeOf(error)});
             });
     };
 
@@ -212,7 +227,7 @@ export const init = (frameid, pagemodule) => {
                 type: 'result',
                 id: message.id,
                 error: (error && error.message) || String(error),
-                ...(error && error.cancelled === true ? {cancelled: true} : {}),
+                code: codeOf(error),
             }));
     };
 

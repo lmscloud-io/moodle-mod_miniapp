@@ -57,6 +57,27 @@ final class modules_test extends \advanced_testcase {
     }
 
     /**
+     * What tells the error of a call apart: its error code, or the message of an error in English
+     *
+     * @param \moodle_exception $e The exception that call() threw
+     * @return string
+     */
+    private static function error_of(\moodle_exception $e): string {
+        $exception = json_decode($e->debuginfo);
+        return $exception->errorcode === 'apierror' ? $exception->message : $exception->errorcode;
+    }
+
+    /**
+     * What tells the warnings of a call apart: their codes, or the messages of the warnings in English
+     *
+     * @param array $warnings
+     * @return string[]
+     */
+    private static function warnings_of(array $warnings): array {
+        return array_map(fn($w) => $w['warningcode'] === 'apierror' ? $w['message'] : $w['warningcode'], $warnings);
+    }
+
+    /**
      * Fetch the grade item of a mini app
      *
      * @param int $miniappid
@@ -88,7 +109,7 @@ final class modules_test extends \advanced_testcase {
         ]);
         $this->assertCount(1, $result['modules']);
         $this->assertSame(1, $result['warnings'][0]['itemid']);
-        $this->assertSame('invalidicon', $result['warnings'][0]['warningcode']);
+        $this->assertSame(['The icon must be one SVG file.'], self::warnings_of($result['warnings']));
         $cmid = $result['modules'][0]['cmid'];
         $expected = ['filename' => 'star.svg', 'size' => strlen($svg), 'mimetype' => 'image/svg+xml'];
         $this->assertSame($expected, self::call('mod_miniapp_pre_update', ['cmid' => $cmid])['icon']);
@@ -103,7 +124,7 @@ final class modules_test extends \advanced_testcase {
                 self::call('mod_miniapp_update_module', ['cmid' => $cmid, 'icondraftitemid' => $draftitemid]);
                 $this->fail('A wrong icon must be refused');
             } catch (\moodle_exception $e) {
-                $this->assertSame('invalidicon', json_decode($e->debuginfo)->errorcode);
+                $this->assertSame('The icon must be one SVG file.', self::error_of($e));
             }
         }
         $this->assertSame('moon.svg', self::call('mod_miniapp_pre_update', ['cmid' => $cmid])['icon']['filename']);
@@ -140,8 +161,14 @@ final class modules_test extends \advanced_testcase {
 
         $this->assertSame([0, 6], array_column($result['modules'], 'index'));
         $this->assertSame([1, 2, 3, 4, 5], array_column($result['warnings'], 'itemid'));
-        $expected = ['invalidwidth', 'generalexceptionmessage', 'backendnotinstalled', 'invalidgradepass', 'closebeforeopen'];
-        $this->assertSame($expected, array_column($result['warnings'], 'warningcode'));
+        $expected = [
+            'width: ' . get_string('validateerror', 'admin'),
+            'The configuration is not valid JSON: Syntax error',
+            'The backend "nosuchbackend" is not installed.',
+            'The passing grade must be between 0 and the maximum grade.',
+            'closebeforeopen',
+        ];
+        $this->assertSame($expected, self::warnings_of($result['warnings']));
 
         $poll = $DB->get_record('miniapp', ['id' => $result['modules'][0]['miniappid']]);
         $this->assertSame('<p>Vote</p>', $poll->content);
@@ -240,17 +267,17 @@ final class modules_test extends \advanced_testcase {
         $cmid = $result['modules'][0]['cmid'];
 
         $changes = [
-            'invalidgradepass' => ['gradepass' => 25],
-            'invalidheight' => ['height' => '50%'],
-            'generalexceptionmessage' => ['backendconfig' => 'not json'],
+            'The passing grade must be between 0 and the maximum grade.' => ['gradepass' => 25],
+            'height: ' . get_string('validateerror', 'admin') => ['height' => '50%'],
+            'The configuration is not valid JSON: Syntax error' => ['backendconfig' => 'not json'],
             'closebeforeopen' => ['timeopen' => 2000, 'timeclose' => 1000],
         ];
-        foreach ($changes as $errorcode => $change) {
+        foreach ($changes as $error => $change) {
             try {
                 self::call('mod_miniapp_update_module', ['cmid' => $cmid] + $change);
                 $this->fail('Invalid change must be refused: ' . json_encode($change));
             } catch (\moodle_exception $e) {
-                $this->assertSame($errorcode, json_decode($e->debuginfo)->errorcode);
+                $this->assertSame($error, self::error_of($e));
             }
         }
 
@@ -370,15 +397,16 @@ final class modules_test extends \advanced_testcase {
         $this->assertSame(['width' => '100%', 'height' => '500px'], json_decode($miniapp->displayconfig, true));
 
         $failures = [
-            'editnotfound' => [['oldtext' => 'Only', 'newtext' => 'X'], ['oldtext' => 'Missing', 'newtext' => 'Y']],
-            'editnotunique' => [['oldtext' => 'p', 'newtext' => 'div']],
+            'Edit 2: the old text was not found' => [['oldtext' => 'Only', 'newtext' => 'X'],
+                ['oldtext' => 'Missing', 'newtext' => 'Y']],
+            'Edit 1: the old text occurs 2 times' => [['oldtext' => 'p', 'newtext' => 'div']],
         ];
-        foreach ($failures as $errorcode => $edits) {
+        foreach ($failures as $error => $edits) {
             try {
                 self::call('mod_miniapp_edit_content', ['cmid' => $cmid, 'edits' => $edits]);
                 $this->fail('The edits must be refused: ' . json_encode($edits));
             } catch (\moodle_exception $e) {
-                $this->assertSame($errorcode, json_decode($e->debuginfo)->errorcode);
+                $this->assertStringStartsWith($error, self::error_of($e));
             }
         }
         $this->assertSame('<p class="a">Only</p>', $DB->get_field('miniapp', 'content', ['id' => $miniappid]));

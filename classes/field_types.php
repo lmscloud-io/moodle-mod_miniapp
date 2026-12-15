@@ -74,7 +74,7 @@ class field_types {
      */
     public static function check_text(string $type, mixed $value, ?int $limit): ?string {
         if (!is_string($value)) {
-            return get_string('fieldtext', 'mod_miniapp');
+            return 'expected a string';
         }
         if ($limit !== null && \core_text::strlen($value) > $limit) {
             throw new \moodle_exception('valuetexttoolong', 'mod_miniapp', '', $limit);
@@ -160,17 +160,18 @@ class field_types {
             $valid = $valid && is_string($type) && trim($type) !== '';
         }
         if (!$valid) {
-            return get_string('fieldfileaccept', 'mod_miniapp');
+            return '"accept" must be a list of file types, such as ["web_image"], ["web_audio"], ["web_video"], ' .
+                '["document"] or ["*"] for any file.';
         }
         if ($unknown = (new \core_form\filetypes_util())->get_unknown_file_types($accept)) {
-            return get_string('fieldfileunknowntypes', 'mod_miniapp', implode(', ', $unknown));
+            return 'unknown file types in "accept": ' . implode(', ', $unknown) . '.';
         }
         $maxfiles = $field->maxfiles ?? 1;
         if (!is_int($maxfiles) || $maxfiles < 1 || $maxfiles > self::MAXFILES_MAX) {
-            return get_string('fieldfilemaxfiles', 'mod_miniapp', self::MAXFILES_MAX);
+            return '"maxfiles" must be a whole number from 1 to ' . self::MAXFILES_MAX . '.';
         }
         if (property_exists($field, 'maxbytes') && (!is_int($field->maxbytes) || $field->maxbytes < 1)) {
-            return get_string('fieldfilemaxbytes', 'mod_miniapp');
+            return '"maxbytes" must be a whole number of bytes, greater than 0.';
         }
         return null;
     }

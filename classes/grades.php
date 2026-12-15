@@ -42,6 +42,11 @@ class grades {
     /** @var string[] Fields with the JSON objects of the app */
     protected const DATA_FIELDS = ['graderdata', 'studentdata'];
 
+    /** @var string The error of the data of the call "setgrades" in another form */
+    protected const INVALID_DATA = 'The data must be an object such as {"grades": [{"userid": 7, "grade": 8.5, ' .
+        '"released": true}]}, with each user once, and with userid and at least one of grade, comment, graderdata, ' .
+        'studentdata and released in each entry; released is true or false.';
+
     /** @var int Largest number of characters of a comment */
     public const COMMENT_LIMIT = 5000;
 
@@ -87,9 +92,9 @@ class grades {
      * @param array[] $entries each with userid, and any of grade (a fraction from 0 to 1, or null), feedback (the
      *     comment of the teacher, plain text or null), graderdata and studentdata (array or null) and released (bool)
      * @return array userid => record from the miniapp_grade table, or null if the user has no record
-     * @throws \moodle_exception gradeunknownuser if a user is not a participant that the current user can see,
-     *     gradereleasenograde if an entry releases a grade that the user does not have, gradedatatoolarge if a data
-     *     field is larger than DATA_MAX_BYTES, gradelocked if another save holds the lock for too long
+     * @throws api_exception if a user is not a participant that the current user can see, if an entry releases a
+     *     grade that the user does not have, or if a data field is larger than DATA_MAX_BYTES
+     * @throws \moodle_exception gradelocked if another save holds the lock for too long
      */
     public static function save(\cm_info $cm, array $entries): array {
         global $CFG, $DB;
@@ -110,7 +115,8 @@ class grades {
                 }
             }
             if (!submissions::can_see_participant($cm, (int)$entry['userid'])) {
-                throw new \moodle_exception('gradeunknownuser', 'mod_miniapp', '', (int)$entry['userid']);
+                throw new api_exception('The user with id ' . (int)$entry['userid'] . ' is not a participant whom you can ' .
+                    'grade.');
             }
         }
 
@@ -205,7 +211,7 @@ class grades {
      * @param \stdClass|null $record the stored record
      * @param array $entry see save()
      * @return \stdClass|null the record without id, and with graderid and timegraded null, or null if nothing is left
-     * @throws \moodle_exception gradereleasenograde, gradedatatoolarge
+     * @throws api_exception if the entry releases a grade that the user does not have, or a data field is too large
      */
     protected static function patch(int $miniappid, ?\stdClass $record, array $entry): ?\stdClass {
         $userid = (int)$entry['userid'];
@@ -228,7 +234,7 @@ class grades {
         $released = array_key_exists('released', $entry) ? (bool)$entry['released'] : !empty($record->released);
         if ($released && $new->grade === null) {
             if (!empty($entry['released'])) {
-                throw new \moodle_exception('gradereleasenograde', 'mod_miniapp', '', $userid);
+                throw new api_exception('The user with id ' . $userid . ' has no grade to release.');
             }
             $released = false;
         }
@@ -246,7 +252,7 @@ class grades {
      * @param array $entry see save()
      * @param string $field graderdata or studentdata
      * @return string|null the JSON object, or null when it has no keys
-     * @throws \moodle_exception gradedatatoolarge
+     * @throws api_exception if the data is larger than DATA_MAX_BYTES
      */
     protected static function merge(?string $json, array $entry, string $field): ?string {
         if (!array_key_exists($field, $entry)) {
@@ -271,7 +277,7 @@ class grades {
             throw new \coding_exception('JSON cannot encode the data of the app');
         }
         if (strlen($json) > self::DATA_MAX_BYTES) {
-            throw new \moodle_exception('gradedatatoolarge', 'mod_miniapp', '', self::DATA_MAX_BYTES);
+            throw new api_exception('The grading data of a user are larger than ' . self::DATA_MAX_BYTES . ' bytes.');
         }
         return $json;
     }
@@ -298,18 +304,18 @@ class grades {
      * @param \stdClass $miniapp record from the miniapp table
      * @param mixed $data the data of the call, {"grades": [...]}: each entry has userid and any of grade (in points, or
      *     null), comment (plain text, or null), graderdata and studentdata (an object, or null) and released (bool)
-     * @throws \moodle_exception invalidgradesdata, gradeoutofrange, gradenotpoints, gradecomment, gradedatainvalid,
-     *     and the errors of save()
+     * @throws api_exception if the data or an entry is not in this form, or the activity is not graded in points
+     * @throws \moodle_exception gradeoutofrange, gradecomment, and the errors of save()
      */
     public static function handle_call(\cm_info $cm, \stdClass $miniapp, mixed $data): void {
         require_capability('mod/miniapp:grade', $cm->context);
         $entries = is_array($data) && array_keys($data) === ['grades'] ? $data['grades'] : null;
         if (!is_array($entries) || !$entries || !array_is_list($entries)) {
-            throw new \moodle_exception('invalidgradesdata', 'mod_miniapp');
+            throw new api_exception(self::INVALID_DATA);
         }
         $grades = array_map(fn($entry) => self::parse_entry($miniapp, $entry), $entries);
         if (count(array_unique(array_column($grades, 'userid'))) !== count($grades)) {
-            throw new \moodle_exception('invalidgradesdata', 'mod_miniapp');
+            throw new api_exception(self::INVALID_DATA);
         }
         self::save($cm, $grades);
     }
@@ -321,7 +327,8 @@ class grades {
      * @param mixed $entry with userid and any of grade (in points, or null), comment (plain text, or null), graderdata
      *     and studentdata (an object, or null) and released (bool)
      * @return array the entry as save() takes it
-     * @throws \moodle_exception invalidgradesdata, gradeoutofrange, gradenotpoints, gradecomment, gradedatainvalid
+     * @throws api_exception if the entry is not in this form, or the activity is not graded in points
+     * @throws \moodle_exception gradeoutofrange, gradecomment
      */
     public static function parse_entry(\stdClass $miniapp, mixed $entry): array {
         $keys = ['userid', 'grade', 'comment', 'graderdata', 'studentdata', 'released'];
@@ -329,7 +336,7 @@ class grades {
             && !array_diff(array_keys($entry), $keys)
             && (!array_key_exists('released', $entry) || is_bool($entry['released']));
         if (!$valid) {
-            throw new \moodle_exception('invalidgradesdata', 'mod_miniapp');
+            throw new api_exception(self::INVALID_DATA);
         }
         $grade = array_intersect_key($entry, array_flip(['userid', 'released']));
         if (array_key_exists('grade', $entry)) {
@@ -344,7 +351,7 @@ class grades {
             }
             $value = $entry[$field];
             if ($value !== null && (!is_array($value) || ($value && array_is_list($value)))) {
-                throw new \moodle_exception('gradedatainvalid', 'mod_miniapp');
+                throw new api_exception('The grading data must be a JSON object, or null.');
             }
             $grade[$field] = $value;
         }
@@ -515,13 +522,13 @@ MD;
      * @param \stdClass $miniapp record from the miniapp table
      * @param mixed $points
      * @return float from 0 to 1
-     * @throws \moodle_exception gradenotpoints if the activity is not graded in points, gradeoutofrange if the points
-     *     are not a number from 0 to the maximum grade
+     * @throws api_exception if the activity is not graded in points
+     * @throws \moodle_exception gradeoutofrange if the points are not a number from 0 to the maximum grade
      */
     public static function from_points(\stdClass $miniapp, mixed $points): float {
         $max = (int)$miniapp->grade;
         if ($max <= 0) {
-            throw new \moodle_exception('gradenotpoints', 'mod_miniapp');
+            throw new api_exception('The activity is not graded in points.');
         }
         if ((!is_int($points) && !is_float($points)) || $points < 0 || $points > $max) {
             throw new \moodle_exception('gradeoutofrange', 'mod_miniapp', '', $max);

@@ -16,6 +16,7 @@
 
 namespace miniappbackend_questionnaire;
 
+use mod_miniapp\api_exception;
 use mod_miniapp\app_files;
 use mod_miniapp\dates;
 use mod_miniapp\field_types;
@@ -35,6 +36,14 @@ use mod_miniapp\constants;
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class backend extends \mod_miniapp\backend {
+    /** @var string The error of the data of the action "grade" in another form */
+    protected const INVALID_GRADE_DATA = 'The data must be an object such as {"userid": 7, "attempt": 2, "timemodified": ' .
+        '1765432100, "marks": {"q1": {"mark": 1, "comment": "..."}}, "comment": "..."}.';
+
+    /** @var string The error of the data of an entry of an import in another form */
+    protected const INVALID_IMPORT_DATA = 'The data must be an object such as {"answers": {"q1": "a"}, "marks": {"q2": ' .
+        '{"mark": 1, "comment": "..."}}, "comment": "..."}, where marks and comment are optional.';
+
     #[\Override]
     public static function get_import_format(): string {
         return 'a new finished attempt of the student, such as {"answers": {"q1": "b", "q2": ["a", "c"], "q3": "Paris", ' .
@@ -415,12 +424,12 @@ MD;
         $valid = is_array($data) && is_array($data['answers'] ?? null) && is_array($data['marks'] ?? [])
             && !array_diff(array_keys($data), ['answers', 'marks', 'comment']);
         if (!$valid) {
-            throw new \moodle_exception('invalidimportdata', 'miniappbackend_questionnaire');
+            throw new api_exception(self::INVALID_IMPORT_DATA);
         }
         $userid = $entry['userid'];
         $last = submissions::get_last($cm, $userid);
         if ($last && $last->status === constants::SUBMISSION_STATUS_INPROGRESS) {
-            throw new \moodle_exception('importinprogress', 'mod_miniapp', '', $userid);
+            throw new api_exception('The user with id ' . $userid . ' has an attempt in progress.');
         }
         $used = ($last ? (int)$last->attempt : 0) + count(array_filter($prepared, fn($other) => $other['userid'] === $userid));
         if ($config->maxattempts && $used >= $config->maxattempts) {
@@ -429,7 +438,7 @@ MD;
 
         foreach (array_keys($data['answers']) as $id) {
             if (!$config->get_question((string)$id)) {
-                throw new \moodle_exception('unknownquestion', 'miniappbackend_questionnaire', '', (string)$id);
+                throw new api_exception('There is no question with the id "' . $id . '".');
             }
         }
         $answers = [];
@@ -461,7 +470,7 @@ MD;
         $grading = [];
         if ($graded) {
             require_capability('mod/miniapp:grade', $cm->context);
-            foreach (self::parse_marks($config, $data['marks'] ?? [], 'invalidimportdata') as $id => $change) {
+            foreach (self::parse_marks($config, $data['marks'] ?? [], self::INVALID_IMPORT_DATA) as $id => $change) {
                 $grading[$id] = $change + ['mark' => null, 'comment' => null];
             }
             $grading = array_filter($grading, fn($mark) => $mark['mark'] !== null || $mark['comment'] !== null);
@@ -691,7 +700,7 @@ MD;
     protected function get_attempt_in_progress(\cm_info $cm, config $config, bool $preview): array {
         global $USER;
         if ($this->is_closed($preview)) {
-            throw new \moodle_exception('closed', 'miniappbackend_questionnaire');
+            throw new \moodle_exception('activityclosed', 'mod_miniapp');
         }
         $last = $this->get_last_attempt($cm, $preview);
         if ($last && $last['status'] === constants::SUBMISSION_STATUS_INPROGRESS) {
@@ -740,7 +749,7 @@ MD;
         $newanswers = is_array($data) ? ($data['answers'] ?? []) : null;
         $finish = is_array($data) ? ($data['finish'] ?? false) : null;
         if (!is_array($newanswers) || !is_bool($finish)) {
-            throw new \moodle_exception('invaliddata', 'miniappbackend_questionnaire');
+            throw new api_exception('The data must be an object such as {"answers": {"q1": "a"}, "finish": false}.');
         }
         $preview = !submissions::can_submit($cm);
         $attempt = $this->get_attempt_in_progress($cm, $config, $preview);
@@ -750,7 +759,7 @@ MD;
         foreach ($newanswers as $id => $value) {
             $question = $config->get_question((string)$id);
             if (!$question) {
-                throw new \moodle_exception('unknownquestion', 'miniappbackend_questionnaire', '', (string)$id);
+                throw new api_exception('There is no question with the id "' . $id . '".');
             }
             $value = files::store_urls($this->clean_answer($question, $value), $cm);
             $changed[] = $question;
@@ -823,10 +832,10 @@ MD;
         $record = submissions::can_see_participant($cm, $data['userid'])
             ? submissions::get_attempt($cm, $data['userid'], $data['attempt']) : null;
         if (!$record) {
-            throw new \moodle_exception('gradeunknownattempt', 'miniappbackend_questionnaire');
+            throw new api_exception('This attempt does not exist, or you cannot grade it.');
         }
         if ($record->status !== constants::SUBMISSION_STATUS_FINISHED) {
-            throw new \moodle_exception('attemptnotfinished', 'mod_miniapp');
+            throw new api_exception('Only finished attempts can be graded.');
         }
         $update = function (\stdClass $fresh) use ($config, $changes): array {
             $stored = submissions::decode($fresh->data);
@@ -879,9 +888,9 @@ MD;
         }
         $marks = $valid ? ($data['marks'] ?? []) : null;
         if (!$valid || !is_array($marks) || (!$marks && !array_key_exists('comment', $data))) {
-            throw new \moodle_exception('invalidgradedata', 'miniappbackend_questionnaire');
+            throw new api_exception(self::INVALID_GRADE_DATA);
         }
-        $changes = ['marks' => self::parse_marks($config, $marks, 'invalidgradedata')];
+        $changes = ['marks' => self::parse_marks($config, $marks, self::INVALID_GRADE_DATA)];
         if (array_key_exists('comment', $data)) {
             $changes['comment'] = self::clean_comment($data['comment']);
         }
@@ -893,14 +902,15 @@ MD;
      *
      * @param config $config
      * @param array $marks question id => the keys mark and comment to change
-     * @param string $error the string of the error when the marks are not in this form
+     * @param string $error the message when the marks are not in this form
      * @return array question id => the keys mark and comment that are given; comments are trimmed, and null when empty
-     * @throws \moodle_exception $error, gradeunknownquestion, grademark, gradecomment
+     * @throws api_exception $error, or a question that does not exist or is not graded
+     * @throws \moodle_exception grademark, gradecomment
      */
     protected static function parse_marks(config $config, array $marks, string $error): array {
         foreach ($marks as $change) {
             if (!is_array($change) || array_diff(array_keys($change), ['mark', 'comment'])) {
-                throw new \moodle_exception($error, 'miniappbackend_questionnaire');
+                throw new api_exception($error);
             }
         }
         $changes = [];
@@ -908,7 +918,7 @@ MD;
             $question = $config->get_question((string)$id);
             $maxmark = $question ? config::get_maxmark($question) : 0.0;
             if ($maxmark <= 0) {
-                throw new \moodle_exception('gradeunknownquestion', 'miniappbackend_questionnaire', '', (string)$id);
+                throw new api_exception('Question "' . $id . '" does not exist or is not graded.');
             }
             if (array_key_exists('mark', $change)) {
                 $mark = $change['mark'];
@@ -934,7 +944,7 @@ MD;
      */
     protected static function clean_comment(mixed $comment): ?string {
         if ($comment !== null && (!is_string($comment) || \core_text::strlen($comment) > config::COMMENT_LIMIT)) {
-            throw new \moodle_exception('gradecomment', 'miniappbackend_questionnaire', '', config::COMMENT_LIMIT);
+            throw new \moodle_exception('gradecomment', 'mod_miniapp', '', config::COMMENT_LIMIT);
         }
         $comment = $comment === null ? '' : trim($comment);
         return $comment === '' ? null : $comment;
@@ -1028,12 +1038,7 @@ MD;
             $optionids = array_column($question->options, 'id');
             if (empty($question->multiple)) {
                 if (!is_string($value) || !in_array($value, $optionids, true)) {
-                    throw new \moodle_exception(
-                        'invalidanswer',
-                        'miniappbackend_questionnaire',
-                        '',
-                        ['id' => $question->id, 'expected' => get_string('answerchoice', 'miniappbackend_questionnaire')]
-                    );
+                    throw self::invalid_answer($question, 'expected one of the ids of its options');
                 }
                 return $value;
             }
@@ -1042,12 +1047,7 @@ MD;
                 $valid = $valid && is_string($id) && in_array($id, $optionids, true);
             }
             if (!$valid) {
-                throw new \moodle_exception(
-                    'invalidanswer',
-                    'miniappbackend_questionnaire',
-                    '',
-                    ['id' => $question->id, 'expected' => get_string('answermultiple', 'miniappbackend_questionnaire')]
-                );
+                throw self::invalid_answer($question, 'expected a list of ids of its options');
             }
             return $value ? array_values(array_unique($value)) : null;
         } else if (in_array($question->type, config::TEXT_TYPES, true)) {
@@ -1056,12 +1056,7 @@ MD;
             return $this->clean_file_answer($question, $value, $stored);
         }
         if (!config::is_number($value)) {
-            throw new \moodle_exception(
-                'invalidanswer',
-                'miniappbackend_questionnaire',
-                '',
-                ['id' => $question->id, 'expected' => get_string('answernumber', 'miniappbackend_questionnaire')]
-            );
+            throw self::invalid_answer($question, 'expected a number');
         }
         field_types::check_number($value, $question);
         if (isset($question->step)) {
@@ -1074,6 +1069,17 @@ MD;
     }
 
     /**
+     * The error of an answer that the app sent in another form
+     *
+     * @param \stdClass $question
+     * @param string $expected what the answer must be
+     * @return api_exception
+     */
+    protected static function invalid_answer(\stdClass $question, string $expected): api_exception {
+        return new api_exception('The answer to the question "' . $question->id . '" is not valid: ' . $expected . '.');
+    }
+
+    /**
      * Validates the answer to a text, html or rawtext question
      *
      * Plain text cannot have HTML tags, html is cleaned as Moodle cleans the text that users write, and raw text is
@@ -1083,21 +1089,13 @@ MD;
      * @param mixed $value
      * @param bool $stored whether the answer is stored, see clean_answer()
      * @return string|null the answer, or null if it is empty
-     * @throws \moodle_exception invalidanswer if the answer is not a string; a message for the user if the text is too
-     *     long or has tags
+     * @throws api_exception if the answer is not a string
+     * @throws \moodle_exception a message for the user if the text is too long or has tags
      */
     protected function clean_text_answer(\stdClass $question, mixed $value, bool $stored): ?string {
-        $error = function (string $expected) use ($question): \moodle_exception {
-            return new \moodle_exception(
-                'invalidanswer',
-                'miniappbackend_questionnaire',
-                '',
-                ['id' => $question->id, 'expected' => $expected]
-            );
-        };
         $limit = !$stored || $question->type !== config::TYPE_HTML ? config::get_text_limit($question) : null;
         if ($expected = field_types::check_text($question->type, $value, $limit)) {
-            throw $error($expected);
+            throw self::invalid_answer($question, $expected);
         }
         return field_types::clean_text($question->type, $value);
     }
@@ -1110,17 +1108,14 @@ MD;
      * @param mixed $value
      * @param bool $stored whether the answer is stored, see clean_answer(); the number of files is not checked again
      * @return array[]|null the files, each with filename and, for an upload or in a preview, draftid; null for none
-     * @throws \moodle_exception invalidanswer if the answer is not a list of files; valuefilestoomany for the user
+     * @throws api_exception if the answer is not a list of files
+     * @throws \moodle_exception valuefilestoomany for the user
      */
     protected function clean_file_answer(\stdClass $question, mixed $value, bool $stored): ?array {
-        $error = function (string $identifier, mixed $a = null) use ($question): \moodle_exception {
-            $expected = get_string($identifier, 'miniappbackend_questionnaire', $a);
-            return new \moodle_exception('invalidanswer', 'miniappbackend_questionnaire', '', ['id' => $question->id,
-                'expected' => $expected]);
-        };
         $files = field_types::parse_files($value);
         if ($files === null) {
-            throw $error('answerfile');
+            throw self::invalid_answer($question, 'expected a list of files, each as miniapp.upload() or the attempt ' .
+                'gave it, with its "filename"');
         }
         if (!$stored) {
             field_types::check_maxfiles($question, $files);

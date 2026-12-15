@@ -87,6 +87,20 @@ const formatTime = (milliseconds) => {
 };
 
 /**
+ * A size as display_size() shows it, such as 2.0 MB
+ *
+ * @param {number} bytes
+ * @returns {Promise<string>}
+ */
+const displaySize = async(bytes) => {
+    const units = ['sizeb', 'sizekb', 'sizemb', 'sizegb'];
+    const magnitude = Math.max(0, Math.min(units.length - 1, Math.floor(Math.log(bytes) / Math.log(1024))));
+    const unit = await getString(units[magnitude], 'core');
+    const value = magnitude ? (bytes / 1024 ** magnitude).toFixed(1) : String(Math.round(bytes));
+    return `${value}\u00a0${unit}`;
+};
+
+/**
  * The message for an error of getUserMedia() or of the MediaRecorder.
  *
  * @param {Error} error
@@ -176,7 +190,7 @@ export const record = async({kind, maxbytes, maxseconds, prompt}) => {
     const bytesPerSecond = Object.values(OPTIONS[kind] || {}).reduce((sum, bits) => sum + bits, 0) / 8;
     const sizeLimitMessage = getString('recordsizelimit', 'mod_miniapp');
     sizeLimitMessage.catch(() => null);
-    const tooLargeMessage = getString(photo ? 'recordphototoolarge' : 'recordtoolarge', 'mod_miniapp');
+    const tooLargeMessage = displaySize(maxbytes).then((size) => getString('dndmaxbytes', 'core_error', {size}));
     tooLargeMessage.catch(() => null);
 
     // The preview of the camera, mirrored as the user chose, as in video calls.

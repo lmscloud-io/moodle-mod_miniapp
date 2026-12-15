@@ -267,10 +267,10 @@ class mod_miniapp_mod_form extends moodleform_mod {
         $errors = parent::validation($data, $files);
 
         if (!preg_match(\mod_miniapp\constants::WIDTH_REGEX, trim($data['width'] ?? ''))) {
-            $errors['width'] = get_string('invalidwidth', 'miniapp');
+            $errors['width'] = get_string('validateerror', 'admin');
         }
         if (!preg_match(\mod_miniapp\constants::HEIGHT_REGEX, trim($data['height'] ?? ''))) {
-            $errors['height'] = get_string('invalidheight', 'miniapp');
+            $errors['height'] = get_string('validateerror', 'admin');
         }
         if (!empty($data['timeopen']) && !empty($data['timeclose']) && $data['timeclose'] <= $data['timeopen']) {
             $errors['timeclose'] = get_string('closebeforeopen', 'miniapp');

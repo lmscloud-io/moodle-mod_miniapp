@@ -78,13 +78,13 @@ final class participation_test extends \advanced_testcase {
             $this->fail('The third write in 10 seconds must be refused');
         } catch (\moodle_exception $e) {
             $this->assertSame('ratelimited', $e->errorcode);
-            $this->assertSame(get_string('ratelimited', 'miniappbackend_collaboration', 2), $e->getMessage());
+            $this->assertSame(get_string('ratelimited', 'miniappbackend_collaboration'), $e->getMessage());
         }
         try {
             participation::check_and_count($data, $chat, 109);
             $this->fail('The third write in 10 seconds must be refused');
         } catch (\moodle_exception $e) {
-            $this->assertSame(get_string('ratelimitedone', 'miniappbackend_collaboration'), $e->getMessage());
+            $this->assertSame('ratelimited', $e->errorcode);
         }
         $data = participation::check_and_count($data, $chat, 110);
         $this->assertSame(

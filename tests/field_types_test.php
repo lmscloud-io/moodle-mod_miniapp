@@ -31,8 +31,8 @@ final class field_types_test extends \advanced_testcase {
      * A text value must be a string within the limit, and plain text has no tags
      */
     public function test_check_text(): void {
-        $this->assertSame(get_string('fieldtext', 'mod_miniapp'), field_types::check_text('text', 5, null));
-        $this->assertSame(get_string('fieldtext', 'mod_miniapp'), field_types::check_text('rawtext', null, 10));
+        $this->assertSame('expected a string', field_types::check_text('text', 5, null));
+        $this->assertSame('expected a string', field_types::check_text('rawtext', null, 10));
         $refused = function (string $type, string $value, ?int $limit): string {
             try {
                 field_types::check_text($type, $value, $limit);
@@ -102,28 +102,18 @@ final class field_types_test extends \advanced_testcase {
         $this->assertNull(field_types::check_file_definition((object)['accept' => ['*'], 'maxfiles' => 20,
             'maxbytes' => 1000]));
 
-        $accept = get_string('fieldfileaccept', 'mod_miniapp');
-        $this->assertSame($accept, field_types::check_file_definition((object)[]));
-        $this->assertSame($accept, field_types::check_file_definition((object)['accept' => []]));
-        $this->assertSame($accept, field_types::check_file_definition((object)['accept' => 'web_image']));
-        $this->assertSame($accept, field_types::check_file_definition((object)['accept' => ['web_image', ' ']]));
+        $accept = '"accept" must be a list of file types';
+        $this->assertStringStartsWith($accept, field_types::check_file_definition((object)[]));
+        $this->assertStringStartsWith($accept, field_types::check_file_definition((object)['accept' => []]));
+        $this->assertStringStartsWith($accept, field_types::check_file_definition((object)['accept' => 'web_image']));
+        $this->assertStringStartsWith($accept, field_types::check_file_definition((object)['accept' => ['web_image', ' ']]));
         $this->assertStringContainsString('nosuchtype', field_types::check_file_definition((object)['accept' => ['nosuchtype']]));
-        $this->assertSame(
-            get_string('fieldfilemaxfiles', 'mod_miniapp', 20),
-            field_types::check_file_definition((object)['accept' => ['*'], 'maxfiles' => 21])
-        );
-        $this->assertSame(
-            get_string('fieldfilemaxfiles', 'mod_miniapp', 20),
-            field_types::check_file_definition((object)['accept' => ['*'], 'maxfiles' => 0])
-        );
-        $this->assertSame(
-            get_string('fieldfilemaxbytes', 'mod_miniapp'),
-            field_types::check_file_definition((object)['accept' => ['*'], 'maxbytes' => 0])
-        );
-        $this->assertSame(
-            get_string('fieldfilemaxbytes', 'mod_miniapp'),
-            field_types::check_file_definition((object)['accept' => ['*'], 'maxbytes' => '1000'])
-        );
+        $maxfiles = '"maxfiles" must be a whole number from 1 to 20.';
+        $this->assertSame($maxfiles, field_types::check_file_definition((object)['accept' => ['*'], 'maxfiles' => 21]));
+        $this->assertSame($maxfiles, field_types::check_file_definition((object)['accept' => ['*'], 'maxfiles' => 0]));
+        $maxbytes = '"maxbytes" must be a whole number of bytes, greater than 0.';
+        $this->assertSame($maxbytes, field_types::check_file_definition((object)['accept' => ['*'], 'maxbytes' => 0]));
+        $this->assertSame($maxbytes, field_types::check_file_definition((object)['accept' => ['*'], 'maxbytes' => '1000']));
     }
 
     /**

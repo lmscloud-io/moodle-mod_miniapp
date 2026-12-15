@@ -440,7 +440,8 @@ final class config_test extends \advanced_testcase {
             $c[0]['maxitems'] = 5;
             $c[1]['fields']['t']['type'] = 'html';
         };
-        $error = get_string('configitems', 'miniappbackend_collaboration', 'notes');
+        $error = 'The collection "notes" has items, so it keeps its fields, their types and its "key". Clear it on every ' .
+            'board first.';
 
         foreach ($changes as $name => $change) {
             $this->assertNull($validate($change, $cm->instance), $name);
@@ -482,7 +483,8 @@ final class config_test extends \advanced_testcase {
             'backend' => 'collaboration', 'backendconfig' => $config]);
         $cm = get_fast_modinfo($course)->get_cm($mod->cmid);
         boards::change($cm, 0, fn(board_change $change) => $change->save_item('notes', 'k1', ['t' => 'Hi'], 2));
-        $error = get_string('configitems', 'miniappbackend_collaboration', 'notes');
+        $error = 'The collection "notes" has items, so it keeps its fields, their types and its "key". Clear it on every ' .
+            'board first.';
 
         try {
             \mod_miniapp\external\helper::apply_settings(

@@ -21,6 +21,7 @@ use core_external\external_function_parameters;
 use core_external\external_multiple_structure;
 use core_external\external_single_structure;
 use core_external\external_value;
+use mod_miniapp\api_exception;
 
 /**
  * Implementation of web service mod_miniapp_edit_content
@@ -75,7 +76,7 @@ class edit_content extends external_api {
             ['cmid' => $cmid, 'field' => $field, 'edits' => $edits]
         );
         if (!in_array($field, ['content', 'teachercontent'])) {
-            throw new \moodle_exception('invalideditfield', 'mod_miniapp');
+            throw api_exception::invalid_value('field');
         }
         [$cm, $context, $miniapp] = helper::validate_cm($cmid);
         require_capability('moodle/course:manageactivities', $context);
@@ -85,9 +86,11 @@ class edit_content extends external_api {
             $oldtext = str_replace("\r\n", "\n", $edit['oldtext']);
             $count = $oldtext === '' ? 0 : substr_count($text, $oldtext);
             if ($count === 0) {
-                throw new \moodle_exception('editnotfound', 'mod_miniapp', '', $index + 1);
+                throw new api_exception('Edit ' . ($index + 1) . ': the old text was not found in the document. Read the ' .
+                    'current document and try again.');
             } else if ($count > 1) {
-                throw new \moodle_exception('editnotunique', 'mod_miniapp', '', ['index' => $index + 1, 'count' => $count]);
+                throw new api_exception('Edit ' . ($index + 1) . ': the old text occurs ' . $count . ' times in the document. ' .
+                    'Include more surrounding text so that it occurs once.');
             }
             $text = str_replace($oldtext, str_replace("\r\n", "\n", $edit['newtext']), $text);
         }

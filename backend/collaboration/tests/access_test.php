@@ -239,13 +239,13 @@ final class access_test extends \advanced_testcase {
         $this->assertSame(0, (int)groups_get_activity_group($cm, true));
         unset($_GET['group']);
         $this->assertSame(['result' => ['groupid' => $groupa]], $call($groupa));
-        $this->assertSame(['error' => get_string('noboard', 'miniappbackend_collaboration')], $call(0));
+        $this->assertSame(['error' => get_string('noboard', 'miniappbackend_collaboration'), 'code' => 'notallowed'], $call(0));
 
         // Two calls build one access; a board that the user cannot open refuses every call on it.
         $other = $this->create_user('student', ['B']);
         $this->login($other);
         $calls = [['action' => 'read', 'data' => []], ['action' => 'write', 'data' => []]];
-        $error = ['error' => get_string('noboardaccess', 'miniappbackend_collaboration')];
+        $error = ['error' => get_string('noboardaccess', 'miniappbackend_collaboration'), 'code' => 'notallowed'];
         $this->assertSame([$error, $error], $backend->handle_calls($cm, constants::VIEW_STUDENT, $calls, $groupa));
     }
 

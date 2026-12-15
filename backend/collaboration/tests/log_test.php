@@ -164,9 +164,18 @@ final class log_test extends \advanced_testcase {
         $this->assertCount(2, $this->ok('log', ['collection' => 'wiki', 'from' => time() - 100, 'to' => time() + 100])['entries']);
         $this->assertSame(self::str('nokey', 'history'), $this->refused('log', ['collection' => 'history', 'key' => ['t' => 'y']]));
         $this->assertCount(1, $this->ok('log', ['collection' => 'history', 'author' => $id1])['entries']);
-        $this->assertSame(self::str('nologauthorfilter'), $this->refused('log', ['collection' => 'history', 'author' => $id2]));
-        $this->assertSame(self::str('nologtimefilter'), $this->refused('log', ['collection' => 'history', 'from' => 0]));
-        $this->assertSame(self::str('invalidcall', 'log'), $this->refused('log', ['collection' => 'wiki', 'limit' => 0]));
+        $this->assertSame(
+            'Authors are not visible in the log of this collection: you can only read your own changes by author.',
+            $this->refused('log', ['collection' => 'history', 'author' => $id2])
+        );
+        $this->assertSame(
+            'Times are not visible in the log of this collection: you cannot filter it by time.',
+            $this->refused('log', ['collection' => 'history', 'from' => 0])
+        );
+        $this->assertSame(
+            'The data of the call "log" is not valid.',
+            $this->refused('log', ['collection' => 'wiki', 'limit' => 0])
+        );
 
         // The teacher reads the action and the author too.
         $this->setUser($teacher);

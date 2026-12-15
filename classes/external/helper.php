@@ -19,6 +19,7 @@ namespace mod_miniapp\external;
 use core_external\external_api;
 use core_external\external_multiple_structure;
 use core_external\external_value;
+use mod_miniapp\api_exception;
 use mod_miniapp\backend;
 use mod_miniapp\constants;
 use mod_miniapp\user_data;
@@ -73,7 +74,8 @@ class helper {
     public static function apply_visibility(\stdClass $moduleinfo, int $visible): void {
         global $CFG;
         if ($visible === -1 && empty($CFG->allowstealth)) {
-            throw new \moodle_exception('stealthnotallowed', 'mod_miniapp');
+            throw new api_exception('An activity can be available but not shown on the course page only if the site ' .
+                'allows it (allowstealth).');
         }
         $moduleinfo->visible = $visible === 0 ? 0 : 1;
         $moduleinfo->visibleoncoursepage = $visible === -1 ? 0 : 1;
@@ -107,18 +109,18 @@ class helper {
             if (array_key_exists($field, $params)) {
                 $params[$field] = trim($params[$field]);
                 if (!preg_match($regex, $params[$field])) {
-                    throw new \moodle_exception('invalid' . $field, 'mod_miniapp');
+                    throw api_exception::invalid_value($field);
                 }
             }
         }
 
         $backendname = $params['backend'] ?? '';
         if ($backendname !== '' && !array_key_exists($backendname, backend::get_installed_backends())) {
-            throw new \moodle_exception('backendnotinstalled', 'mod_miniapp', '', $backendname);
+            throw new api_exception('The backend "' . $backendname . '" is not installed.');
         }
         if ($backendname !== '' && $backendname !== (string)($moduleinfo->backend ?? '')) {
             if (!isset(\mod_miniapp\plugininfo\miniappbackend::get_enabled_plugins()[$backendname])) {
-                throw new \moodle_exception('backenddisabled', 'mod_miniapp', '', $backendname);
+                throw new api_exception('The backend "' . $backendname . '" is disabled on this site.');
             }
         }
         if (array_key_exists('backend', $params) && !empty($moduleinfo->instance)) {
@@ -131,25 +133,25 @@ class helper {
                 (int)($moduleinfo->instance ?? 0)
             );
             if ($error !== null) {
-                throw new \moodle_exception('generalexceptionmessage', 'error', '', $error);
+                throw new api_exception($error);
             }
         }
 
         if (array_key_exists('grade', $params) && $params['grade'] < 0) {
             $scale = \grade_scale::fetch(['id' => -$params['grade']]);
             if (!$scale || ($scale->courseid && $scale->courseid != $courseid)) {
-                throw new \moodle_exception('scalenotavailable', 'mod_miniapp', '', -$params['grade']);
+                throw new api_exception('The scale with id ' . -$params['grade'] . ' is not available in this course.');
             }
         }
         if (array_key_exists('gradepass', $params)) {
             $grade = (int)($params['grade'] ?? $moduleinfo->grade ?? 0);
             if ($params['gradepass'] < 0 || ($grade >= 0 && $params['gradepass'] > $grade)) {
-                throw new \moodle_exception('invalidgradepass', 'mod_miniapp');
+                throw new api_exception('The passing grade must be between 0 and the maximum grade.');
             }
         }
 
         if (array_key_exists('groupmode', $params) && !in_array($params['groupmode'], [NOGROUPS, SEPARATEGROUPS, VISIBLEGROUPS])) {
-            throw new \moodle_exception('invalidgroupmode', 'mod_miniapp');
+            throw api_exception::invalid_value('groupmode');
         }
         $timeopen = (int)($params['timeopen'] ?? $moduleinfo->timeopen ?? 0);
         $timeclose = (int)($params['timeclose'] ?? $moduleinfo->timeclose ?? 0);

@@ -132,13 +132,13 @@ class submissions {
      *     JSON can encode), rawgrade (score from 0 to 1, or null), needsgrading (bool), feedback (the comment of the
      *     teacher, or null) and graded (bool, whether the current user graded the attempt)
      * @return \stdClass the record from the miniapp_submission table
-     * @throws \moodle_exception importinprogress if the user has an attempt in progress
+     * @throws api_exception if the user has an attempt in progress
      */
     public static function add_imported(\cm_info $cm, int $userid, int $time, callable $fill): \stdClass {
         global $DB, $USER;
         $last = self::get_last($cm, $userid);
         if ($last && $last->status === constants::SUBMISSION_STATUS_INPROGRESS) {
-            throw new \moodle_exception('importinprogress', 'mod_miniapp', '', $userid);
+            throw new api_exception('The user with id ' . $userid . ' has an attempt in progress.');
         }
         $now = time();
         $attempt = (object)[
@@ -286,8 +286,8 @@ class submissions {
      *     can encode), rawgrade (score from 0 to 1, or null), needsgrading (bool) and feedback (the comment of the
      *     teacher, or null)
      * @return \stdClass the updated record
-     * @throws \moodle_exception attemptchanged if the student changed the attempt since, attemptnotfinished if it is
-     *     in progress
+     * @throws \moodle_exception attemptchanged if the student changed the attempt since
+     * @throws api_exception if the attempt is in progress
      */
     public static function grade(\cm_info $cm, \stdClass $attempt, int $timemodified, callable $update): \stdClass {
         $wasneedsgrading = false;
@@ -299,7 +299,7 @@ class submissions {
                     throw new \moodle_exception('attemptchanged', 'mod_miniapp');
                 }
                 if ($attempt->status !== constants::SUBMISSION_STATUS_FINISHED) {
-                    throw new \moodle_exception('attemptnotfinished', 'mod_miniapp');
+                    throw new api_exception('Only finished attempts can be graded.');
                 }
                 $wasneedsgrading = (bool)(int)$attempt->needsgrading;
                 $change = $update(clone $attempt);
@@ -317,7 +317,7 @@ class submissions {
         event\submission_graded::create_from_submission($attempt, $cm)->trigger();
         self::update_user_state($cm, (int)$attempt->userid, null);
         if ($wasneedsgrading && !(int)$attempt->needsgrading) {
-            self::send_graded_message($cm, (int)$attempt->userid, 'messageattemptgraded');
+            self::send_graded_message($cm, (int)$attempt->userid, false);
         }
         return $attempt;
     }
@@ -327,12 +327,10 @@ class submissions {
      *
      * @param \cm_info $cm
      * @param int $userid
-     * @param string $identifier the prefix of the strings of the message: the strings with the suffixes subject, body
-     *     and html exist in mod_miniapp
+     * @param bool $overall true when the overall grade of the student was released or changed, false when a teacher
+     *     graded one attempt
      */
-    public static function send_graded_message(\cm_info $cm, int $userid, string $identifier): void {
-        // phpcs:ignore Squiz.PHP.CommentedOutCode.Found
-        // Mdlcode assume: $identifier ['messageattemptgraded', 'messagegradeupdated'].
+    public static function send_graded_message(\cm_info $cm, int $userid, bool $overall): void {
         $url = new \moodle_url('/mod/miniapp/view.php', ['id' => $cm->id]);
         $a = (object)['name' => $cm->get_formatted_name(), 'url' => $url->out(false)];
         $message = new \core\message\message();
@@ -340,10 +338,16 @@ class submissions {
         $message->name = 'attemptgraded';
         $message->userfrom = \core_user::get_noreply_user();
         $message->userto = $userid;
-        $message->subject = get_string($identifier . 'subject', 'mod_miniapp', $a->name);
-        $message->fullmessage = get_string($identifier . 'body', 'mod_miniapp', $a);
+        if ($overall) {
+            $message->subject = get_string('messagegradeupdatedsubject', 'mod_miniapp', $a->name);
+            $html = get_string('messagegradeupdatedhtml', 'mod_miniapp', $a);
+        } else {
+            $message->subject = get_string('messageattemptgradedsubject', 'mod_miniapp', $a->name);
+            $html = get_string('messageattemptgradedhtml', 'mod_miniapp', $a);
+        }
+        $message->fullmessage = html_to_text($html);
         $message->fullmessageformat = FORMAT_PLAIN;
-        $message->fullmessagehtml = \html_writer::tag('p', get_string($identifier . 'html', 'mod_miniapp', $a));
+        $message->fullmessagehtml = \html_writer::tag('p', $html);
         $message->smallmessage = $message->subject;
         $message->notification = 1;
         $message->contexturl = $a->url;

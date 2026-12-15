@@ -56,15 +56,13 @@ final class call_backend_test extends \advanced_testcase {
         $calls = array_fill(0, 50, ['action' => 'ping', 'data' => json_encode(['text' => str_repeat('x', 100000)])]);
 
         $result = self::call(['cmid' => $none->cmid, 'view' => 'student', 'calls' => $calls]);
-        $error = get_string('nobackendcalls', 'mod_miniapp');
+        $error = 'This mini app has no backend to receive the data.';
         $this->assertSame(array_fill(0, 50, $error), array_column($result['results'], 'error'));
         $this->assertSame(array_fill(0, 50, ''), array_column($result['results'], 'result'));
+        $this->assertSame(array_fill(0, 50, 'apperror'), array_column($result['results'], 'code'));
 
         $result = self::call(['cmid' => $questionnaire->cmid, 'view' => 'student', 'calls' => array_slice($calls, 0, 1)]);
-        $this->assertSame(
-            [get_string('backendactionnotsupported', 'mod_miniapp', 'ping')],
-            array_column($result['results'], 'error')
-        );
+        $this->assertSame(['The backend does not support the action "ping".'], array_column($result['results'], 'error'));
     }
 
     /**
@@ -83,6 +81,7 @@ final class call_backend_test extends \advanced_testcase {
 
         $result = self::call(['cmid' => $miniapp->cmid, 'view' => 'student', 'calls' => $calls]);
         $this->assertSame('', $result['results'][0]['error']);
+        $this->assertSame('', $result['results'][0]['code']);
         $this->assertStringNotContainsString('file.php', $result['results'][0]['result']);
         $this->assertStringNotContainsString('@@', $DB->get_field('miniapp_item', 'data', ['miniappid' => $miniapp->id]));
     }
@@ -99,10 +98,7 @@ final class call_backend_test extends \advanced_testcase {
         $call = ['action' => 'save', 'data' => json_encode(['answers' => ['<b>q</b>' => 'a'], 'finish' => false])];
 
         $result = self::call(['cmid' => $miniapp->cmid, 'view' => 'student', 'calls' => [$call]]);
-        $this->assertSame(
-            [get_string('unknownquestion', 'miniappbackend_questionnaire', '<b>q</b>')],
-            array_column($result['results'], 'error')
-        );
+        $this->assertSame(['There is no question with the id "<b>q</b>".'], array_column($result['results'], 'error'));
     }
 
     /**
@@ -121,17 +117,17 @@ final class call_backend_test extends \advanced_testcase {
         $visible = $generator->create_module('miniapp', ['course' => $course->id, 'groupmode' => VISIBLEGROUPS]);
         $this->setUser($student);
         $call = ['action' => 'ping', 'data' => 'null'];
-        $passed = [['result' => '', 'error' => get_string('nobackendcalls', 'mod_miniapp')]];
+        $passed = [['result' => '', 'error' => 'This mini app has no backend to receive the data.', 'code' => 'apperror']];
         $request = fn(\stdClass $instance, ?int $groupid) => self::call(['cmid' => $instance->cmid, 'view' => 'student',
             'calls' => [$call]] + ($groupid === null ? [] : ['groupid' => $groupid]));
 
         $this->assertSame($passed, $request($nogroups, null)['results']);
         $this->assertSame($passed, $request($nogroups, 0)['results']);
-        $this->assertSame('invalidgroupid', $request($nogroups, $group1->id)['errorcode']);
+        $this->assertSame('groupnotamember', $request($nogroups, $group1->id)['errorcode']);
         $this->assertSame($passed, $request($separate, 0)['results']);
         $this->assertSame($passed, $request($separate, $group1->id)['results']);
-        $this->assertSame('invalidgroupid', $request($separate, $group2->id)['errorcode']);
-        $this->assertSame('invalidgroupid', $request($separate, -1)['errorcode']);
+        $this->assertSame('groupnotamember', $request($separate, $group2->id)['errorcode']);
+        $this->assertSame('groupnotamember', $request($separate, -1)['errorcode']);
         $this->assertSame($passed, $request($visible, $group2->id)['results']);
     }
 
@@ -148,9 +144,15 @@ final class call_backend_test extends \advanced_testcase {
         $result = self::call(['cmid' => $miniapp->cmid, 'view' => 'teacher', 'calls' => [$call]]);
         $this->assertSame('nopermissions', $result['errorcode']);
         $result = self::call(['cmid' => $miniapp->cmid, 'view' => 'other', 'calls' => [$call]]);
-        $this->assertSame('invalidview', $result['errorcode']);
+        $this->assertSame(
+            ['apierror', 'view: ' . get_string('validateerror', 'admin')],
+            [$result['errorcode'], $result['message']]
+        );
         $result = self::call(['cmid' => $miniapp->cmid, 'view' => 'student',
             'calls' => [$call, ['action' => 'ping', 'data' => 'not json']]]);
-        $this->assertSame('bridgeinvalidjson', $result['errorcode']);
+        $this->assertSame(
+            ['apierror', 'data: ' . get_string('validateerror', 'admin')],
+            [$result['errorcode'], $result['message']]
+        );
     }
 }

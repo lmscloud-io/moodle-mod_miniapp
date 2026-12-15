@@ -63,7 +63,7 @@ class subscribe extends external_api {
         $access = new access($cm, $groupid);
         $backend = backend::create($miniapp);
         if (!$backend instanceof backend) {
-            throw new \moodle_exception('backendactionnotsupported', 'mod_miniapp', '', 'subscribe');
+            throw new \mod_miniapp\api_exception('The backend does not support the action "subscribe".');
         }
         $registered = $backend->register_subscription($cm, $access);
         $registered['subscription'] = json_encode($registered['subscription']);

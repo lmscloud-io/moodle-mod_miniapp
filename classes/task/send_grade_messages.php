@@ -59,7 +59,7 @@ class send_grade_messages extends \core\task\adhoc_task {
         foreach (grades::get($cm->instance, $userids) as $userid => $record) {
             $state = $gradebook[$userid] ?? [];
             if (!empty($record->released) && empty($state['overridden']) && empty($state['hidden'])) {
-                submissions::send_graded_message($cm, $userid, 'messagegradeupdated');
+                submissions::send_graded_message($cm, $userid, true);
             }
         }
     }

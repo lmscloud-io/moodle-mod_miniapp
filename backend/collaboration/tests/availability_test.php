@@ -97,7 +97,7 @@ final class availability_test extends \advanced_testcase {
         global $DB;
         $this->resetAfterTest();
         set_config('enabled', '', 'tool_realtime');
-        $warning = get_string('realtimedisabled', 'miniappbackend_collaboration');
+        $warning = get_string('realtimeunavailable', 'miniappbackend_collaboration', '2.2.0');
         $this->assertSame($warning, backend::get_warning());
         $this->assertArrayHasKey('collaboration', \mod_miniapp\backend::get_available_backends());
 
@@ -163,7 +163,7 @@ final class availability_test extends \advanced_testcase {
         $this->resetAfterTest();
         set_config('enabled', 'phppoll', 'tool_realtime');
         set_config('version', 2026120900, 'tool_realtime');
-        $warning = get_string('realtimemissing', 'miniappbackend_collaboration', '2.2.0');
+        $warning = get_string('realtimeunavailable', 'miniappbackend_collaboration', '2.2.0');
         $this->assertSame($warning, backend::get_warning());
         $this->assertFalse(realtime::is_set_up());
         unset_config('version', 'tool_realtime');

@@ -46,6 +46,9 @@
     let nextid = 1;
     let attempts = 0;
 
+    // An Error with a code for the app, see skills/mod_miniapp_building.md.
+    const codedError = (message, code) => Object.assign(new Error(message), {code});
+
     const setColourMode = (mode) => {
         document.documentElement.setAttribute('data-colourmode', mode === 'dark' ? 'dark' : 'light');
     };
@@ -69,8 +72,9 @@
             const call = pending.get(message.id);
             pending.delete(message.id);
             if (typeof message.error === 'string') {
-                const error = new Error(message.error);
-                if (message.cancelled === true) {
+                const error = codedError(message.error, typeof message.code === 'string' ? message.code : 'error');
+                // Apps made for version 4.5.0 test cancelled.
+                if (error.code === 'cancelled') {
                     error.cancelled = true;
                 }
                 call.reject(error);
@@ -139,7 +143,7 @@
             return;
         }
         if (++attempts > 120) {
-            fail(new Error('The page does not respond.'));
+            fail(codedError('The page does not respond.', 'error'));
             return;
         }
         const channel = new MessageChannel();
@@ -193,17 +197,23 @@
          *
          * @param {string} action Name of the action: letters, digits, underscores and hyphens
          * @param {*} data Data for the action, anything that JSON can encode
-         * @returns {Promise} Resolved with the result of the backend, rejected with an Error with its message
+         * @returns {Promise} Resolved with the result of the backend, rejected with an Error with its message and
+         *     its code, see skills/mod_miniapp_building.md
          */
         call: (action, data) => new Promise((resolve, reject) => {
             if (failed) {
                 throw failed;
             }
             if (typeof action !== 'string' || !/^[A-Za-z0-9_-]+$/.test(action)) {
-                throw new Error('The name of the action can only have letters, digits, underscores and hyphens.');
+                throw codedError('The name of the action can only have letters, digits, underscores and hyphens.',
+                    'apperror');
             }
-            // Throws, and so rejects, if JSON cannot encode the data.
-            const json = JSON.stringify(data === undefined ? null : data);
+            let json = null;
+            try {
+                json = JSON.stringify(data === undefined ? null : data);
+            } catch (error) {
+                throw codedError(error.message, 'apperror');
+            }
             const id = nextid++;
             pending.set(id, {resolve, reject});
             const message = {type: 'call', id, action, data: JSON.parse(json)};
@@ -222,14 +232,14 @@
          * @param {string} [options.filename] Name of the file, with the extension of its type; a File has its own
          * @param {Function} [options.onprogress] Called with the bytes sent and the size of the upload as it goes
          * @returns {Promise} Resolved with the file: {draftid, filename, filesize, mimetype, url}; rejected with an
-         *     Error with its message, for example when the file is too large
+         *     Error with its message and its code, for example when the file is too large
          */
         upload: (file, options) => new Promise((resolve, reject) => {
             if (failed) {
                 throw failed;
             }
             if (!(file instanceof Blob)) {
-                throw new Error('The file must be a File or a Blob.');
+                throw codedError('The file must be a File or a Blob.', 'apperror');
             }
             const onprogress = options && typeof options.onprogress === 'function' ? options.onprogress : null;
             const filename = String((options && options.filename) || file.name || '');
@@ -247,7 +257,7 @@
                 return null;
             }).catch((error) => {
                 pending.delete(id);
-                reject(error);
+                reject(codedError(error.message, 'error'));
             });
         }),
 
@@ -264,8 +274,8 @@
          *     answer, at most 300 characters
          * @param {Function} [options.onprogress] Called with the bytes sent and the size of the upload as it goes
          * @returns {Promise} Resolved with the file as upload() gives it, or null if the user closes the dialog
-         *     without a recording or the dialog is already open; rejected with an Error with its message, for example
-         *     when the upload fails
+         *     without a recording or the dialog is already open; rejected with an Error with its message and its
+         *     code, for example when the upload fails
          */
         record: (options) => capture(options, (option) => ({video: option('video') === true,
             maxseconds: Number(option('maxseconds')) || 0, maxbytes: Number(option('maxbytes')) || 0})),
@@ -281,8 +291,8 @@
          *     photo of, at most 300 characters
          * @param {Function} [options.onprogress] Called with the bytes sent and the size of the upload as it goes
          * @returns {Promise} Resolved with the file as upload() gives it, or null if the user closes the dialog
-         *     without a photo or the dialog is already open; rejected with an Error with its message, for example
-         *     when the upload fails
+         *     without a photo or the dialog is already open; rejected with an Error with its message and its code,
+         *     for example when the upload fails
          */
         photo: (options) => capture(options, () => ({photo: true})),
 
@@ -311,13 +321,14 @@
          */
         userpicture: (userid, size = 'f1') => {
             if (userpictureurl === null) {
-                throw new Error('Call miniapp.userpicture() after miniapp.ready() resolves.');
+                throw codedError('Call miniapp.userpicture() after miniapp.ready() resolves.', 'apperror');
             }
             if (userpictureurl === '') {
-                throw new Error('miniapp.userpicture() needs a backend, which gives the user ids.');
+                throw codedError('miniapp.userpicture() needs a backend, which gives the user ids.', 'apperror');
             }
             if (!Number.isInteger(userid) || userid <= 0 || !['f1', 'f2', 'f3'].includes(size)) {
-                throw new Error('miniapp.userpicture() needs the id of a user and the size "f1", "f2" or "f3".');
+                throw codedError('miniapp.userpicture() needs the id of a user and the size "f1", "f2" or "f3".',
+                    'apperror');
             }
             return userpictureurl + userid + '/' + size;
         },

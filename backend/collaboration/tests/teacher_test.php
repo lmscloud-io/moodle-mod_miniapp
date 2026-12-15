@@ -212,19 +212,19 @@ final class teacher_test extends \advanced_testcase {
         $this->assertEquals($submission, $DB->get_record('miniapp_submission', ['userid' => $writer->id]));
 
         // A student of another group, with separate groups.
-        $this->assertSame(get_string('gradeunknownuser', 'mod_miniapp', $other->id), $this->refused(
+        $this->assertSame('The user with id ' . $other->id . ' is not a participant whom you can grade.', $this->refused(
             'setgrades',
             ['grades' => [['userid' => (int)$other->id, 'grade' => 5]]],
             $a
         ));
         $this->view = constants::VIEW_STUDENT;
-        $this->assertSame(get_string('backendactionnotsupported', 'mod_miniapp', 'setgrades'), $this->refused(
+        $this->assertSame('The backend does not support the action "setgrades".', $this->refused(
             'setgrades',
             ['grades' => [['userid' => (int)$silent->id, 'grade' => 5]]],
             $a
         ));
         $this->assertSame(
-            get_string('backendactionnotsupported', 'mod_miniapp', 'participation'),
+            'The backend does not support the action "participation".',
             $this->refused('participation', [], $a)
         );
     }

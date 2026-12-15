@@ -60,6 +60,5 @@ final class code_textarea_test extends \advanced_testcase {
         $js = $PAGE->requires->get_end_code();
         $this->assertStringContainsString('mod_miniapp/code_textarea', $js);
         $this->assertStringContainsString('"accept":".html,.htm,.txt","filename":"content.html"', $js);
-        $this->assertStringContainsString('"copylabel":"Copy Content"', $js);
     }
 }

@@ -166,14 +166,14 @@ Feature: Students work together on the board of a mini app, and teachers moderat
     And I should see "2 pixels painted"
     And I press "Clear the board"
     And I switch to the main frame
-    And I click on "Cancel" "button" in the "Delete the items" "dialogue"
+    And I click on "Cancel" "button" in the "Confirm" "dialogue"
     And I switch to "mod_miniapp-frame" class iframe
     And I should see "(cancelled)"
     And I should see "2 pixels painted"
     And I press "Clear the board"
     And I switch to the main frame
-    And I should see "This cannot be undone." in the "Delete the items" "dialogue"
-    And I click on "Delete all" "button" in the "Delete the items" "dialogue"
+    And I should see "This cannot be undone." in the "Confirm" "dialogue"
+    And I click on "Delete all" "button" in the "Confirm" "dialogue"
     And I switch to "mod_miniapp-frame" class iframe
     Then I should see "0 pixels painted"
     And I switch to the main frame

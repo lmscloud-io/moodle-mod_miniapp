@@ -53,7 +53,7 @@ const load = async(textarea, accept, files) => {
     }
     if (textarea.value.trim() !== '') {
         const confirmed = await Notification.saveCancelPromise(
-            getString('codereplacetitle', 'mod_miniapp'),
+            getString('confirm'),
             getString('codereplace', 'mod_miniapp', file.name),
             getString('codereplacebutton', 'mod_miniapp'),
             {triggerElement: textarea}

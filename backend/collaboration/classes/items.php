@@ -16,6 +16,7 @@
 
 namespace miniappbackend_collaboration;
 
+use mod_miniapp\api_exception;
 use mod_miniapp\app_files;
 use mod_miniapp\board_change;
 use mod_miniapp\constants;
@@ -55,7 +56,7 @@ class items {
         foreach ($values as $id => $value) {
             $field = $collection->fields[$id] ?? null;
             if (!$field) {
-                throw new \moodle_exception('unknownfield', 'miniappbackend_collaboration', '', $id);
+                throw new api_exception('Unknown field "' . $id . '".');
             }
             if ($field->type === config::TYPE_FILE) {
                 $result[$id] = self::clean_files((string)$id, $field, $value);
@@ -66,20 +67,19 @@ class items {
                 $value = trim($value);
             }
             if ($value !== null && ($error = self::check_value($field, $value)) !== null) {
-                $a = ['field' => $id, 'error' => $error];
-                throw new \moodle_exception('fieldvalue', 'miniappbackend_collaboration', '', $a);
+                throw new api_exception('Field "' . $id . '": ' . $error);
             }
             if ($value !== null && in_array($field->type, field_types::TEXT_TYPES, true)) {
                 $value = field_types::clean_text($field->type, $value);
             }
             if ($iskey && $value === null) {
-                throw new \moodle_exception('keyrequired', 'miniappbackend_collaboration', '', $id);
+                throw new api_exception('Field "' . $id . '" is a key field and needs a value.');
             }
             $result[$id] = $value;
         }
         foreach ($partial ? [] : $key as $id) {
             if (!array_key_exists($id, $result)) {
-                throw new \moodle_exception('keyrequired', 'miniappbackend_collaboration', '', $id);
+                throw new api_exception('Field "' . $id . '" is a key field and needs a value.');
             }
         }
         return $result;
@@ -92,7 +92,8 @@ class items {
      * @param \stdClass $field
      * @param mixed $value
      * @return array[]|null the files, see field_types::parse_files(); null for none
-     * @throws \moodle_exception fieldvalue, or valuefilestoomany for the user
+     * @throws api_exception if the value is not a list of files
+     * @throws \moodle_exception valuefilestoomany for the user
      */
     protected static function clean_files(string $id, \stdClass $field, mixed $value): ?array {
         if ($value === null || $value === []) {
@@ -100,8 +101,7 @@ class items {
         }
         $files = field_types::parse_files($value);
         if ($files === null) {
-            $a = ['field' => $id, 'error' => get_string('valuefiles', 'miniappbackend_collaboration')];
-            throw new \moodle_exception('fieldvalue', 'miniappbackend_collaboration', '', $a);
+            throw new api_exception('Field "' . $id . '": expected a list of files');
         }
         field_types::check_maxfiles($field, $files);
         return $files;
@@ -312,22 +312,21 @@ class items {
      * @throws \moodle_exception with a message for the user: a text too long or with tags, a number beyond its limits
      */
     protected static function check_value(\stdClass $field, mixed $value): ?string {
-        $str = fn(string $identifier, mixed $a = null) => get_string($identifier, 'miniappbackend_collaboration', $a);
         switch ($field->type) {
             case config::TYPE_INT:
             case config::TYPE_NUMBER:
                 if ($field->type === config::TYPE_INT && !is_int($value)) {
-                    return $str('valueint');
+                    return 'expected a whole number';
                 }
                 if (!is_int($value) && !is_float($value)) {
-                    return $str('valuenumber');
+                    return 'expected a number';
                 }
                 field_types::check_number($value, $field);
                 return null;
             case config::TYPE_BOOL:
-                return is_bool($value) ? null : $str('valuebool');
+                return is_bool($value) ? null : 'expected true or false';
             case config::TYPE_CHOICE:
-                return in_array($value, $field->options, true) ? null : $str('valuechoice', implode(', ', $field->options));
+                return in_array($value, $field->options, true) ? null : 'expected one of: ' . implode(', ', $field->options);
             default:
                 return field_types::check_text($field->type, $value, $field->limit);
         }

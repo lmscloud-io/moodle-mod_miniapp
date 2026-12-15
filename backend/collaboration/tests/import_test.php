@@ -189,22 +189,23 @@ final class import_test extends \advanced_testcase {
             self::entry($student->id, 'pins', ['x' => 1])], []);
         $seq = (int)boards::get_board($miniapp->id, 0)->seq;
 
-        $s = fn($identifier, $a = null) => get_string($identifier, 'miniappbackend_collaboration', $a);
+        $board = 'Give one of the user\'s groups when the activity has groups, and no group when it has none.';
+        $exists = 'The collection "pins" already has an item with this key on the board';
         $cases = [
-            [[self::entry($student->id, 'notes', ['t' => 'b'], ['groupid' => (int)$group->id])], 1, $s('importboard')],
-            [[self::entry($student->id, 'nope', [])], 1, $s('unknowncollection', 'nope')],
-            [[['userid' => $student->id, 'data' => '{"collection": "notes"}']], 1, $s('invalidimportdata')],
-            [[self::entry($student->id, 'staff', ['t' => 'b'])], 1, $s('importnowrite', 'staff')],
+            [[self::entry($student->id, 'notes', ['t' => 'b'], ['groupid' => (int)$group->id])], 1, $board],
+            [[self::entry($student->id, 'nope', [])], 1, 'Unknown collection "nope".'],
+            [[['userid' => $student->id, 'data' => '{"collection": "notes"}']], 1, 'The data must be an object such as'],
+            [[self::entry($student->id, 'staff', ['t' => 'b'])], 1, 'The user cannot write in the collection "staff".'],
             [[self::entry($student->id, 'notes', ['f' => [['filename' => 'a.txt']]])], 1,
                 get_string('valuefilenotfound', 'mod_miniapp', 'a.txt')],
-            [[self::entry($student->id, 'pins', ['x' => 1])], 1, $s('importitemexists', 'pins')],
-            [[self::entry($student->id, 'pins', ['x' => 2]), self::entry($student->id, 'pins', ['x' => 2])], 2,
-                $s('importitemexists', 'pins')],
+            [[self::entry($student->id, 'pins', ['x' => 1])], 1, $exists],
+            [[self::entry($student->id, 'pins', ['x' => 2]), self::entry($student->id, 'pins', ['x' => 2])], 2, $exists],
             [[self::entry($student->id, 'notes', ['t' => 'b']), self::entry($student->id, 'notes', ['t' => 'c']),
-                self::entry($student->id, 'notes', ['t' => 'd'])], 3, $s('maxitems', ['collection' => 'notes', 'max' => 3])],
+                self::entry($student->id, 'notes', ['t' => 'd'])], 3,
+                get_string('maxitems', 'miniappbackend_collaboration', ['collection' => 'notes', 'max' => 3])],
         ];
         foreach ($cases as $i => [$entries, $number, $message]) {
-            $this->assertSame("Entry $number: $message", $this->refused($cm, $miniapp, $entries), "Case $i");
+            $this->assertStringStartsWith("Entry $number: $message", $this->refused($cm, $miniapp, $entries), "Case $i");
         }
         $this->assertSame($seq, (int)boards::get_board($miniapp->id, 0)->seq);
         $this->assertSame(2, $DB->count_records('miniapp_item'));
@@ -218,6 +219,7 @@ final class import_test extends \advanced_testcase {
         $student = $this->getDataGenerator()->create_and_enrol($this->course, 'student');
         $this->setUser($this->teacher);
         $error = $this->refused($cm, $miniapp, [self::entry($student->id, 'notes', ['t' => 'a'])]);
-        $this->assertSame('Entry 1: ' . get_string('importboard', 'miniappbackend_collaboration'), $error);
+        $this->assertSame('Entry 1: Give one of the user\'s groups when the activity has groups, and no group when it ' .
+            'has none.', $error);
     }
 }

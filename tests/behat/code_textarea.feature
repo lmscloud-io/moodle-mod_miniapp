@@ -22,20 +22,20 @@ Feature: Load the HTML and the configuration of a mini app from files, and copy 
     And I expand all fieldsets
     And I should see "Paste the HTML, drag an HTML file here, or choose a file."
     And I should see "Paste the JSON, drag a JSON file here, or choose a file."
-    And "Copy Student view (HTML)" "button" should not be visible
-    And "Download Student view (HTML)" "button" should not be visible
+    And "Copy to clipboard" "button" in the "Student view (HTML)" "form_row" should not be visible
+    And "Download" "button" in the "Student view (HTML)" "form_row" should not be visible
     When I drop the file "app.html" with the content "<p>Hello</p>" on the "Student view (HTML)" field
     Then the field "Student view (HTML)" matches value "<p>Hello</p>"
-    And "Download Student view (HTML)" "button" should be visible
-    And "Download Teacher view (HTML)" "button" should not be visible
-    And I click on "Copy Student view (HTML)" "button"
+    And "Download" "button" in the "Student view (HTML)" "form_row" should be visible
+    And "Download" "button" in the "Teacher view (HTML)" "form_row" should not be visible
+    And I click on "Copy to clipboard" "button" in the "Student view (HTML)" "form_row"
     And I should see "Text copied to clipboard"
     And I drop the file "Other.HTM" with the content "<p>Bye</p>" on the "Student view (HTML)" field
     And I should see "Replace the content of this field with the file Other.HTM?"
-    And I click on "Cancel" "button" in the "Replace the content" "dialogue"
+    And I click on "Cancel" "button" in the "Confirm" "dialogue"
     And the field "Student view (HTML)" matches value "<p>Hello</p>"
     And I drop the file "Other.HTM" with the content "<p>Bye</p>" on the "Student view (HTML)" field
-    And I click on "Replace" "button" in the "Replace the content" "dialogue"
+    And I click on "Replace" "button" in the "Confirm" "dialogue"
     And the field "Student view (HTML)" matches value "<p>Bye</p>"
     And I drop the file "config.html" with the content "{}" on the "Backend configuration" field
     And I should see "Drop or choose one file of these types: .json, .txt."

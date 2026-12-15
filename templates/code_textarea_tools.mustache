@@ -26,28 +26,27 @@
     * hint - the hint, HTML with the link that chooses a file
     * accept - the file types whose text the field loads, separated by commas
     * filename - the name of the downloaded file
-    * copylabel - the accessible name of the button that copies, with the label of the field
-    * downloadlabel - the accessible name of the button that downloads, with the label of the field
+
+    The accessible name of each button is its text followed by the label of the field, whose id is the id of the
+    textarea with "_label", as in the forms of Moodle.
 
     Example context (json):
     {
         "id": "id_content",
         "hint": "Paste the HTML, drag an HTML file here, or <a href=\"#\" role=\"button\" data-action=\"mod_miniapp-choosefile\">choose a file</a>.",
         "accept": ".html,.htm,.txt",
-        "filename": "content.html",
-        "copylabel": "Copy Student view (HTML)",
-        "downloadlabel": "Download Student view (HTML)"
+        "filename": "content.html"
     }
 }}
 <div class="mod_miniapp-codefield" id="{{id}}_field">
     <div class="mod_miniapp-codebuttons icon-no-margin" id="{{id}}_buttons">
         <button type="button" class="btn btn-sm btn-secondary" data-action="copytoclipboard" data-clipboard-target="#{{id}}"
-                title="{{#str}}codecopy, mod_miniapp{{/str}}" aria-label="{{copylabel}}">
-            {{#pix}}t/copy, core{{/pix}}
+                title="{{#str}}copytoclipboard, core{{/str}}" aria-labelledby="{{id}}_copy {{id}}_label">
+            {{#pix}}t/copy, core{{/pix}}<span class="visually-hidden" id="{{id}}_copy">{{#str}}copytoclipboard, core{{/str}}</span>
         </button>
         <button type="button" class="btn btn-sm btn-secondary" data-action="mod_miniapp-download" data-filename="{{filename}}"
-                title="{{#str}}download, core{{/str}}" aria-label="{{downloadlabel}}">
-            {{#pix}}t/download, core{{/pix}}
+                title="{{#str}}download, core{{/str}}" aria-labelledby="{{id}}_download {{id}}_label">
+            {{#pix}}t/download, core{{/pix}}<span class="visually-hidden" id="{{id}}_download">{{#str}}download, core{{/str}}</span>
         </button>
     </div>
 </div>

@@ -180,7 +180,7 @@ final class import_test extends \advanced_testcase {
         $count = fn() => $DB->count_records('miniapp_submission', ['miniappid' => $miniapp->id]);
 
         $error = $this->refused($cm, $miniapp, [$valid, self::entry($other->id, ['answers' => ['nope' => 1]])]);
-        $this->assertSame('Entry 2: ' . get_string('unknownquestion', 'miniappbackend_questionnaire', 'nope'), $error);
+        $this->assertSame('Entry 2: There is no question with the id "nope".', $error);
         $this->assertSame(0, $count());
         $this->assertNotNull(app_files::get_draft_file($file['draftid'], 'scan.txt'));
 
@@ -191,20 +191,19 @@ final class import_test extends \advanced_testcase {
         $outsider = $this->getDataGenerator()->create_user();
         $answers = ['answers' => ['fruit' => 'a', 'essay' => 'x']];
         $cases = [
-            [self::entry($outsider->id, $answers), get_string('importunknownuser', 'mod_miniapp', $outsider->id)],
-            [self::entry($student->id, $answers, ['time' => time() + 100]), get_string('importtime', 'mod_miniapp')],
-            [['userid' => $student->id, 'data' => '{"answers"'], get_string('importdatainvalid', 'mod_miniapp')],
+            [self::entry($outsider->id, $answers), 'The user with id ' . $outsider->id . ' is not a participant whom you can see.'],
+            [self::entry($student->id, $answers, ['time' => time() + 100]), 'The time must be in the past, or 0 for now.'],
+            [['userid' => $student->id, 'data' => '{"answers"'], 'The data must be JSON text.'],
             [self::entry($student->id, ['answers' => ['fruit' => 'a']]),
                 get_string('answersmissing', 'miniappbackend_questionnaire', 'essay')],
             [self::entry($student->id, ['answers' => ['fruit' => 'a', 'essay' => 'x', 'scan' => [['filename' => 'a.txt']]]]),
                 get_string('valuefilenotfound', 'mod_miniapp', 'a.txt')],
             [self::entry($student->id, $answers + ['marks' => ['scan' => ['mark' => 1]]]),
-                get_string('gradeunknownquestion', 'miniappbackend_questionnaire', 'scan')],
-            [self::entry($student->id, $answers + ['finish' => true]),
-                get_string('invalidimportdata', 'miniappbackend_questionnaire')],
+                'Question "scan" does not exist or is not graded.'],
+            [self::entry($student->id, $answers + ['finish' => true]), 'The data must be an object such as'],
         ];
         foreach ($cases as [$entry, $message]) {
-            $this->assertSame('Entry 1: ' . $message, $this->refused($cm, $miniapp, [$entry]));
+            $this->assertStringStartsWith('Entry 1: ' . $message, $this->refused($cm, $miniapp, [$entry]));
         }
 
         // The maximum number of attempts counts the entries of the import.
@@ -216,7 +215,7 @@ final class import_test extends \advanced_testcase {
         backend::create($miniapp)->handle_call($cm, constants::VIEW_STUDENT, 'save', ['answers' => ['fruit' => 'c']]);
         $this->setUser($this->teacher);
         $error = $this->refused($cm, $miniapp, [self::entry($student->id, $answers)]);
-        $this->assertSame('Entry 1: ' . get_string('importinprogress', 'mod_miniapp', $student->id), $error);
+        $this->assertSame('Entry 1: The user with id ' . $student->id . ' has an attempt in progress.', $error);
         $this->assertSame(1, $count());
     }
 
@@ -251,7 +250,7 @@ final class import_test extends \advanced_testcase {
         $miniapp = $DB->get_record('miniapp', ['id' => $miniapp->id]);
         $this->setUser($this->teacher);
         $error = $this->refused($cm, $miniapp, [self::entry($student->id, ['answers' => []])]);
-        $this->assertSame('Entry 1: ' . get_string('importnotsupported', 'mod_miniapp'), $error);
+        $this->assertSame('Entry 1: The backend of this activity does not support the import of work.', $error);
 
         $this->setUser($this->getDataGenerator()->create_and_enrol($this->course, 'teacher'));
         $this->expectException(\required_capability_exception::class);
@@ -290,13 +289,13 @@ final class import_test extends \advanced_testcase {
 
         $error = $this->refused($cm, $miniapp, [], [['userid' => $student->id, 'grade' => 1.0],
             ['userid' => $student->id, 'released' => false]]);
-        $this->assertSame('Grade 2: ' . get_string('importgradeduplicate', 'mod_miniapp', $student->id), $error);
+        $this->assertSame('Grade 2: The user with id ' . $student->id . ' has another grade in this import.', $error);
         $error = $this->refused($cm, $miniapp, [], [['userid' => $student->id, 'graderdata' => 'x']]);
-        $this->assertSame('Grade 1: ' . get_string('importdatainvalid', 'mod_miniapp'), $error);
+        $this->assertSame('Grade 1: The data must be JSON text.', $error);
         $error = $this->refused($cm, $miniapp, [], [['userid' => $student->id, 'graderdata' => '[1]']]);
-        $this->assertSame('Grade 1: ' . get_string('gradedatainvalid', 'mod_miniapp'), $error);
+        $this->assertSame('Grade 1: The grading data must be a JSON object, or null.', $error);
         $error = $this->refused($cm, $miniapp, [], [['userid' => $student->id]]);
-        $this->assertSame('Grade 1: ' . get_string('invalidgradesdata', 'mod_miniapp'), $error);
+        $this->assertStringStartsWith('Grade 1: The data must be an object such as', $error);
     }
 
     /**
@@ -312,7 +311,8 @@ final class import_test extends \advanced_testcase {
         $answers = ['answers' => ['fruit' => 'a', 'essay' => 'x']];
 
         $error = $this->refused($cm, $miniapp, [self::entry($student->id, $answers, ['groupid' => $notmine->id])]);
-        $this->assertSame('Entry 1: ' . get_string('importgroup', 'mod_miniapp', $notmine->id), $error);
+        $this->assertSame('Entry 1: The group with id ' . $notmine->id . ' is not a group of the user that you can see in ' .
+            'this activity.', $error);
         $result = import::run($cm, $miniapp, [self::entry($student->id, $answers, ['groupid' => $mine->id])], []);
         $this->assertSame(1, $result['entries']);
     }

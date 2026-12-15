@@ -16,6 +16,7 @@
 
 namespace miniappbackend_collaboration;
 
+use mod_miniapp\api_exception;
 use mod_miniapp\board_change;
 use mod_miniapp\boards;
 use mod_miniapp\constants;
@@ -200,8 +201,8 @@ that is later, and after each unlock: use it for a board that closes after a les
 - `miniapp.call("clear", {"collection"})` deletes every item of the collection on this board, with the deleted and
   hidden ones, and returns `{"seq"}`: remove the items yourself. Needs `can.clear`. The counts of the students and
   their completion stay.
-- The page asks the user to confirm `clear` and hiding by author. When the user cancels, the call rejects with an Error
-  whose `cancelled` is true: show nothing then.
+- The page asks the user to confirm `clear` and hiding by author. When the user cancels, the call rejects with the
+  code `cancelled`: show nothing then.
 
 **Files.** A field `{"type": "file", "accept": ["web_image"], "maxfiles": 1, "maxbytes": 2097152}` holds files.
 `accept` (required) lists Moodle file types, such as `["web_image"]`, `["web_audio"]`, `["web_video"]`, `["document"]`
@@ -268,11 +269,8 @@ MD;
      */
     #[\Override]
     public static function get_warning(): ?string {
-        if ((int)get_config('tool_realtime', 'version') < realtime::REQUIRED_VERSION) {
-            return get_string('realtimemissing', 'miniappbackend_collaboration', realtime::REQUIRED_RELEASE);
-        }
-        if (!realtime::is_set_up()) {
-            return get_string('realtimedisabled', 'miniappbackend_collaboration');
+        if ((int)get_config('tool_realtime', 'version') < realtime::REQUIRED_VERSION || !realtime::is_set_up()) {
+            return get_string('realtimeunavailable', 'miniappbackend_collaboration', realtime::REQUIRED_RELEASE);
         }
         return null;
     }
@@ -297,7 +295,7 @@ MD;
      *
      * @param int $miniappid
      * @param config $config the new configuration
-     * @throws \moodle_exception configitems
+     * @throws api_exception if a collection with items changes its fields, their types or its key
      */
     protected static function check_config_change(int $miniappid, config $config): void {
         global $DB;
@@ -317,7 +315,8 @@ MD;
                 $kept = $kept && isset($new->fields[$fieldid]) && $new->fields[$fieldid]->type === $field->type;
             }
             if (!$kept && $DB->record_exists('miniapp_item', ['miniappid' => $miniappid, 'collection' => (string)$id])) {
-                throw new \moodle_exception('configitems', 'miniappbackend_collaboration', '', (string)$id);
+                throw new api_exception('The collection "' . $id . '" has items, so it keeps its fields, their types and ' .
+                    'its "key". Clear it on every board first.');
             }
         }
     }
@@ -583,7 +582,7 @@ MD;
      */
     protected function handle_teacher_call(\cm_info $cm, string $view, int $groupid, string $action, mixed $data): array {
         if ($view !== constants::VIEW_TEACHER) {
-            throw new \moodle_exception('backendactionnotsupported', 'mod_miniapp', '', $action);
+            throw new api_exception('The backend does not support the action "' . $action . '".');
         }
         if ($action === 'setgrades') {
             grades::handle_call($cm, $this->miniapp, $data);
@@ -790,18 +789,20 @@ MD;
         $valid = is_array($data) && is_string($data['collection'] ?? null) && is_array($data['values'] ?? null)
             && !array_diff(array_keys($data), ['collection', 'values']);
         if (!$valid) {
-            throw new \moodle_exception('invalidimportdata', 'miniappbackend_collaboration');
+            throw new api_exception('The data must be an object such as {"collection": "posts", "values": {"text": ' .
+                '"Hello"}}.');
         }
         ['userid' => $userid, 'groupid' => $groupid] = $entry;
         if (!access::has_board($cm, $groupid)) {
-            throw new \moodle_exception('importboard', 'miniappbackend_collaboration');
+            throw new api_exception('Give one of the user\'s groups when the activity has groups, and no group when it ' .
+                'has none.');
         }
         $collection = $this->get_call_collection($data['collection']);
         $canwrite = in_array(config::WRITE_PARTICIPANTS, $collection->write, true)
             || (in_array(config::WRITE_CONTRIBUTORS, $collection->write, true)
                 && has_capability('mod/miniapp:contribute', $cm->context, $userid));
         if (!$canwrite) {
-            throw new \moodle_exception('importnowrite', 'miniappbackend_collaboration', '', $collection->id);
+            throw new api_exception('The user cannot write in the collection "' . $collection->id . '".');
         }
         $values = files::store_urls(items::clean_values($collection, $data['values'], false), $cm);
         foreach (array_keys(config::get_file_fields($collection)) as $id) {
@@ -824,7 +825,8 @@ MD;
             $collection->key && (in_array($itemkey, array_column($same, 'itemkey'), true)
                 || ($board && $DB->record_exists('miniapp_item', $params)))
         ) {
-            throw new \moodle_exception('importitemexists', 'miniappbackend_collaboration', '', $collection->id);
+            throw new api_exception('The collection "' . $collection->id . '" already has an item with this key on the ' .
+                'board: the import does not change items.');
         }
         $active = $board ? boards::count_active((int)$board->id, $collection->id) : 0;
         if ($active + count($same) >= $collection->maxitems) {
@@ -879,7 +881,8 @@ MD;
                     $collection = $config->get_collection($entry['collection']);
                     $row = $collection->key ? $change->get_item($collection->id, $itemkey) : null;
                     if ($row && (int)$row->state === constants::ITEM_ACTIVE) {
-                        throw new \moodle_exception('importitemexists', 'miniappbackend_collaboration', '', $collection->id);
+                        throw new api_exception('The collection "' . $collection->id . '" already has an item with this ' .
+                            'key on the board: the import does not change items.');
                     }
                     if (boards::count_active($change->board->id, $collection->id) >= $collection->maxitems) {
                         $a = ['collection' => $collection->id, 'max' => $collection->maxitems];
@@ -998,7 +1001,7 @@ MD;
             } catch (\coding_exception $e) {
                 throw $e;
             } catch (\moodle_exception $e) {
-                $results[] = ['error' => $e->getMessage()];
+                $results[] = ['error' => $e->getMessage(), 'code' => \mod_miniapp\error_codes::get($e)];
             }
         }
         $this->send_pings($cm);
@@ -1075,7 +1078,7 @@ MD;
                     'count' => 'is_bool',
                 ]));
         }
-        throw new \moodle_exception('backendactionnotsupported', 'mod_miniapp', '', $action);
+        throw new api_exception('The backend does not support the action "' . $action . '".');
     }
 
     /**
@@ -1087,7 +1090,7 @@ MD;
      *     "locked" a boolean
      * @param callable[] $optional other keys, each with the check of its value
      * @return array the data
-     * @throws \moodle_exception invalidcall
+     * @throws api_exception if the data is not valid
      */
     protected function check_call(string $action, mixed $data, array $required, array $optional): array {
         $checks = array_intersect_key(
@@ -1100,7 +1103,7 @@ MD;
             $valid = $valid && (array_key_exists($key, $data) ? $check($data[$key]) : !$isrequired);
         }
         if (!$valid) {
-            throw new \moodle_exception('invalidcall', 'miniappbackend_collaboration', '', $action);
+            throw new api_exception('The data of the call "' . $action . '" is not valid.');
         }
         return $data;
     }
@@ -1110,12 +1113,12 @@ MD;
      *
      * @param string $id
      * @return \stdClass
-     * @throws \moodle_exception unknowncollection
+     * @throws api_exception if the collection does not exist
      */
     protected function get_call_collection(string $id): \stdClass {
         $collection = $this->get_config()->get_collection($id);
         if (!$collection) {
-            throw new \moodle_exception('unknowncollection', 'miniappbackend_collaboration', '', $id);
+            throw new api_exception('Unknown collection "' . $id . '".');
         }
         return $collection;
     }
@@ -1206,7 +1209,7 @@ MD;
             }
             $values = array_filter($values, fn($value) => $value !== null);
             if ($id !== null && $collection->key && items::get_itemkey($collection, $values) !== $itemkey) {
-                throw new \moodle_exception('keychange', 'miniappbackend_collaboration');
+                throw new api_exception('The values of the key fields of an item cannot change.');
             }
 
             $itemid = $row ? (int)$row->id : 0;
@@ -1286,7 +1289,8 @@ MD;
         if (isset($data['author'])) {
             $visible = in_array(config::AUTHOR, $collection->visible, true);
             if ($data['author'] !== (int)$USER->id && !$visible && !$access->can_view_all()) {
-                throw new \moodle_exception('noauthorfilter', 'miniappbackend_collaboration');
+                throw new api_exception('Authors are not visible in this collection: you can only read your own items by ' .
+                    'author.');
             }
             $filters['authorid'] = $data['author'];
         }
@@ -1314,14 +1318,15 @@ MD;
      * @param \stdClass $collection
      * @param array $key field id => value, for the key fields only
      * @return string
-     * @throws \moodle_exception nokey, invalidcall, or a refused value
+     * @throws api_exception if the collection has no key or the data is not valid
+     * @throws \moodle_exception a refused value
      */
     protected function get_call_itemkey(\cm_info $cm, string $action, \stdClass $collection, array $key): string {
         if (!$collection->key) {
-            throw new \moodle_exception('nokey', 'miniappbackend_collaboration', '', $collection->id);
+            throw new api_exception('The collection "' . $collection->id . '" has no key.');
         }
         if (array_diff(array_keys($key), $collection->key)) {
-            throw new \moodle_exception('invalidcall', 'miniappbackend_collaboration', '', $action);
+            throw new api_exception('The data of the call "' . $action . '" is not valid.');
         }
         return items::get_itemkey($collection, files::store_urls(items::clean_values($collection, $key, false), $cm));
     }
@@ -1342,7 +1347,7 @@ MD;
             throw new \moodle_exception('nohide', 'miniappbackend_collaboration');
         }
         if (isset($data['id']) === isset($data['author'])) {
-            throw new \moodle_exception('invalidcall', 'miniappbackend_collaboration', '', 'hide');
+            throw new api_exception('The data of the call "hide" is not valid.');
         }
         $collection = $this->get_call_collection($data['collection']);
         $byauthor = isset($data['author']);
@@ -1457,7 +1462,7 @@ MD;
             throw new \moodle_exception('nolock', 'miniappbackend_collaboration');
         }
         if (!$data['locked'] && !dates::is_open($this->miniapp)) {
-            throw new \moodle_exception('activityclosed', 'miniappbackend_collaboration');
+            throw new \moodle_exception('activityclosed', 'mod_miniapp');
         }
         [$seq, $locked] = $this->change($cm, $access->groupid, function (board_change $change) use ($cm, $data) {
             $change->set_locked($data['locked']);
@@ -1516,11 +1521,12 @@ MD;
         }
         $filters = array_intersect_key($data, ['from' => 1, 'to' => 1, 'before' => 1]) + ['hiddenfor' => !$viewall];
         if ((isset($data['from']) || isset($data['to'])) && !in_array(config::LOG_TIME, $readable, true)) {
-            throw new \moodle_exception('nologtimefilter', 'miniappbackend_collaboration');
+            throw new api_exception('Times are not visible in the log of this collection: you cannot filter it by time.');
         }
         if (isset($data['author'])) {
             if ($data['author'] !== (int)$USER->id && !in_array(config::AUTHOR, $readable, true)) {
-                throw new \moodle_exception('nologauthorfilter', 'miniappbackend_collaboration');
+                throw new api_exception('Authors are not visible in the log of this collection: you can only read your ' .
+                    'own changes by author.');
             }
             $filters['userid'] = $data['author'];
         }

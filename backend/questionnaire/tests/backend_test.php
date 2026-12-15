@@ -17,6 +17,7 @@
 namespace miniappbackend_questionnaire;
 
 use core_external\external_api;
+use mod_miniapp\api_exception;
 use mod_miniapp\app_files;
 use mod_miniapp\submissions;
 
@@ -71,15 +72,19 @@ final class backend_test extends \advanced_testcase {
     /**
      * Asserts that a call fails with an error
      *
-     * @param string $errorcode
+     * @param string $expected the error code of a translated error, or a part of the message of an api_exception
      * @param callable $call
      */
-    private function assert_error(string $errorcode, callable $call): void {
+    private function assert_error(string $expected, callable $call): void {
         try {
             $call();
             $this->fail('Exception expected');
         } catch (\moodle_exception $e) {
-            $this->assertSame($errorcode, $e->errorcode);
+            if ($e instanceof api_exception) {
+                $this->assertStringContainsString($expected, $e->getMessage());
+            } else {
+                $this->assertSame($expected, $e->errorcode);
+            }
         }
     }
 
@@ -105,8 +110,11 @@ final class backend_test extends \advanced_testcase {
             $closed = $dates($timeopen, $timeclose);
             $init = backend::create($closed)->get_init_data($cm, 'student');
             $this->assertSame([true, false, 'inprogress'], [$init['closed'], $init['canstart'], $init['attempt']['status']]);
-            $this->assert_error('closed', fn() => self::call($closed, $cm, 'student', 'start'));
-            $this->assert_error('closed', fn() => self::call($closed, $cm, 'student', 'save', ['answers' => ['fruit' => 'a']]));
+            $this->assert_error('activityclosed', fn() => self::call($closed, $cm, 'student', 'start'));
+            $this->assert_error(
+                'activityclosed',
+                fn() => self::call($closed, $cm, 'student', 'save', ['answers' => ['fruit' => 'a']])
+            );
         }
         $this->assertSame('{"answers":{"fruit":"c"}}', $DB->get_field('miniapp_submission', 'data', ['userid' => $student->id]));
 
@@ -159,15 +167,24 @@ final class backend_test extends \advanced_testcase {
         $this->assertSame(['fruit' => 'c', 'why' => 'Crunchy'], $state['attempt']['answers']);
         $this->assertSame('inprogress', $state['attempt']['status']);
 
-        $this->assert_error('invalidanswer', fn() => self::call($miniapp, $cm, 'student', 'save', ['answers' => ['fruit' => 'x']]));
+        $this->assert_error(
+            'is not valid: ',
+            fn() => self::call($miniapp, $cm, 'student', 'save', ['answers' => ['fruit' => 'x']])
+        );
 
         // Text answers have at most 255 characters by default, counted as characters, not bytes.
         $save = fn(array $answers) => self::call($miniapp, $cm, 'student', 'save', ['answers' => $answers]);
         $this->assertSame(str_repeat('é', 255), $save(['why' => str_repeat('é', 255)])['attempt']['answers']['why']);
         $this->assert_error('valuetexttoolong', fn() => $save(['why' => str_repeat('é', 256)]));
         self::call($miniapp, $cm, 'student', 'save', ['answers' => ['why' => 'Crunchy']]);
-        $this->assert_error('unknownquestion', fn() => self::call($miniapp, $cm, 'student', 'save', ['answers' => ['q9' => 1]]));
-        $this->assert_error('invaliddata', fn() => self::call($miniapp, $cm, 'student', 'save', ['finish' => 'yes']));
+        $this->assert_error(
+            'There is no question with the id',
+            fn() => self::call($miniapp, $cm, 'student', 'save', ['answers' => ['q9' => 1]])
+        );
+        $this->assert_error(
+            'The data must be an object',
+            fn() => self::call($miniapp, $cm, 'student', 'save', ['finish' => 'yes'])
+        );
         $this->assert_error('answersmissing', fn() => self::call(
             $miniapp,
             $cm,
@@ -175,7 +192,7 @@ final class backend_test extends \advanced_testcase {
             'save',
             ['answers' => ['fruit' => null], 'finish' => true]
         ));
-        $this->assert_error('backendactionnotsupported', fn() => self::call($miniapp, $cm, 'student', 'results'));
+        $this->assert_error('The backend does not support the action', fn() => self::call($miniapp, $cm, 'student', 'results'));
 
         $state = self::call($miniapp, $cm, 'student', 'save', ['answers' => ['fruit' => 'a', 'why' => ''], 'finish' => true]);
         $this->assertSame('finished', $state['attempt']['status']);
@@ -306,7 +323,7 @@ final class backend_test extends \advanced_testcase {
         $this->assert_error('valuenumbermin', fn() => $save(0.5));
         $this->assert_error('valuenumbermax', fn() => $save(5.5));
         $this->assert_error('valuenumberstep', fn() => $save(1.2));
-        $this->assert_error('invalidanswer', fn() => $save('3'));
+        $this->assert_error('is not valid: ', fn() => $save('3'));
         $this->assertSame('The number must be at least 1.', get_string('valuenumbermin', 'mod_miniapp', 1));
     }
 
@@ -474,7 +491,7 @@ final class backend_test extends \advanced_testcase {
 
         // An invalid configuration fails the call with its error.
         $miniapp->backendconfig = '{"stats": 1}';
-        $this->assert_error('configsetting_stats', fn() => self::call($miniapp, $cm, 'student', 'stats'));
+        $this->assert_error('"stats" must be', fn() => self::call($miniapp, $cm, 'student', 'stats'));
     }
 
     /**
@@ -646,7 +663,7 @@ final class backend_test extends \advanced_testcase {
         $this->assertArrayNotHasKey('needsgrading', $init['attempts'][1]);
         $this->assertTrue($init['cangrade']);
         $this->assertSame(array_diff_key($init, ['questions' => 1]), self::call($miniapp, $cm, 'teacher', 'results'));
-        $this->assert_error('backendactionnotsupported', fn() => self::call($miniapp, $cm, 'teacher', 'start'));
+        $this->assert_error('The backend does not support the action', fn() => self::call($miniapp, $cm, 'teacher', 'start'));
 
         // A role that can view the submissions but not grade them.
         $roleid = $this->getDataGenerator()->create_role();
@@ -1277,21 +1294,24 @@ final class backend_test extends \advanced_testcase {
         $grade = fn(mixed $data): mixed => self::call($miniapp, $cm, 'teacher', 'grade', $data);
         $this->setUser($teacher);
 
-        $this->assert_error('invalidgradedata', fn() => $grade('x'));
-        $this->assert_error('invalidgradedata', fn() => $grade($base));
-        $this->assert_error('invalidgradedata', fn() => $grade(['attempt' => 1, 'timemodified' => 1, 'comment' => 'x']));
-        $this->assert_error('invalidgradedata', fn() => $grade($base + ['marks' => ['essay' => 2]]));
-        $this->assert_error('invalidgradedata', fn() => $grade($base + ['marks' => ['essay' => ['points' => 2]]]));
-        $this->assert_error('gradeunknownattempt', fn() => $grade(['attempt' => 5] + $base + ['comment' => 'x']));
-        $this->assert_error('gradeunknownattempt', fn() => $grade(['userid' => (int)$other->id] + $base + ['comment' => 'x']));
+        $this->assert_error('The data must be an object', fn() => $grade('x'));
+        $this->assert_error('The data must be an object', fn() => $grade($base));
+        $this->assert_error('The data must be an object', fn() => $grade(['attempt' => 1, 'timemodified' => 1, 'comment' => 'x']));
+        $this->assert_error('The data must be an object', fn() => $grade($base + ['marks' => ['essay' => 2]]));
+        $this->assert_error('The data must be an object', fn() => $grade($base + ['marks' => ['essay' => ['points' => 2]]]));
+        $this->assert_error('This attempt does not exist', fn() => $grade(['attempt' => 5] + $base + ['comment' => 'x']));
+        $this->assert_error(
+            'This attempt does not exist',
+            fn() => $grade(['userid' => (int)$other->id] + $base + ['comment' => 'x'])
+        );
         $this->assert_error('attemptchanged', fn() => $grade(['timemodified' => 1] + $base + ['comment' => 'x']));
-        $this->assert_error('gradeunknownquestion', fn() => $grade($base + ['marks' => ['nope' => ['mark' => 1]]]));
+        $this->assert_error('does not exist or is not graded', fn() => $grade($base + ['marks' => ['nope' => ['mark' => 1]]]));
         $this->assert_error('grademark', fn() => $grade($base + ['marks' => ['essay' => ['mark' => 3]]]));
         $this->assert_error('grademark', fn() => $grade($base + ['marks' => ['essay' => ['mark' => -1]]]));
         $this->assert_error('grademark', fn() => $grade($base + ['marks' => ['essay' => ['mark' => '2']]]));
         $this->assert_error('gradecomment', fn() => $grade($base + ['comment' => str_repeat('a', 5001)]));
         $this->assert_error('gradecomment', fn() => $grade($base + ['marks' => ['essay' => ['comment' => 5]]]));
-        $this->assert_error('backendactionnotsupported', fn() => self::call($miniapp, $cm, 'student', 'grade', $base));
+        $this->assert_error('does not support the action', fn() => self::call($miniapp, $cm, 'student', 'grade', $base));
         $this->assertSame([], grader::get_grading(submissions::decode(submissions::get_last($cm, $student->id)->data)));
         // A comment of 5000 characters is accepted.
         $this->assertSame(5000, \core_text::strlen($grade($base + ['comment' => str_repeat('é', 5000)])['comment']));
@@ -1301,7 +1321,7 @@ final class backend_test extends \advanced_testcase {
         self::call($miniapp, $cm, 'student', 'start');
         $this->setAdminUser();
         $record = submissions::get_last($cm, $other->id);
-        $this->assert_error('attemptnotfinished', fn() => $grade(['userid' => (int)$other->id,
+        $this->assert_error('Only finished attempts can be graded.', fn() => $grade(['userid' => (int)$other->id,
             'timemodified' => (int)$record->timemodified] + $base + ['comment' => 'x']));
 
         // Without the capability.
@@ -1430,10 +1450,13 @@ final class backend_test extends \advanced_testcase {
         $this->setUser($teacher);
 
         // The call checks its data in the base plugin, and only the teacher view has it.
-        $this->assert_error('invalidgradesdata', fn() => $set(['grades' => []]));
-        $this->assert_error('gradeunknownuser', fn() => $set(['grades' => [$valid, ['userid' => (int)$other->id, 'grade' => 5]]]));
+        $this->assert_error('The data must be an object', fn() => $set(['grades' => []]));
         $this->assert_error(
-            'backendactionnotsupported',
+            'is not a participant',
+            fn() => $set(['grades' => [$valid, ['userid' => (int)$other->id, 'grade' => 5]]])
+        );
+        $this->assert_error(
+            'The backend does not support the action',
             fn() => self::call($miniapp, $cm, 'student', 'setgrades', ['grades' => [$valid]])
         );
         $this->assertFalse($DB->record_exists('miniapp_grade', []));
@@ -1448,7 +1471,7 @@ final class backend_test extends \advanced_testcase {
         $DB->set_field('miniapp', 'grade', -$scale->id, ['id' => $miniapp->id]);
         $miniapp->grade = -$scale->id;
         $this->setAdminUser();
-        $this->assert_error('gradenotpoints', fn() => $set(['grades' => [$valid]]));
+        $this->assert_error('not graded in points', fn() => $set(['grades' => [$valid]]));
         $this->assertSame(0, self::init($miniapp, $cm, 'teacher')['maxgrade']);
     }
 
@@ -1596,16 +1619,11 @@ final class backend_test extends \advanced_testcase {
                 ['draftid' => self::create_draft('b.jpg'), 'filename' => 'b.jpg']]],
             'other user' => ['valuefilenotfound', [['draftid' => $otherdraft, 'filename' => 'theirs.jpg']]],
             'unknown' => ['valuefilenotfound', [['filename' => 'nothere.jpg']]],
-            'not a list' => ['invalidanswer', 'cat.jpg'],
-            'no filename' => ['invalidanswer', [['draftid' => $text]]],
+            'not a list' => ['is not valid: ', 'cat.jpg'],
+            'no filename' => ['is not valid: ', [['draftid' => $text]]],
         ];
-        foreach ($cases as $name => [$errorcode, $files]) {
-            try {
-                self::save_photo($miniapp, $cm, $files);
-                $this->fail('Exception expected: ' . $name);
-            } catch (\moodle_exception $e) {
-                $this->assertSame($errorcode, $e->errorcode, $name);
-            }
+        foreach ($cases as $name => [$expected, $files]) {
+            $this->assert_error($expected, fn() => self::save_photo($miniapp, $cm, $files));
         }
         $attemptid = (int)submissions::get_last($cm, $student->id)->id;
         $this->assertSame(['cat.jpg'], array_keys(app_files::get_files($cm, $attemptid)));

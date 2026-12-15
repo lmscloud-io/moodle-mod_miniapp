@@ -36,7 +36,7 @@ class import {
      * @param array[] $grades each with userid and any of grade (in points, or null), comment (plain text, or null),
      *     graderdata and studentdata (JSON text of an object, or null) and released (bool)
      * @return array with entries and grades, how many were stored
-     * @throws \moodle_exception importentry or importgrade with the problem of the first entry or grade that is
+     * @throws api_exception with the number and the problem of the first entry or grade that is
      *     refused, or an error while storing, which stores nothing
      */
     public static function run(\cm_info $cm, \stdClass $miniapp, array $entries, array $grades): array {
@@ -60,7 +60,7 @@ class import {
             } catch (\coding_exception $e) {
                 throw $e;
             } catch (\moodle_exception $e) {
-                throw new \moodle_exception('importentry', 'mod_miniapp', '', ['number' => $i + 1, 'error' => $e->getMessage()]);
+                throw new api_exception('Entry ' . ($i + 1) . ': ' . $e->getMessage());
             }
         }
         $parsed = [];
@@ -68,13 +68,13 @@ class import {
             try {
                 $grade = self::check_grade($cm, $miniapp, $grade);
                 if (in_array($grade['userid'], array_column($parsed, 'userid'), true)) {
-                    throw new \moodle_exception('importgradeduplicate', 'mod_miniapp', '', $grade['userid']);
+                    throw new api_exception('The user with id ' . $grade['userid'] . ' has another grade in this import.');
                 }
                 $parsed[] = $grade;
             } catch (\coding_exception $e) {
                 throw $e;
             } catch (\moodle_exception $e) {
-                throw new \moodle_exception('importgrade', 'mod_miniapp', '', ['number' => $i + 1, 'error' => $e->getMessage()]);
+                throw new api_exception('Grade ' . ($i + 1) . ': ' . $e->getMessage());
             }
         }
 
@@ -104,24 +104,25 @@ class import {
      * @param array $entry with userid, and optionally groupid, time and data
      * @return array with userid, groupid, time (now when it was 0) and data (decoded, with arrays for objects, and
      *     without placeholders as call_backend takes them out, see files::remove_placeholders())
-     * @throws \moodle_exception importunknownuser, importgroup, importtime, importdatainvalid
+     * @throws api_exception if the user, the group, the time or the data is not valid
      */
     protected static function check_entry(\cm_info $cm, array $entry): array {
         $userid = (int)$entry['userid'];
         if (!submissions::can_see_participant($cm, $userid)) {
-            throw new \moodle_exception('importunknownuser', 'mod_miniapp', '', $userid);
+            throw new api_exception('The user with id ' . $userid . ' is not a participant whom you can see.');
         }
         $groupid = (int)($entry['groupid'] ?? 0);
         if (
             $groupid && (!groups_is_member($groupid, $userid)
                 || !array_key_exists($groupid, groups_get_activity_allowed_groups($cm)))
         ) {
-            throw new \moodle_exception('importgroup', 'mod_miniapp', '', $groupid);
+            throw new api_exception('The group with id ' . $groupid . ' is not a group of the user that you can see in ' .
+                'this activity.');
         }
         $now = time();
         $time = (int)($entry['time'] ?? 0) ?: $now;
         if ($time < 0 || $time > $now) {
-            throw new \moodle_exception('importtime', 'mod_miniapp');
+            throw new api_exception('The time must be in the past, or 0 for now.');
         }
         $data = files::remove_placeholders(self::decode($entry['data'] ?? ''));
         return ['userid' => $userid, 'groupid' => $groupid, 'time' => $time, 'data' => $data];
@@ -134,12 +135,12 @@ class import {
      * @param \stdClass $miniapp
      * @param array $grade with userid and any of grade, comment, graderdata, studentdata (JSON text) and released
      * @return array the grade as grades::save() takes it
-     * @throws \moodle_exception gradeunknownuser, importdatainvalid, and the errors of grades::parse_entry()
+     * @throws \moodle_exception if the user or the data is not valid, and the errors of grades::parse_entry()
      */
     protected static function check_grade(\cm_info $cm, \stdClass $miniapp, array $grade): array {
         $userid = (int)$grade['userid'];
         if (!submissions::can_see_participant($cm, $userid)) {
-            throw new \moodle_exception('gradeunknownuser', 'mod_miniapp', '', $userid);
+            throw new api_exception('The user with id ' . $userid . ' is not a participant whom you can grade.');
         }
         foreach (['graderdata', 'studentdata'] as $field) {
             if (isset($grade[$field])) {
@@ -157,13 +158,13 @@ class import {
      *
      * @param string $json
      * @return mixed with arrays for objects
-     * @throws \moodle_exception importdatainvalid if the text is not JSON
+     * @throws api_exception if the text is not JSON
      */
     protected static function decode(string $json): mixed {
         try {
             return json_decode($json, true, 512, JSON_THROW_ON_ERROR);
         } catch (\JsonException $e) {
-            throw new \moodle_exception('importdatainvalid', 'mod_miniapp');
+            throw new api_exception('The data must be JSON text.');
         }
     }
 }

@@ -81,8 +81,6 @@ class code_textarea extends \MoodleQuickForm_textarea {
                 'hint' => $hint,
                 'accept' => implode(',', $accept),
                 'filename' => $this->getName() . $accept[0],
-                'copylabel' => get_string('codecopy_label', 'miniapp', $this->getLabel()),
-                'downloadlabel' => get_string('codedownload_label', 'miniapp', $this->getLabel()),
             ]]);
         }
         return $context;

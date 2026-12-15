@@ -236,7 +236,7 @@ final class view_test extends \advanced_testcase {
 
         // Automatic completion: the requirements open from the line, and "Done" stays in view once complete.
         $data = $export($automatic);
-        $this->assertStringContainsString(get_string('completiondetail:submit', 'mod_miniapp'), $data['about']);
+        $this->assertStringContainsString(get_string('completionsubmit', 'mod_miniapp'), $data['about']);
         $this->assertStringNotContainsString(get_string('done', 'core_completion'), $data['completion']);
         $cm = get_fast_modinfo($course)->get_cm($automatic->cmid);
         \mod_miniapp\submissions::finish($cm, \mod_miniapp\submissions::start($cm, $student->id), null, null);

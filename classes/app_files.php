@@ -327,14 +327,14 @@ class app_files {
      * @param string $path path of the uploaded file on the server
      * @param string $filename name of the file as the user's browser sent it
      * @return array the file, as export() returns it
-     * @throws \moodle_exception uploadguest, uploadnotaccepted, uploadtoolarge or uploadlimitreached, or the error of the
+     * @throws \moodle_exception uploadguest, uploadnotaccepted, dndmaxbytes or uploadlimitreached, or the error of the
      *     antivirus, which deletes a file with a virus
      */
     public static function upload(\cm_info $cm, string $view, string $path, string $filename): array {
         global $USER;
         $limit = self::get_upload_limit($cm, $view);
         if (filesize($path) > $limit) {
-            throw new \moodle_exception('uploadtoolarge', 'mod_miniapp', '', display_size($limit));
+            throw new \moodle_exception('dndmaxbytes', 'error', '', ['size' => display_size($limit)]);
         }
         \core\antivirus\manager::scan_file($path, $filename, true);
         if (file_is_draft_areas_limit_reached($USER->id)) {

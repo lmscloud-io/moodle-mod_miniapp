@@ -276,7 +276,7 @@ class files {
      * Checks that a draft area of the current user has at most one file, an SVG image, to become the icon
      *
      * @param int $draftitemid
-     * @throws \moodle_exception invalidicon
+     * @throws api_exception if the draft area has more than one file, or a file that is not an SVG image
      */
     public static function check_icon_draft(int $draftitemid): void {
         global $USER;
@@ -290,7 +290,7 @@ class files {
         );
         $file = reset($files);
         if (count($files) > 1 || ($file && !file_is_svg_image_from_mimetype($file->get_mimetype()))) {
-            throw new \moodle_exception('invalidicon', 'mod_miniapp');
+            throw new api_exception('The icon must be one SVG file.');
         }
     }
 

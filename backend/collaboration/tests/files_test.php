@@ -117,7 +117,7 @@ final class files_test extends \advanced_testcase {
      * @return string
      */
     protected static function field_error(string $field, string $error): string {
-        return self::str('fieldvalue', ['field' => $field, 'error' => $error]);
+        return 'Field "' . $field . '": ' . $error;
     }
 
     /**
@@ -203,7 +203,7 @@ final class files_test extends \advanced_testcase {
             get_string('valuefilenotfound', 'mod_miniapp', 'a.txt'),
             $write([['filename' => 'a.txt']])
         );
-        $this->assertSame(self::field_error('photo', self::str('valuefiles')), $write(['a.txt']));
+        $this->assertSame(self::field_error('photo', 'expected a list of files'), $write(['a.txt']));
         $this->assertNotNull(app_files::get_draft_file($draft['draftid'], 'c.txt'));
         $this->assertSame(['a.txt'], $this->stored($item['id']));
     }
@@ -357,12 +357,12 @@ final class files_test extends \advanced_testcase {
     public function test_configuration(): void {
         $collection = fn(array $extra) => json_encode(['collections' => [['id' => 'c', 'fields' => ['f' => ['type' => 'file',
             'accept' => ['*'], 'maxfiles' => 20]], 'visible' => ['f']] + $extra]]);
-        $this->assertSame(
-            self::str('configcollection', ['collection' => '"c"', 'error' => self::str('collectionlogstore')]),
+        $this->assertStringStartsWith(
+            'Collection "c": "log.store" must be',
             $this->backend->validate_config($collection(['log' => ['store' => ['f']]]))
         );
-        $this->assertSame(
-            self::str('configinitialdata', ['size' => 200 * (50 + 20 * 300), 'max' => config::INITIAL_DATA_MAX]),
+        $this->assertStringStartsWith(
+            'The initial data could have ' . (200 * (50 + 20 * 300)) . ' characters, more than ' . config::INITIAL_DATA_MAX,
             $this->backend->validate_config($collection(['preload' => 200]))
         );
         $this->assertNull($this->backend->validate_config($collection(['preload' => 100])));

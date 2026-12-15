@@ -43,7 +43,7 @@ require_capability('mod/miniapp:view', $context);
 if ($view === constants::VIEW_TEACHER) {
     require_capability('mod/miniapp:viewsubmissions', $context);
 } else if ($view !== constants::VIEW_STUDENT) {
-    throw new moodle_exception('invalidview', 'mod_miniapp');
+    throw \mod_miniapp\api_exception::invalid_value('view');
 }
 
 echo $OUTPUT->header();
@@ -51,10 +51,10 @@ try {
     \mod_miniapp\backend::check_enabled($DB->get_record('miniapp', ['id' => $cm->instance], '*', MUST_EXIST));
     $upload = $_FILES['file'] ?? null;
     $toolarge = new moodle_exception(
-        'uploadtoolarge',
-        'mod_miniapp',
+        'dndmaxbytes',
+        'error',
         '',
-        display_size(get_max_upload_file_size($CFG->maxbytes, $course->maxbytes))
+        ['size' => display_size(get_max_upload_file_size($CFG->maxbytes, $course->maxbytes))]
     );
     if (!is_array($upload) || !is_int($upload['error'] ?? null)) {
         // PHP drops the whole request body when it is larger than post_max_size.
@@ -70,6 +70,6 @@ try {
     }
     $result = app_files::upload($cm, $view, $upload['tmp_name'], (string)$upload['name']);
 } catch (moodle_exception $e) {
-    $result = ['error' => $e->getMessage()];
+    $result = ['error' => $e->getMessage(), 'code' => \mod_miniapp\error_codes::get($e)];
 }
 echo json_encode($result);

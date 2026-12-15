@@ -62,7 +62,7 @@ class backend_management_table extends \core_admin\table\plugin_management_table
         $columns = [];
         foreach (parent::get_column_list() as $column => $title) {
             if ($column === 'settings') {
-                $columns['warning'] = get_string('backendwarning', 'mod_miniapp');
+                $columns['warning'] = get_string('warning');
             }
             $columns[$column] = $title;
         }

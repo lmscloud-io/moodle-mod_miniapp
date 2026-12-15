@@ -58,7 +58,7 @@ final class backend_test extends \advanced_testcase {
         $this->setUser($teacher);
         $this->assertTrue($backend->can_view_app_file($cm, constants::SUBMISSION_FILEAREA, $attempt->id, 'a.txt'));
         $this->assertSame(
-            [['error' => get_string('nobackendcalls', 'mod_miniapp')]],
+            [['error' => 'This mini app has no backend to receive the data.', 'code' => error_codes::APPERROR]],
             $backend->handle_calls($cm, constants::VIEW_STUDENT, [['action' => 'ping', 'data' => null]])
         );
     }
@@ -130,7 +130,8 @@ final class backend_test extends \advanced_testcase {
     }
 
     /**
-     * handle_calls() passes each call to handle_call(); an error fails only its call, a coding error fails all
+     * handle_calls() passes each call to handle_call(); an error fails only its call, with its message and its code for
+     * the app, and a coding error fails all
      */
     public function test_handle_calls(): void {
         $this->resetAfterTest();
@@ -141,7 +142,9 @@ final class backend_test extends \advanced_testcase {
             #[\Override]
             public function handle_call(\cm_info $cm, string $view, string $action, mixed $data): mixed {
                 if ($action === 'fail') {
-                    throw new \moodle_exception('invalidview', 'mod_miniapp');
+                    throw new \moodle_exception('activityclosed', 'mod_miniapp');
+                } else if ($action === 'wrong') {
+                    throw new api_exception('Wrong data.');
                 } else if ($action === 'bug') {
                     throw new \coding_exception('Bug');
                 }
@@ -152,11 +155,13 @@ final class backend_test extends \advanced_testcase {
         $calls = [
             ['action' => 'echo', 'data' => ['a' => 1]],
             ['action' => 'fail', 'data' => null],
+            ['action' => 'wrong', 'data' => null],
             ['action' => 'echo', 'data' => null],
         ];
         $this->assertSame([
             ['result' => ['student', 'echo', ['a' => 1]]],
-            ['error' => get_string('invalidview', 'mod_miniapp')],
+            ['error' => get_string('activityclosed', 'mod_miniapp'), 'code' => error_codes::CLOSED],
+            ['error' => 'Wrong data.', 'code' => error_codes::APPERROR],
             ['result' => ['student', 'echo', null]],
         ], $backend->handle_calls($cm, constants::VIEW_STUDENT, $calls));
 

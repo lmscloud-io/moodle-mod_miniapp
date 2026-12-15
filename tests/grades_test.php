@@ -66,15 +66,19 @@ final class grades_test extends \advanced_testcase {
     /**
      * Asserts that a call fails with an error
      *
-     * @param string $errorcode
+     * @param string $expected the error code of a translated error, or a part of the message of an api_exception
      * @param callable $call
      * @return \moodle_exception the error
      */
-    private function assert_error(string $errorcode, callable $call): \moodle_exception {
+    private function assert_error(string $expected, callable $call): \moodle_exception {
         try {
             $call();
         } catch (\moodle_exception $e) {
-            $this->assertSame($errorcode, $e->errorcode);
+            if ($e instanceof api_exception) {
+                $this->assertStringContainsString($expected, $e->getMessage());
+            } else {
+                $this->assertSame($expected, $e->errorcode);
+            }
             return $e;
         }
         $this->fail('Exception expected');
@@ -533,17 +537,19 @@ final class grades_test extends \advanced_testcase {
         $this->setUser($teacher);
         $valid = ['userid' => $student->id, 'grade' => 1.0];
         foreach ([$othergroup->id, $notenrolled->id, $teacher->id] as $userid) {
-            $this->assert_error('gradeunknownuser', fn() => grades::save($cm, [$valid, ['userid' => $userid, 'grade' => 1.0]]));
+            $this->assert_error('is not a participant', fn() => grades::save($cm, [$valid, ['userid' => $userid, 'grade' => 1.0]]));
         }
         foreach ([1.5, -0.1] as $grade) {
             $this->assert_error('codingerror', fn() => grades::save($cm, [$valid, ['userid' => $student->id, 'grade' => $grade]]));
         }
         $this->assert_error('codingerror', fn() => grades::save($cm, [$valid, $valid]));
         $release = ['userid' => $other->id, 'released' => true];
-        $e = $this->assert_error('gradereleasenograde', fn() => grades::save($cm, [$valid, $release]));
-        $this->assertEquals($other->id, $e->a);
+        $this->assert_error(
+            'The user with id ' . $other->id . ' has no grade to release.',
+            fn() => grades::save($cm, [$valid, $release])
+        );
         $large = ['userid' => $other->id, 'studentdata' => ['x' => str_repeat('a', 16377)]];
-        $this->assert_error('gradedatatoolarge', fn() => grades::save($cm, [$valid, $large]));
+        $this->assert_error('The grading data of a user are larger than', fn() => grades::save($cm, [$valid, $large]));
         $this->assertFalse($DB->record_exists('miniapp_grade', []));
     }
 
@@ -603,9 +609,12 @@ final class grades_test extends \advanced_testcase {
         $this->assertSame('Note', $record->feedback);
         $this->assertSame('{"a":1}', $record->graderdata);
         $this->assertSame('{"b":2}', $record->studentdata);
-        $this->assert_error('gradenotpoints', fn() => grades::handle_call($cm, $miniapp, ['grades' => [['grade' => 5] + $entry]]));
         $this->assert_error(
-            'gradereleasenograde',
+            'not graded in points',
+            fn() => grades::handle_call($cm, $miniapp, ['grades' => [['grade' => 5] + $entry]])
+        );
+        $this->assert_error(
+            'has no grade to release',
             fn() => grades::handle_call($cm, $miniapp, ['grades' => [['released' => true] + $entry]])
         );
     }
@@ -644,7 +653,7 @@ final class grades_test extends \advanced_testcase {
             ['grades' => [$valid + ['released' => null]]],
         ];
         foreach ($invalid as $data) {
-            $this->assert_error('invalidgradesdata', fn() => $set($data));
+            $this->assert_error('The data must be an object', fn() => $set($data));
         }
         foreach ([11, -1, '5', true] as $grade) {
             $this->assert_error('gradeoutofrange', fn() => $set(['grades' => [['grade' => $grade] + $valid]]));
@@ -653,10 +662,13 @@ final class grades_test extends \advanced_testcase {
             $this->assert_error('gradecomment', fn() => $set(['grades' => [$valid + ['comment' => $comment]]]));
         }
         foreach ([[1, 2], 'x', 5, true] as $data) {
-            $this->assert_error('gradedatainvalid', fn() => $set(['grades' => [$valid + ['graderdata' => $data]]]));
-            $this->assert_error('gradedatainvalid', fn() => $set(['grades' => [$valid + ['studentdata' => $data]]]));
+            $this->assert_error('must be a JSON object', fn() => $set(['grades' => [$valid + ['graderdata' => $data]]]));
+            $this->assert_error('must be a JSON object', fn() => $set(['grades' => [$valid + ['studentdata' => $data]]]));
         }
-        $this->assert_error('gradeunknownuser', fn() => $set(['grades' => [$valid, ['userid' => (int)$other->id, 'grade' => 5]]]));
+        $this->assert_error(
+            'is not a participant',
+            fn() => $set(['grades' => [$valid, ['userid' => (int)$other->id, 'grade' => 5]]])
+        );
         $this->assertFalse($DB->record_exists('miniapp_grade', []));
 
         // Without the capability.
@@ -746,7 +758,7 @@ final class grades_test extends \advanced_testcase {
 
         // Without a grade in points, there are no points.
         $miniapp->grade = -$this->getDataGenerator()->create_scale()->id;
-        $this->assert_error('gradenotpoints', fn() => grades::from_points($miniapp, 5));
+        $this->assert_error('not graded in points', fn() => grades::from_points($miniapp, 5));
         $this->assertNull(grades::to_points($miniapp, 0.5));
     }
 

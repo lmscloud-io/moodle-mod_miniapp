@@ -16,6 +16,7 @@
 
 namespace miniappbackend_questionnaire;
 
+use mod_miniapp\api_exception;
 use mod_miniapp\constants;
 use mod_miniapp\field_types;
 
@@ -129,7 +130,7 @@ class config {
      *
      * @param string $json configuration as entered in the form, empty for a questionnaire without questions
      * @return config
-     * @throws \moodle_exception with the message of the first problem found
+     * @throws api_exception with the message of the first problem found
      */
     public static function parse(string $json): config {
         $config = new self();
@@ -138,67 +139,63 @@ class config {
         }
         $data = json_decode($json);
         if (json_last_error() !== JSON_ERROR_NONE) {
-            throw new \moodle_exception('invalidbackendconfig', 'mod_miniapp', '', json_last_error_msg());
+            throw new api_exception('The configuration is not valid JSON: ' . json_last_error_msg());
         }
         if (!$data instanceof \stdClass) {
-            throw new \moodle_exception('confignotobject', 'miniappbackend_questionnaire');
+            throw new api_exception('The configuration must be a JSON object.');
         }
 
         $allowed = ['questions', 'maxattempts', 'buildonlast', 'teacherattempts', 'grademethod', 'review', 'stats'];
         foreach (array_keys((array)$data) as $key) {
             if (!in_array($key, $allowed, true)) {
-                throw new \moodle_exception(
-                    'configunknownkey',
-                    'miniappbackend_questionnaire',
-                    '',
-                    ['key' => $key, 'allowed' => implode(', ', $allowed)]
-                );
+                throw new api_exception('Unknown key "' . $key . '" in the configuration. The allowed keys are: ' .
+                    implode(', ', $allowed) . '.');
             }
         }
         if (property_exists($data, 'maxattempts')) {
             if (!is_int($data->maxattempts) || $data->maxattempts < 0) {
-                throw new \moodle_exception('configsetting_maxattempts', 'miniappbackend_questionnaire');
+                throw new api_exception('"maxattempts" must be a whole number, 0 for unlimited attempts.');
             }
             $config->maxattempts = $data->maxattempts;
         }
         if (property_exists($data, 'buildonlast')) {
             if (!is_bool($data->buildonlast)) {
-                throw new \moodle_exception('configsetting_buildonlast', 'miniappbackend_questionnaire');
+                throw new api_exception('"buildonlast" must be true or false.');
             }
             $config->buildonlast = $data->buildonlast;
         }
         if (property_exists($data, 'teacherattempts')) {
             $values = [constants::ATTEMPTS_LAST, constants::ATTEMPTS_BEST, constants::ATTEMPTS_ALL];
             if (!in_array($data->teacherattempts, $values, true)) {
-                throw new \moodle_exception('configsetting_teacherattempts', 'miniappbackend_questionnaire');
+                throw new api_exception('"teacherattempts" must be "last", "best" or "all".');
             }
             $config->teacherattempts = $data->teacherattempts;
         }
         if (property_exists($data, 'grademethod')) {
             $values = [constants::GRADE_HIGHEST, constants::GRADE_LAST, constants::GRADE_FIRST, constants::GRADE_AVERAGE];
             if (!in_array($data->grademethod, $values, true)) {
-                throw new \moodle_exception('configsetting_grademethod', 'miniappbackend_questionnaire');
+                throw new api_exception('"grademethod" must be "highest", "last", "first" or "average".');
             }
             $config->grademethod = $data->grademethod;
         }
         if (property_exists($data, 'review')) {
             $values = [self::REVIEW_NONE, self::REVIEW_GRADE, self::REVIEW_MARKS, self::REVIEW_ANSWERS];
             if (!in_array($data->review, $values, true)) {
-                throw new \moodle_exception('configsetting_review', 'miniappbackend_questionnaire');
+                throw new api_exception('"review" must be "none", "grade", "marks" or "answers".');
             }
             $config->review = $data->review;
         }
         if (property_exists($data, 'stats')) {
             $values = [self::STATS_NEVER, self::STATS_AFTERSUBMISSION, self::STATS_ALWAYS];
             if (!in_array($data->stats, $values, true)) {
-                throw new \moodle_exception('configsetting_stats', 'miniappbackend_questionnaire');
+                throw new api_exception('"stats" must be "never", "aftersubmission" or "always".');
             }
             $config->stats = $data->stats;
         }
 
         $questions = $data->questions ?? [];
         if (!is_array($questions)) {
-            throw new \moodle_exception('configquestions', 'miniappbackend_questionnaire');
+            throw new api_exception('"questions" must be a list of questions.');
         }
         $ids = [];
         foreach ($questions as $index => $question) {
@@ -206,12 +203,7 @@ class config {
             $name = $hasid ? '"' . $question->id . '"' : '#' . ($index + 1);
             $error = self::validate_question($question, $ids);
             if ($error !== null) {
-                throw new \moodle_exception(
-                    'configquestion',
-                    'miniappbackend_questionnaire',
-                    '',
-                    ['question' => $name, 'error' => $error]
-                );
+                throw new api_exception('Question ' . $name . ': ' . $error);
             }
             $ids[$question->id] = true;
             $config->questions[] = $question;
@@ -228,79 +220,81 @@ class config {
      */
     protected static function validate_question(mixed $question, array $ids): ?string {
         if (!$question instanceof \stdClass) {
-            return get_string('questionnotobject', 'miniappbackend_questionnaire');
+            return 'a question must be a JSON object.';
         }
         if (!isset($question->id) || !is_string($question->id) || $question->id === '') {
-            return get_string('questionid', 'miniappbackend_questionnaire');
+            return 'every question needs an "id" that is a non-empty string.';
         }
         if (isset($ids[$question->id])) {
-            return get_string('questionduplicateid', 'miniappbackend_questionnaire');
+            return 'another question has the same id.';
         }
         if (!is_string($question->type ?? null) || !array_key_exists($question->type, self::TYPE_KEYS)) {
-            return get_string('questiontype', 'miniappbackend_questionnaire');
+            return '"type" must be "choice", "text", "html", "rawtext", "number" or "file".';
         }
         $allowed = array_merge(self::QUESTION_KEYS, self::TYPE_KEYS[$question->type]);
         foreach (array_keys((array)$question) as $key) {
             if (!in_array($key, $allowed, true)) {
-                $a = ['key' => $key, 'allowed' => implode(', ', $allowed)];
-                return get_string('questionunknownkey', 'miniappbackend_questionnaire', $a);
+                return 'unknown key "' . $key . '". The allowed keys for this type are: ' . implode(', ', $allowed) .
+                    '. Put what the app shows in "display".';
             }
         }
         if (isset($question->optional) && !is_bool($question->optional)) {
-            return get_string('mustbeboolean', 'miniappbackend_questionnaire', 'optional');
+            return '"optional" must be true or false.';
         }
         if (isset($question->stats) && !is_bool($question->stats)) {
-            return get_string('mustbeboolean', 'miniappbackend_questionnaire', 'stats');
+            return '"stats" must be true or false.';
         }
         if (in_array($question->type, self::MANUAL_ONLY_TYPES, true) && !empty($question->stats)) {
-            return get_string('questionnostats', 'miniappbackend_questionnaire', $question->type);
+            return 'a ' . $question->type . ' question is never in the answer statistics: remove "stats".';
         }
         foreach (self::OBJECT_KEYS as $key) {
             if (isset($question->$key) && !$question->$key instanceof \stdClass) {
-                return get_string('mustbeobject', 'miniappbackend_questionnaire', $key);
+                return '"' . $key . '" must be a JSON object.';
             }
         }
 
         if ($question->type === self::TYPE_CHOICE) {
             if (isset($question->multiple) && !is_bool($question->multiple)) {
-                return get_string('mustbeboolean', 'miniappbackend_questionnaire', 'multiple');
+                return '"multiple" must be true or false.';
             }
             $options = $question->options ?? null;
             if (!is_array($options) || !$options) {
-                return get_string('questionoptions', 'miniappbackend_questionnaire');
+                return 'a choice question needs "options", a list of objects, each with an "id" that is a non-empty string and ' .
+                    'unique in the question.';
             }
             $optionids = [];
             foreach ($options as $option) {
                 $id = $option instanceof \stdClass ? ($option->id ?? null) : null;
                 if (!is_string($id) || $id === '' || isset($optionids[$id])) {
-                    return get_string('questionoptions', 'miniappbackend_questionnaire');
+                    return 'a choice question needs "options", a list of objects, each with an "id" that is a non-empty ' .
+                        'string and unique in the question.';
                 }
                 $optionids[$id] = true;
                 foreach (array_keys((array)$option) as $key) {
                     if (!in_array($key, self::OPTION_KEYS, true)) {
-                        $a = ['key' => $key, 'allowed' => implode(', ', self::OPTION_KEYS)];
-                        return get_string('optionunknownkey', 'miniappbackend_questionnaire', $a);
+                        return 'unknown key "' . $key . '" in an option. The allowed keys are: ' .
+                            implode(', ', self::OPTION_KEYS) . '. Put what the app shows in "display".';
                     }
                 }
                 if (isset($option->display) && !$option->display instanceof \stdClass) {
-                    return get_string('mustbeobject', 'miniappbackend_questionnaire', 'options.display');
+                    return '"options.display" must be a JSON object.';
                 }
             }
         } else if ($question->type === self::TYPE_NUMBER) {
             foreach (['min', 'max', 'step'] as $key) {
                 if (isset($question->$key) && !self::is_number($question->$key)) {
-                    return get_string('mustbenumber', 'miniappbackend_questionnaire', $key);
+                    return '"' . $key . '" must be a number.';
                 }
             }
             if (isset($question->min) && isset($question->max) && $question->min > $question->max) {
-                return get_string('questionminmax', 'miniappbackend_questionnaire');
+                return '"min" must not be greater than "max".';
             }
             if (isset($question->step) && $question->step <= 0) {
-                return get_string('questionstep', 'miniappbackend_questionnaire');
+                return '"step" must be greater than 0.';
             }
         } else if (in_array($question->type, self::TEXT_TYPES, true) && property_exists($question, 'limit')) {
             if (!is_int($question->limit) || $question->limit < 1 || $question->limit > field_types::TEXT_LIMIT_MAX) {
-                return get_string('questionlimit', 'miniappbackend_questionnaire', field_types::TEXT_LIMIT_MAX);
+                return '"limit" must be a whole number from 1 to ' . field_types::TEXT_LIMIT_MAX . '.';
             }
         } else if ($question->type === self::TYPE_FILE && ($error = field_types::check_file_definition($question))) {
             return $error;
@@ -319,38 +313,39 @@ class config {
         $grading = $question->grading;
         foreach (array_keys((array)$grading) as $key) {
             if (!in_array($key, self::GRADING_KEYS, true)) {
-                $a = ['key' => $key, 'allowed' => implode(', ', self::GRADING_KEYS)];
-                return get_string('gradingunknownkey', 'miniappbackend_questionnaire', $a);
+                return 'unknown key "' . $key . '" in "grading". The allowed keys are: ' .
+                    implode(', ', self::GRADING_KEYS) . '.';
             }
         }
         if (isset($grading->maxgrade) && (!self::is_number($grading->maxgrade) || $grading->maxgrade < 0)) {
-            return get_string('gradingmaxgrade', 'miniappbackend_questionnaire');
+            return '"grading.maxgrade" must be a number that is not negative.';
         }
         if (isset($grading->manual) && !is_bool($grading->manual)) {
-            return get_string('mustbeboolean', 'miniappbackend_questionnaire', 'grading.manual');
+            return '"grading.manual" must be true or false.';
         }
         if (
             in_array($question->type, self::MANUAL_ONLY_TYPES, true)
             && (isset($grading->correct) || isset($grading->casesensitive))
         ) {
-            return get_string('gradingmanualonly', 'miniappbackend_questionnaire', $question->type);
+            return 'A ' . $question->type . ' question is not graded automatically: it cannot have "correct" or ' .
+                '"casesensitive". Grade it by hand with "manual": true.';
         }
         if (!empty($grading->manual)) {
             if (isset($grading->correct) || isset($grading->casesensitive)) {
-                return get_string('gradingmanual', 'miniappbackend_questionnaire');
+                return 'A question with "grading.manual" cannot have "correct" or "casesensitive".';
             }
             if (isset($grading->maxgrade) && $grading->maxgrade <= 0) {
-                return get_string('gradingmanualmaxgrade', 'miniappbackend_questionnaire');
+                return '"grading.maxgrade" of a manual question must be greater than 0.';
             }
             return null;
         }
         $istext = in_array($question->type, [self::TYPE_TEXT, self::TYPE_HTML], true);
         if (isset($grading->casesensitive) && (!$istext || !is_bool($grading->casesensitive))) {
-            return get_string('gradingcasesensitive', 'miniappbackend_questionnaire');
+            return '"grading.casesensitive" must be true or false, and only text and html questions have it.';
         }
         if (!isset($grading->correct)) {
             if (isset($grading->maxgrade) && $grading->maxgrade > 0) {
-                return get_string('gradingnocorrect', 'miniappbackend_questionnaire');
+                return '"grading.maxgrade" is above 0, but "grading.correct" is missing.';
             }
             return null;
         }
@@ -362,20 +357,22 @@ class config {
             foreach ($valid ? $correct : [] as $id) {
                 $valid = $valid && is_string($id) && in_array($id, $optionids, true);
             }
-            return $valid ? null : get_string('gradingcorrectchoice', 'miniappbackend_questionnaire');
+            return $valid ? null : '"grading.correct" must be a list of ids of the options of this question, each once.';
         } else if ($istext) {
             $valid = is_array($correct) && $correct;
             foreach ($valid ? $correct : [] as $answer) {
                 $valid = $valid && is_string($answer) && trim($answer) !== '' && !field_types::has_tag($answer);
             }
-            return $valid ? null : get_string('gradingcorrecttext', 'miniappbackend_questionnaire');
+            return $valid ? null : '"grading.correct" must be a list of accepted answers, each a non-empty string without ' .
+                'HTML tags.';
         }
         $valid = is_array($correct) && $correct;
         foreach ($valid ? $correct : [] as $answer) {
             $valid = $valid && (self::is_number($answer) || ($answer instanceof \stdClass && self::is_number($answer->value ?? null)
                 && (!isset($answer->tolerance) || (self::is_number($answer->tolerance) && $answer->tolerance >= 0))));
         }
-        return $valid ? null : get_string('gradingcorrectnumber', 'miniappbackend_questionnaire');
+        return $valid ? null : '"grading.correct" must be a list of numbers, or of objects such as ' .
+            '{"value": 3.14, "tolerance": 0.01}.';
     }
 
     /**

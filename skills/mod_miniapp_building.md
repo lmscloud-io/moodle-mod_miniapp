@@ -62,15 +62,32 @@ Moodle adds a script to the top of the document that defines `window.miniapp` be
 
 - `miniapp.ready()` returns a promise of the initial data of the backend, null without a backend. It needs no request to the server, so wait for it before you show what depends on it.
 - `miniapp.call(action, data)` sends a call to the backend and returns a promise of its result. The backend's instructions list the actions and their data; the data must be something JSON can encode.
-- A call that the backend refuses rejects with an Error. Its message is written for the user, so show it, as text (`textContent`). Without a backend every call fails.
+- A call that fails rejects with an Error. Its `message` is written for the user, so show it, as text (`textContent`), and its `code` says what else to do, see "Errors" below. Without a backend every call fails.
 - `miniapp.upload(file, {filename, onprogress})` uploads a `File` from a file input, or a `Blob` such as a resized photo from a canvas, and returns a promise of `{draftid, filename, filesize, mimetype, url}`. Name a `Blob` with the extension of its type. Send the result to the backend in a call, as its instructions say; it rejects with an Error with the message to show when the backend accepts no files, the file is too large or the user is a guest. `onprogress(loaded, total)` follows a large upload. The `url` of a file works only inside the frame, for the current user.
 - `miniapp.record({video, prompt, maxseconds, maxbytes, onprogress})` lets the user record audio, or video with `video: true`, in a dialog of the page, and uploads the recording: it returns a promise of the same result as `upload()`, or of null when the user closes the dialog without a recording. The frame cannot use the camera or the microphone itself. The dialog covers the app, so give it in `prompt` what to say, such as the question to answer, as plain text of up to 300 characters. The recording stops at `maxseconds`, and before it gets larger than `maxbytes` or the limit of uploads.
 - `miniapp.photo({prompt, onprogress})` lets the user take a photo with the camera in a dialog of the page, with `prompt` as for `record()`, and uploads it as a JPEG image of at most 1600 pixels: it returns a promise of the same result as `upload()`, or of null when the user closes the dialog without a photo.
 - `miniapp.on(name, handler)` receives the messages that the page posts to the app, such as the changes that other users made, and returns a function that stops receiving them. The backend's instructions name its messages and their data. Register the handler when the app starts: a message that comes while the app has no handler is lost.
 - `miniapp.userpicture(userid, size)` returns the URL of the profile picture of a user, for an `img` element: `size` is `"f1"` (100 pixels, the default), `"f2"` (35 pixels) or `"f3"` (512 pixels). Use it after `ready()` with the user ids that the backend gives, and put the name of the user in the `alt` of the image. A user without a picture, or whose picture the site does not show to the current user, gets the default picture of the site. Each picture is one request, so prefer `"f2"` in long lists.
-- The page sends the calls to the server together, at most once a second, so a call can take a second or two. Show that something is happening, and do not wait for one call before you make an unrelated one.
+- The page sends the calls to the server together, at most once a second, so a call can take a second or two. Show that something is happening, and do not wait for one call before you make an unrelated one. The page never repeats a call that failed.
 - The app does not know who the user is, except from the backend's data.
 - Grades that teachers give in the teacher view, with a backend that has the call `setgrades`, are drafts until they are released. With them the app can store `graderdata` and `studentdata` for its own grading, such as rubrics or the marks of several markers. Every grader can read and change `graderdata` and `studentdata` through the JavaScript of the page, whatever the app shows or allows, and the student reads `studentdata`: use them among trusted teachers only. The backend's instructions have the details.
+
+### Errors
+
+The Error of a failed `call()`, `upload()`, `record()` or `photo()` has one of these codes:
+
+| `code` | What happened | What the app does |
+|---|---|---|
+| `cancelled` | The user cancelled what the page asked them to confirm. | Nothing, not even the message. |
+| `session` | The user is no longer logged in, for example their session expired. | Keep what the user entered, and show the message. Nothing works until the page reloads. |
+| `closed` | The activity, the board or the attempt takes no more changes. | Show the work as read-only. |
+| `notallowed` | The user may not do this here. | Hide or disable the action. |
+| `changed` | Somebody else changed or deleted it in the meantime. | Load the data again, and let the user try again. |
+| `invalid` | What the user entered is not valid, such as a text too long or a file too large. | Show the message next to the input. |
+| `limit` | A limit that stays was reached, such as the number of attempts or of items. | Show the message. The same call will fail again. |
+| `later` | It does not work at the moment, such as too many changes in a short time or no connection. | Keep what the user entered, so that they can send it again. |
+| `apperror` | The app made a call that it cannot make: a bug of the app. | Show the message. Fix the app. |
+| `error` | Anything else, such as a problem of the site. | Show the message. |
 
 ## Backends
 

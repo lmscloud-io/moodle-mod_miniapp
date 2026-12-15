@@ -111,12 +111,12 @@ class view implements \core\output\named_templatable, \renderable {
         $pagemoduleoptions = $hascontent ? $backend->get_page_module_options($this->cm, $this->view) : [];
         $initdata = $hascontent ? $backend->get_init_data($this->cm, $this->view) : null;
         // The page records for the app, which cannot use the camera or the microphone in its frame.
-        [$uploadlimit, $uploaderror] = [0, ''];
+        [$uploadlimit, $uploaderror, $uploaderrorcode] = [0, '', ''];
         if ($hascontent) {
             try {
                 $uploadlimit = app_files::get_upload_limit($this->cm, $this->view, $backend);
             } catch (\moodle_exception $e) {
-                $uploaderror = $e->getMessage();
+                [$uploaderror, $uploaderrorcode] = [$e->getMessage(), \mod_miniapp\error_codes::get($e)];
             }
         }
         $config = [
@@ -130,6 +130,7 @@ class view implements \core\output\named_templatable, \renderable {
             'initdata' => files::rewrite_urls_in_data($initdata, $this->cm),
             'uploadlimit' => $uploadlimit,
             'uploaderror' => $uploaderror,
+            'uploaderrorcode' => $uploaderrorcode,
             'userpictureurl' => $userpictures ? \moodle_url::make_file_url('/mod/miniapp/file.php', '/' . $this->cm->id . '/'
                 . app_files::get_key($this->cm) . '/user/')->out(false) : '',
             // Whether the page warns about what the content security policy of the site blocks, see bridge::get_policy().

@@ -16,6 +16,7 @@
 
 namespace miniappbackend_collaboration;
 
+use mod_miniapp\api_exception;
 use mod_miniapp\field_types;
 
 /**
@@ -220,7 +221,7 @@ class config {
      *
      * @param string $json configuration as entered in the form, empty for an activity without collections
      * @return config
-     * @throws \moodle_exception with the message of the first problem found
+     * @throws api_exception with the message of the first problem found
      */
     public static function parse(string $json): config {
         if (trim($json) === '') {
@@ -228,39 +229,40 @@ class config {
         }
         $data = json_decode($json);
         if (json_last_error() !== JSON_ERROR_NONE) {
-            throw new \moodle_exception('invalidbackendconfig', 'mod_miniapp', '', json_last_error_msg());
+            throw new api_exception('The configuration is not valid JSON: ' . json_last_error_msg());
         }
         if (!$data instanceof \stdClass) {
-            throw new \moodle_exception('confignotobject', 'miniappbackend_collaboration');
+            throw new api_exception('The configuration must be a JSON object.');
         }
         foreach (array_keys((array)$data) as $key) {
             if (!in_array($key, self::CONFIG_KEYS, true)) {
-                $a = ['key' => $key, 'allowed' => implode(', ', self::CONFIG_KEYS)];
-                throw new \moodle_exception('configunknownkey', 'miniappbackend_collaboration', '', $a);
+                throw new api_exception('Unknown key "' . $key . '" in the configuration. The allowed keys are: ' .
+                    implode(', ', self::CONFIG_KEYS) . '.');
             }
         }
         $userquota = $data->userquota ?? self::USERQUOTA;
         if (!is_int($userquota) || $userquota < 1 || $userquota > self::USERQUOTA_MAX) {
-            throw new \moodle_exception('configuserquota', 'miniappbackend_collaboration', '', self::USERQUOTA_MAX);
+            throw new api_exception('"userquota" must be a whole number of bytes from 1 to ' . self::USERQUOTA_MAX . '.');
         }
         $live = $data->live ?? self::LIVE_SYNC;
         if (!in_array($live, self::LIVE_MODES, true)) {
-            throw new \moodle_exception('configlive', 'miniappbackend_collaboration', '', implode('", "', self::LIVE_MODES));
+            throw new api_exception('"live" must be one of "' . implode('", "', self::LIVE_MODES) . '".');
         }
         if ($live === self::LIVE_PUSH) {
             $autolock = $data->autolock ?? self::PUSH_AUTOLOCK;
             if (!is_int($autolock) || $autolock < 1 || $autolock > self::PUSH_AUTOLOCK_MAX) {
-                throw new \moodle_exception('configautolockpush', 'miniappbackend_collaboration', '', self::PUSH_AUTOLOCK_MAX);
+                throw new api_exception('With "live": "push", "autolock" must be a number of seconds from 1 to ' .
+                    self::PUSH_AUTOLOCK_MAX . ': a push reaches a user who lost access until the board locks.');
             }
         } else {
             $autolock = $data->autolock ?? 0;
             if (!is_int($autolock) || $autolock < 0 || $autolock > self::AUTOLOCK_MAX) {
-                throw new \moodle_exception('configautolock', 'miniappbackend_collaboration', '', self::AUTOLOCK_MAX);
+                throw new api_exception('"autolock" must be a number of seconds from 0 to ' . self::AUTOLOCK_MAX . '.');
             }
         }
         $list = $data->collections ?? [];
         if (!is_array($list)) {
-            throw new \moodle_exception('configcollections', 'miniappbackend_collaboration');
+            throw new api_exception('"collections" must be a list of collections.');
         }
 
         $collections = [];
@@ -269,16 +271,16 @@ class config {
             $name = self::is_id($id) && strlen($id) <= self::COLLECTION_ID_MAX ? '"' . $id . '"' : '#' . ($index + 1);
             $error = self::validate_collection($collection, $collections);
             if ($error !== null) {
-                $a = ['collection' => $name, 'error' => $error];
-                throw new \moodle_exception('configcollection', 'miniappbackend_collaboration', '', $a);
+                throw new api_exception('Collection ' . $name . ': ' . $error);
             }
             $collections[$id] = self::fill_defaults($collection);
         }
 
         $size = array_sum(array_map([self::class, 'get_initial_data_size'], $collections));
         if ($size > self::INITIAL_DATA_MAX) {
-            $a = ['size' => $size, 'max' => self::INITIAL_DATA_MAX];
-            throw new \moodle_exception('configinitialdata', 'miniappbackend_collaboration', '', $a);
+            throw new api_exception('The initial data could have ' . $size . ' characters, more than ' .
+                self::INITIAL_DATA_MAX . ': lower "preload" or the "limit" of the preloaded text fields, or leave fields ' .
+                'out with "preloadfields".');
         }
         return new self($collections, $userquota, $live, $autolock);
     }
@@ -291,65 +293,67 @@ class config {
      * @return string|null the problem, or null if the collection is valid
      */
     protected static function validate_collection(mixed $collection, array $previous): ?string {
-        $str = fn(string $identifier, mixed $a = null) => get_string($identifier, 'miniappbackend_collaboration', $a);
         if (!$collection instanceof \stdClass) {
-            return $str('collectionnotobject');
+            return 'every collection must be a JSON object.';
         }
         if (!self::is_id($collection->id ?? null) || strlen($collection->id) > self::COLLECTION_ID_MAX) {
-            return $str('collectionid', self::COLLECTION_ID_MAX);
+            return 'every collection needs an "id" of 1 to ' . self::COLLECTION_ID_MAX . ' letters, digits, underscores ' .
+                'and hyphens.';
         }
         if (array_key_exists($collection->id, $previous)) {
-            return $str('collectionduplicateid');
+            return 'another collection has the same id.';
         }
         foreach (array_keys((array)$collection) as $key) {
             if (!in_array($key, self::COLLECTION_KEYS, true)) {
-                return $str('collectionunknownkey', ['key' => $key, 'allowed' => implode(', ', self::COLLECTION_KEYS)]);
+                return 'unknown key "' . $key . '". The allowed keys are: ' . implode(', ', self::COLLECTION_KEYS) . '.';
             }
         }
         if (!($collection->fields ?? null) instanceof \stdClass) {
-            return $str('collectionfields');
+            return '"fields" must be a JSON object with the definition of each field.';
         }
         $fields = (array)$collection->fields;
         foreach ($fields as $id => $field) {
             if (($error = self::validate_field((string)$id, $field)) !== null) {
-                return $str('collectionfield', ['field' => $id, 'error' => $error]);
+                return 'field "' . $id . '": ' . $error;
             }
         }
 
         $keytypes = array_keys(array_filter($fields, fn($field) => in_array($field->type, self::KEY_TYPES, true)));
         if (property_exists($collection, 'key') && !self::is_list_of($collection->key, $keytypes, true)) {
-            return $str('collectionkey');
+            return '"key" must be a non-empty list of different fields of the type "text", "int" or "choice".';
         }
         $write = [self::WRITE_PARTICIPANTS, self::WRITE_CONTRIBUTORS];
         if (property_exists($collection, 'write') && !self::is_list_of($collection->write, $write, true)) {
-            return $str('collectionwrite');
+            return '"write" must be a non-empty list of different entries: "participants", "contributors".';
         }
         foreach (['edit', 'delete'] as $key) {
             $rules = [self::RULE_OWN, self::RULE_ANY, self::RULE_NONE];
             if (property_exists($collection, $key) && !in_array($collection->$key, $rules, true)) {
-                return $str('collectionrule', $key);
+                return '"' . $key . '" must be "own", "any" or "none".';
             }
         }
         if (property_exists($collection, 'ratelimit') && !self::is_ratelimit($collection->ratelimit)) {
-            return $str('collectionratelimit', ['count' => self::RATELIMIT_COUNT_MAX, 'seconds' => self::RATELIMIT_SECONDS_MAX]);
+            return '"ratelimit" must be a JSON object with "count", a whole number from 1 to ' . self::RATELIMIT_COUNT_MAX .
+                ', and "seconds", a whole number from 1 to ' . self::RATELIMIT_SECONDS_MAX . '.';
         }
         $maxitems = $collection->maxitems ?? self::MAXITEMS;
         if (!is_int($maxitems) || $maxitems < 1 || $maxitems > self::MAXITEMS_MAX) {
-            return $str('collectionmaxitems', self::MAXITEMS_MAX);
+            return '"maxitems" must be a whole number from 1 to ' . self::MAXITEMS_MAX . '.';
         }
         $entries = array_merge(array_keys($fields), [self::AUTHOR, self::CREATOR], self::PROPERTIES);
         if (!self::is_list_of($collection->visible ?? null, $entries, false)) {
-            return $str('collectionvisible');
+            return '"visible" is required: a list of different fields, with "author", "creator", "mine", "timecreated" ' .
+                'and "timemodified" where the app uses them.';
         }
         $preload = $collection->preload ?? 0;
         if (!is_int($preload) || $preload < 0 || $preload > $maxitems) {
-            return $str('collectionpreload');
+            return '"preload" must be a whole number from 0 to "maxitems".';
         }
         if (
             property_exists($collection, 'preloadfields')
             && !self::is_list_of($collection->preloadfields, $collection->visible, false)
         ) {
-            return $str('collectionpreloadfields');
+            return '"preloadfields" must be a list of different entries of "visible".';
         }
         return property_exists($collection, 'log') ? self::validate_log($collection->log, $fields) : null;
     }
@@ -362,26 +366,27 @@ class config {
      * @return string|null the problem, or null if the field is valid
      */
     protected static function validate_field(string $id, mixed $field): ?string {
-        $str = fn(string $identifier, mixed $a = null) => get_string($identifier, 'miniappbackend_collaboration', $a);
         if (!self::is_id($id) || in_array($id, self::RESERVED, true)) {
-            return $str('fieldid');
+            return 'the id of a field must be letters, digits, underscores and hyphens, and not "author", "creator", ' .
+                '"mine", "timecreated", "timemodified", "key", "action" or "time".';
         }
         if (!$field instanceof \stdClass) {
-            return $str('fieldnotobject');
+            return 'the definition must be a JSON object.';
         }
         if (!is_string($field->type ?? null) || !array_key_exists($field->type, self::TYPE_KEYS)) {
-            return $str('fieldtype');
+            return '"type" must be "text", "html", "rawtext", "int", "number", "bool", "choice" or "file".';
         }
         foreach (array_keys((array)$field) as $key) {
             if (!in_array($key, self::TYPE_KEYS[$field->type], true)) {
-                return $str('fieldunknownkey', ['key' => $key, 'allowed' => implode(', ', self::TYPE_KEYS[$field->type])]);
+                return 'unknown key "' . $key . '". The allowed keys for this type are: ' .
+                    implode(', ', self::TYPE_KEYS[$field->type]) . '.';
             }
         }
 
         if (in_array($field->type, field_types::TEXT_TYPES, true)) {
             $limit = $field->limit ?? field_types::TEXT_LIMIT;
             if (!is_int($limit) || $limit < 1 || $limit > self::TEXT_LIMIT_MAX) {
-                return $str('fieldlimit', self::TEXT_LIMIT_MAX);
+                return '"limit" must be a whole number from 1 to ' . self::TEXT_LIMIT_MAX . '.';
             }
         } else if ($field->type === self::TYPE_INT || $field->type === self::TYPE_NUMBER) {
             foreach (['min', 'max'] as $key) {
@@ -389,21 +394,21 @@ class config {
                     continue;
                 }
                 if ($field->type === self::TYPE_INT && !is_int($field->$key)) {
-                    return $str('mustbeinteger', $key);
+                    return '"' . $key . '" must be a whole number.';
                 }
                 if (!is_int($field->$key) && !is_float($field->$key)) {
-                    return $str('mustbenumber', $key);
+                    return '"' . $key . '" must be a number.';
                 }
             }
             if (isset($field->min) && isset($field->max) && $field->min > $field->max) {
-                return $str('fieldminmax');
+                return '"min" must not be greater than "max".';
             }
         } else if ($field->type === self::TYPE_CHOICE) {
             $options = $field->options ?? null;
             $valid = is_array($options) && $options && !array_filter($options, fn($option) => !is_string($option))
                 && count(array_unique($options, SORT_STRING)) === count($options);
             if (!$valid) {
-                return $str('fieldoptions');
+                return '"options" must be a non-empty list of different strings.';
             }
         } else if ($field->type === self::TYPE_FILE) {
             return field_types::check_file_definition($field);
@@ -419,22 +424,22 @@ class config {
      * @return string|null the problem, or null if the log is valid
      */
     protected static function validate_log(mixed $log, array $fields): ?string {
-        $str = fn(string $identifier) => get_string($identifier, 'miniappbackend_collaboration');
         if (
             !$log instanceof \stdClass || !property_exists($log, 'store')
             || array_diff(array_keys((array)$log), ['store', 'visible'])
         ) {
-            return $str('collectionlog');
+            return '"log" must be a JSON object with "store" and, optionally, "visible".';
         }
         $notfiles = array_keys(array_filter($fields, fn($field) => $field->type !== self::TYPE_FILE));
         if (!self::is_list_of($log->store, array_merge($notfiles, [self::LOG_KEY, self::LOG_ACTION, self::LOG_TIME]), true)) {
-            return $str('collectionlogstore');
+            return '"log.store" must be a non-empty list of different fields that are not files, and "key", "action" and ' .
+                '"time".';
         }
         if (
             property_exists($log, 'visible')
             && !self::is_list_of($log->visible, array_merge($log->store, [self::AUTHOR]), false)
         ) {
-            return $str('collectionlogvisible');
+            return '"log.visible" must be a list of different entries of "log.store", and "author".';
         }
         return null;
     }

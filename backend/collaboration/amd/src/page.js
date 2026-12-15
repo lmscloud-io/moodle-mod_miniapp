@@ -78,17 +78,15 @@ const FILES_PLACEHOLDER = '@@PLUGINFILE@@';
  * Asks the user to confirm a call that acts on many items at once
  *
  * @param {string} action
- * @returns {Promise} resolved when the user confirms, rejected with an error that has cancelled true when they cancel
+ * @returns {Promise} resolved when the user confirms, rejected with an error with the code "cancelled" when they cancel
  */
 const confirm = (action) => {
-    const prefix = action === 'clear' ? 'confirmclear' : 'confirmhideauthor';
-    return saveCancelPromise(
-        getString(prefix + 'title', COMPONENT),
-        getString(prefix, COMPONENT),
-        getString(prefix + 'button', COMPONENT),
-    ).catch(async() => {
-        const error = new Error(await getString('cancelled', COMPONENT));
-        error.cancelled = true;
+    const [question, button] = action === 'clear'
+        ? [getString('confirmclear', COMPONENT), getString('deleteall', 'core')]
+        : [getString('confirmhideauthor', COMPONENT), getString('hide', 'core')];
+    return saveCancelPromise(getString('confirm', 'core'), question, button).catch(async() => {
+        const error = new Error(await getString('cancelled', 'core'));
+        error.code = 'cancelled';
         throw error;
     });
 };
