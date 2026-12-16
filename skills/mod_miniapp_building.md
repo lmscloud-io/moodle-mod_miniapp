@@ -58,7 +58,7 @@ After the fields, you can recommend values for other settings in a short list:
 
 ## Talking to the backend
 
-Moodle adds a script to the top of the document that defines `window.miniapp` before your own scripts run:
+Moodle adds a script to the top of the document that defines `window.miniapp` before the app's own scripts run:
 
 - `miniapp.ready()` returns a promise of the initial data of the backend, null without a backend. It needs no request to the server, so wait for it before you show what depends on it.
 - `miniapp.call(action, data)` sends a call to the backend and returns a promise of its result. The backend's instructions list the actions and their data; the data must be something JSON can encode.

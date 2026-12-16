@@ -92,14 +92,26 @@ final class skill_test extends \advanced_testcase {
     }
 
     /**
-     * Both skills describe the messages that the page posts to the app
+     * Both skills describe window.miniapp in the same words: the section "Talking to the backend" of the downloaded
+     * skill, without its Markdown, is the same text in the skill of the AI agent, and it lists every error code
      */
-    public function test_messages(): void {
+    public function test_backend_section(): void {
         global $CFG;
+        $markdown = skill::get_markdown();
+        $start = strpos($markdown, '## Talking to the backend');
+        $section = substr($markdown, $start, strpos($markdown, "\n## Backends", $start) - $start);
+        $section = preg_replace('/^#+ (.+)\n\n/m', '$1: ', str_replace("\x60", '', $section));
+        $section = trim(preg_replace('/\n{2,}/', "\n", $section));
+
         $json = json_decode(file_get_contents($CFG->dirroot . '/mod/miniapp/skills/mod_miniapp_building.json'), true);
-        $sentence = 'miniapp.on(name, handler) receives the messages that the page posts to the app';
-        $this->assertStringContainsString($sentence, str_replace("\x60", '', skill::get_markdown()));
-        $this->assertStringContainsString($sentence, $json['instructions']);
+        $instructions = $json['instructions'];
+        $start = strpos($instructions, 'Talking to the backend: ');
+        $this->assertSame($section, substr($instructions, $start, strpos($instructions, "\n\n", $start) - $start));
+
+        $codes = (new \ReflectionClass(error_codes::class))->getConstants(\ReflectionClassConstant::IS_PUBLIC);
+        foreach ($codes as $code) {
+            $this->assertStringContainsString("\n| {$code} | ", $section);
+        }
     }
 
     /**

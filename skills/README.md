@@ -14,4 +14,5 @@ file can also be imported by hand.
 Teachers without the AI agent download a skill for any AI assistant from the activity form. Its template is
 mod_miniapp_building.md, where the installed backends and their instructions are added. The assistant cannot
 change the activity, so it writes the fields for the teacher to paste into the form; otherwise the two skills say
-the same, and a change to one usually belongs in the other.
+the same, and a change to one usually belongs in the other. Their sections on talking to the backend must be the same
+text without the Markdown, which tests/skill_test.php checks.
