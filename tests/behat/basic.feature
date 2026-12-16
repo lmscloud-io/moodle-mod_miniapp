@@ -83,11 +83,14 @@ Feature: Basic operations with module Mini app
   @javascript
   Scenario: A mini app sends no requests to other servers unless the administrator allows external resources, and teachers see what was blocked
     Given the following "activities" exist:
-      | activity | name  | course | section | content                                                                                                                                                                                                                                                                                                                     |
-      | miniapp  | Fetch | C1     | 1       | <p id="out"></p><script>const out = document.getElementById('out'); document.addEventListener('securitypolicyviolation', (e) => { out.textContent = 'Blocked ' + e.effectiveDirective; }); fetch('https://example.com/', {mode: 'no-cors'}).catch(() => null); setTimeout(() => { if (!out.textContent) { out.textContent = 'Not blocked'; } }, 1000);</script> |
+      | activity | name  | course | section | content                                                                                                                                                                                                                                                                                                                                                                                                                         | activityfiles                          |
+      | miniapp  | Fetch | C1     | 1       | <p id="out"></p><script>const out = document.getElementById('out'); document.addEventListener('securitypolicyviolation', (e) => { out.textContent = 'Blocked ' + e.effectiveDirective; }); fetch('https://example.com/', {mode: 'no-cors'}).catch(() => null); setTimeout(() => { if (!out.textContent) { out.textContent = 'Not blocked'; } }, 1000);</script><iframe name="framed" src="@@PLUGINFILE@@/framed.html"></iframe> | mod/miniapp/tests/fixtures/framed.html |
     When I am on the "Fetch" "miniapp activity" page logged in as "student1"
     And I switch to "mod_miniapp-frame" class iframe
     Then I should see "Blocked connect-src"
+    And I switch to "framed" iframe
+    And I should see "Framed file blocked"
+    And I should not see "Framed file not blocked"
     And I switch to the main frame
     And I should not see "This site does not allow mini apps to use other servers"
     And I log out
@@ -101,3 +104,10 @@ Feature: Basic operations with module Mini app
     And I should not see "Blocked"
     And I switch to the main frame
     And I should not see "This site does not allow mini apps to use other servers"
+    # The browser keeps the framed file that the teacher loaded, with its policy, so a user who did not load it checks it.
+    And I log out
+    And I am on the "Fetch" "miniapp activity" page logged in as "admin"
+    And I switch to "mod_miniapp-frame" class iframe
+    And I switch to "framed" iframe
+    And I should see "Framed file not blocked"
+    And I should not see "Framed file blocked"

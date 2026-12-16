@@ -1,0 +1,12 @@
+<!DOCTYPE html>
+<html>
+<head>
+<!-- The served files run no scripts, so the page shows with styles whether the policy of the app blocks the data URL. -->
+<style>#loaded { display: none; }</style>
+<link rel="stylesheet" href="data:text/css,%23loaded%7Bdisplay:block%7D%23blocked%7Bdisplay:none%7D">
+</head>
+<body>
+<p id="blocked">Framed file blocked</p>
+<p id="loaded">Framed file not blocked</p>
+</body>
+</html>

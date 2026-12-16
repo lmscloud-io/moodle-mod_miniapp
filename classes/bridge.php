@@ -56,7 +56,8 @@ class bridge {
      * The content security policy of the app's document when the site does not allow external resources
      *
      * The app loads and requests only the files of the plugin, which file.php serves: the files of the activity, the
-     * uploads and the user pictures. It talks to the page with messages, which the policy does not restrict.
+     * uploads and the user pictures. It talks to the page with messages, which the policy does not restrict. file.php
+     * sends the same policy with the files, so that an HTML file that the app frames is under it too.
      *
      * @return string
      */

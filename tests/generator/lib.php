@@ -27,7 +27,8 @@ class mod_miniapp_generator extends testing_module_generator {
      * Creates an instance, with the documents of the two views read from files when the record names them
      *
      * @param array|stdClass|null $record as for testing_module_generator, and contentfile and teachercontentfile: paths
-     *     from the Moodle root of the files that become content and teachercontent
+     *     from the Moodle root of the files that become content and teachercontent, and activityfiles: comma-separated
+     *     paths from the Moodle root of the files that become the files of the activity
      * @param array|null $options
      * @return stdClass
      */
@@ -40,6 +41,20 @@ class mod_miniapp_generator extends testing_module_generator {
                 unset($record[$field . 'file']);
             }
         }
-        return parent::create_instance($record, $options);
+        $activityfiles = array_filter(array_map('trim', explode(',', $record['activityfiles'] ?? '')));
+        unset($record['activityfiles']);
+        $instance = parent::create_instance($record, $options);
+        $context = context_module::instance($instance->cmid);
+        foreach ($activityfiles as $path) {
+            get_file_storage()->create_file_from_pathname([
+                'contextid' => $context->id,
+                'component' => 'mod_miniapp',
+                'filearea' => \mod_miniapp\constants::FILEAREA,
+                'itemid' => 0,
+                'filepath' => '/',
+                'filename' => basename($path),
+            ], $CFG->dirroot . '/' . $path);
+        }
+        return $instance;
     }
 }

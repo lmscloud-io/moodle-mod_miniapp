@@ -30,6 +30,7 @@
  */
 
 use mod_miniapp\app_files;
+use mod_miniapp\bridge;
 use mod_miniapp\constants;
 use mod_miniapp\files;
 
@@ -59,13 +60,17 @@ define('USER_KEY_LOGIN', true);
 $cm = files::require_key_login((int)$cmid, clean_param($key, PARAM_ALPHANUM));
 $context = $cm->context;
 
+// An HTML or SVG file opened directly must not run scripts on the Moodle origin, and a file that the app frames is under
+// the same policy as the app.
+$policy = 'sandbox' . (get_config('mod_miniapp', 'allowexternal') ? '' : '; ' . bridge::get_policy());
+
 if ($appfile && str_starts_with($path, 'user/')) {
     // A user picture: "user/USERID/SIZE", see app_files::get_user_picture(); the URL has no revision.
     $parts = explode('/', $path);
     if (count($parts) !== 3 || !ctype_digit($parts[1]) || !in_array($parts[2], app_files::USER_PICTURE_SIZES, true)) {
         send_file_not_found();
     }
-    header('Content-Security-Policy: sandbox');
+    header('Content-Security-Policy: ' . $policy);
     header('X-Content-Type-Options: nosniff');
     $options = ['cacheability' => 'private'];
     if ($picture = app_files::get_user_picture((int)$parts[1], $parts[2])) {
@@ -80,8 +85,7 @@ if (!$file) {
     send_file_not_found();
 }
 
-// An HTML or SVG file opened directly must not run scripts on the Moodle origin.
-header('Content-Security-Policy: sandbox');
+header('Content-Security-Policy: ' . $policy);
 header('X-Content-Type-Options: nosniff');
 if ($appfile) {
     $inline = preg_match('~^(image|audio|video)/~', (string)$file->get_mimetype());
