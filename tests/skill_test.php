@@ -55,12 +55,14 @@ final class skill_test extends \advanced_testcase {
         $this->resetAfterTest();
         $markdown = skill::get_markdown();
         $this->assertStringContainsString('This site blocks everything that the app loads from other servers', $markdown);
+        $this->assertStringContainsString('<script src="@@PLUGINFILE@@/name.js">', $markdown);
         $this->assertStringNotContainsString('absolute URL', $markdown);
 
         set_config('allowexternal', 1, 'mod_miniapp');
         $markdown = skill::get_markdown();
         $this->assertStringNotContainsString('{{', $markdown);
-        $this->assertStringContainsString('Inline any CSS and JavaScript or load them from absolute URLs.', $markdown);
+        $this->assertStringContainsString('or load them from absolute URLs or from the files of the activity.', $markdown);
+        $this->assertStringContainsString('<script src="@@PLUGINFILE@@/name.js">', $markdown);
         $this->assertStringContainsString('Use images from the files of the activity or by absolute URL,', $markdown);
         $this->assertStringNotContainsString('This site blocks', $markdown);
     }

@@ -178,11 +178,12 @@ class helper {
         $default = fn($value) => $forupdate ? null : $value;
         $sandbox = 'It runs in a sandboxed iframe: scripts, forms, alert() and pop-ups work, but it has no access ' .
             'to the Moodle page, cookies, localStorage or sessionStorage. ' . (get_config('mod_miniapp', 'allowexternal') ?
-            'Inline any CSS and JavaScript or load them from absolute URLs. Use the files of the activity ' .
-            '(see filesdraftitemid) as @@PLUGINFILE@@/filename.ext.' :
+            'Inline CSS and JavaScript, or load them from absolute URLs or from the files of the activity ' .
+            '(see filesdraftitemid) as @@PLUGINFILE@@/filename.ext, such as <script src="@@PLUGINFILE@@/name.js">.' :
             'This site blocks everything that the app loads from other servers, and the requests it sends to them: ' .
-            'inline all CSS and JavaScript, and put images, sounds, fonts and libraries in the files of the activity ' .
-            '(see filesdraftitemid), as @@PLUGINFILE@@/filename.ext.');
+            'inline CSS and JavaScript, or load them from the files of the activity (see filesdraftitemid) as ' .
+            '@@PLUGINFILE@@/filename.ext, such as <script src="@@PLUGINFILE@@/name.js">, and put images, sounds and ' .
+            'fonts there too.');
         return [
             'content' => new external_value(
                 PARAM_RAW,
