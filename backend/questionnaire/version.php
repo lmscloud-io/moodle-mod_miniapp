@@ -25,6 +25,6 @@
 defined('MOODLE_INTERNAL') || die();
 
 $plugin->component    = 'miniappbackend_questionnaire';
-$plugin->version      = 2026121600;
+$plugin->version      = 2027010100;
 $plugin->requires     = 2024100700;
 $plugin->maturity     = MATURITY_STABLE;
