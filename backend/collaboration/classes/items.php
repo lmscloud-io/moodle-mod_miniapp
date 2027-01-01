@@ -172,14 +172,15 @@ class items {
      * @param \cm_info $cm
      * @param \stdClass $collection
      * @param array $values as clean_values() returned them
+     * @param bool $import whether an import sends the values, and not the app
      * @throws \moodle_exception with a message for the user, see field_types::check_draft()
      */
-    public static function check_uploads(\cm_info $cm, \stdClass $collection, array $values): void {
+    public static function check_uploads(\cm_info $cm, \stdClass $collection, array $values, bool $import = false): void {
         $limit = self::get_file_limit($cm);
         foreach (config::get_file_fields($collection) as $id => $field) {
             foreach ($values[$id] ?? [] as $file) {
                 if (isset($file['draftid'])) {
-                    field_types::check_draft($field, $file, $limit);
+                    field_types::check_draft($field, $file, $limit, $import ? null : $cm);
                 }
             }
         }

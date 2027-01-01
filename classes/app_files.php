@@ -78,7 +78,9 @@ class app_files {
     }
 
     /**
-     * A file in a draft area of the current user
+     * A file in a draft area of the current user, wherever it was uploaded
+     *
+     * For a draft id that the app gives, use get_uploaded_file().
      *
      * @param int $draftid
      * @param string $filename
@@ -101,10 +103,38 @@ class app_files {
     }
 
     /**
+     * A file that the current user uploaded from the app of an activity, still in the draft area
+     *
+     * The author of the activity writes the app, so the app may only use the drafts that it uploaded itself, and not
+     * the other draft files of the user, such as those of a form or of another activity.
+     *
+     * @param \cm_info $cm
+     * @param int $draftid
+     * @param string $filename
+     * @return \stored_file|null null if the current user has no such draft file, or did not upload it in this activity
+     */
+    public static function get_uploaded_file(\cm_info $cm, int $draftid, string $filename): ?\stored_file {
+        $file = self::get_draft_file($draftid, $filename);
+        return $file && $file->get_source() === self::get_upload_source($cm) ? $file : null;
+    }
+
+    /**
+     * The source of the draft files that upload() creates, which tells the activity that received them
+     *
+     * @param \cm_info $cm
+     * @return string
+     */
+    protected static function get_upload_source(\cm_info $cm): string {
+        return 'mod_miniapp/' . $cm->id;
+    }
+
+    /**
      * Moves a draft file of the current user into a record, such as an attempt
      *
      * The copy writes no file content, so it can run inside a transaction; the deletion of the draft cannot, as it may
      * move the content to the trash: a caller in a transaction keeps the draft and deletes it after the commit.
+     *
+     * The caller checks that the draft may be used in the activity, see field_types::check_draft().
      *
      * @param \cm_info $cm
      * @param int $itemid the id of the record
@@ -130,7 +160,7 @@ class app_files {
             throw new \moodle_exception('filenotfound', 'mod_miniapp', '', $filename);
         }
         $fs = get_file_storage();
-        $record = self::get_file_record($cm, $itemid, $filearea) + ['userid' => $USER->id];
+        $record = self::get_file_record($cm, $itemid, $filearea) + ['userid' => $USER->id, 'source' => null];
         $record['filename'] = $fs->get_unused_filename(
             $record['contextid'],
             $record['component'],
@@ -267,8 +297,8 @@ class app_files {
      *
      * @param \cm_info $cm
      * @param string $path "AREA/ITEMID/FILENAME" for a file in one of constants::APP_FILEAREAS, where the item is a
-     *     record of this activity that the backend lets the user open, or "draft/DRAFTID/FILENAME" for a draft file of
-     *     the current user
+     *     record of this activity that the backend lets the user open, or "draft/DRAFTID/FILENAME" for a file that the
+     *     current user uploaded in this activity
      * @return \stored_file|null
      */
     public static function get_served_file(\cm_info $cm, string $path): ?\stored_file {
@@ -279,7 +309,7 @@ class app_files {
         }
         [$area, $itemid, $filename] = $parts;
         if ($area === 'draft') {
-            return self::get_draft_file((int)$itemid, $filename);
+            return self::get_uploaded_file($cm, (int)$itemid, $filename);
         }
         $table = constants::APP_FILEAREAS[$area] ?? null;
         if (!$table || !$DB->record_exists($table, ['id' => $itemid, 'miniappid' => $cm->instance])) {
@@ -352,6 +382,7 @@ class app_files {
             'filepath' => '/',
             'filename' => $filename,
             'userid' => $USER->id,
+            'source' => self::get_upload_source($cm),
         ], $path);
         return self::export($cm, $file);
     }

@@ -32,9 +32,10 @@ final class app_files_test extends \advanced_testcase {
      *
      * @param string $filename
      * @param string $content
+     * @param \cm_info|null $cm the activity where the file was uploaded, null for none
      * @return int the draft item id
      */
-    protected function create_draft(string $filename, string $content = 'content'): int {
+    protected function create_draft(string $filename, string $content = 'content', ?\cm_info $cm = null): int {
         global $USER;
         $draftid = file_get_unused_draft_itemid();
         get_file_storage()->create_file_from_string([
@@ -44,6 +45,7 @@ final class app_files_test extends \advanced_testcase {
             'itemid' => $draftid,
             'filepath' => '/',
             'filename' => $filename,
+            'source' => $cm ? 'mod_miniapp/' . $cm->id : null,
         ], $content);
         return $draftid;
     }
@@ -287,6 +289,13 @@ final class app_files_test extends \advanced_testcase {
         $this->assertSame('apple', app_files::get_draft_file($file['draftid'], 'fruit.txt')->get_content());
         $this->assertEquals($student->id, app_files::get_draft_file($file['draftid'], 'fruit.txt')->get_userid());
 
+        // Only the activity that received the file finds it as an upload.
+        $othermodule = $this->getDataGenerator()->create_module('miniapp', ['course' => $cm->course]);
+        $othercm = get_fast_modinfo($cm->course)->get_cm($othermodule->cmid);
+        $this->assertNotNull(app_files::get_uploaded_file($cm, $file['draftid'], 'fruit.txt'));
+        $this->assertNull(app_files::get_uploaded_file($othercm, $file['draftid'], 'fruit.txt'));
+        $this->assertNull(app_files::get_uploaded_file($cm, $this->create_draft('form.txt'), 'form.txt'));
+
         $this->assertSame('babb.png', app_files::upload($cm, constants::VIEW_STUDENT, $path, '<b>a</b>"b.png')['filename']);
         $this->assertSame('file', app_files::upload($cm, constants::VIEW_STUDENT, $path, '')['filename']);
         $other = app_files::upload($cm, constants::VIEW_STUDENT, $path, 'fruit.txt');
@@ -349,7 +358,7 @@ final class app_files_test extends \advanced_testcase {
 
     /**
      * A file is served to the owner of the attempt and to teachers who can see the participant; a draft file only to
-     * its owner
+     * its owner, in the activity where it was uploaded
      */
     public function test_get_served_file(): void {
         $this->resetAfterTest();
@@ -374,7 +383,9 @@ final class app_files_test extends \advanced_testcase {
         app_files::add_from_draft($cm, $attempt1->id, $this->create_draft('a.txt', 'a'), 'a.txt');
         $otherattempt = submissions::start($othercm, $student1->id);
         app_files::add_from_draft($othercm, $otherattempt->id, $this->create_draft('c.txt', 'c'), 'c.txt');
-        $draftid = $this->create_draft('d.txt', 'd');
+        $draftid = $this->create_draft('d.txt', 'd', $cm);
+        $otherdraftid = $this->create_draft('e.txt', 'e', $othercm);
+        $formdraftid = $this->create_draft('f.txt', 'f');
         $this->setUser($student2);
         $attempt2 = submissions::start($cm, $student2->id);
         app_files::add_from_draft($cm, $attempt2->id, $this->create_draft('b.txt', 'b'), 'b.txt');
@@ -384,6 +395,8 @@ final class app_files_test extends \advanced_testcase {
             'b' => "submission/{$attempt2->id}/b.txt",
             'c' => "submission/{$otherattempt->id}/c.txt",
             'd' => "draft/{$draftid}/d.txt",
+            'e' => "draft/{$otherdraftid}/e.txt",
+            'f' => "draft/{$formdraftid}/f.txt",
         ];
         $served = function () use ($cm, $paths): array {
             $result = [];

@@ -812,7 +812,7 @@ MD;
                 }
             }
         }
-        items::check_uploads($cm, $collection, $values);
+        items::check_uploads($cm, $collection, $values, true);
         $values = array_filter($values, fn($value) => $value !== null);
         $itemkey = items::get_itemkey($collection, $values);
 

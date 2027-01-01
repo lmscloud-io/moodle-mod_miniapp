@@ -251,11 +251,15 @@ class field_types {
      * @param \stdClass $field a valid file field
      * @param array $file an upload, as parse_files() gives it, with its draftid
      * @param int $limit the limit of the site and the course, see get_maxbytes()
+     * @param \cm_info|null $cm the activity whose app sent the file, which must have been uploaded there; null for an
+     *     import, which takes any draft file of the user who calls the web service
      * @throws \moodle_exception valuefilenotfound, valuefiletype, valuefiletoolarge: a message for the user who chose
      *     the file
      */
-    public static function check_draft(\stdClass $field, array $file, int $limit): void {
-        $draft = app_files::get_draft_file($file['draftid'] ?? 0, $file['filename']);
+    public static function check_draft(\stdClass $field, array $file, int $limit, ?\cm_info $cm): void {
+        $draftid = $file['draftid'] ?? 0;
+        $draft = $cm ? app_files::get_uploaded_file($cm, $draftid, $file['filename'])
+            : app_files::get_draft_file($draftid, $file['filename']);
         if (!$draft) {
             throw new \moodle_exception('valuefilenotfound', 'mod_miniapp', '', $file['filename']);
         }
