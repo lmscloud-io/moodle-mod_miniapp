@@ -1496,13 +1496,14 @@ final class backend_test extends \advanced_testcase {
     }
 
     /**
-     * Creates a file in a new draft area of the current user, as upload.php does
+     * Creates a file in a new draft area of the current user, as upload.php of an activity does
      *
+     * @param \cm_info $cm
      * @param string $filename
      * @param string $content
      * @return int the draft item id
      */
-    private static function create_draft(string $filename, string $content = 'content'): int {
+    private static function create_upload(\cm_info $cm, string $filename, string $content = 'content'): int {
         global $USER;
         $draftid = file_get_unused_draft_itemid();
         get_file_storage()->create_file_from_string([
@@ -1512,6 +1513,7 @@ final class backend_test extends \advanced_testcase {
             'itemid' => $draftid,
             'filepath' => '/',
             'filename' => $filename,
+            'source' => 'mod_miniapp/' . $cm->id,
         ], $content);
         return $draftid;
     }
@@ -1545,7 +1547,7 @@ final class backend_test extends \advanced_testcase {
         $this->assertStringContainsString('.jpg', $init['questions'][0]['accept']);
         $this->assertSame([2, 100], [$init['questions'][0]['maxfiles'], $init['questions'][0]['maxbytes']]);
 
-        $draftid = self::create_draft('cat.jpg', 'meow');
+        $draftid = self::create_upload($cm, 'cat.jpg', 'meow');
         $answers = self::save_photo($miniapp, $cm, [['draftid' => $draftid, 'filename' => 'cat.jpg', 'url' => 'ignored']]);
         $record = submissions::get_last($cm, $student->id);
         $this->assertSame(['photo'], array_keys($answers));
@@ -1573,8 +1575,9 @@ final class backend_test extends \advanced_testcase {
         [$cm, $miniapp] = $this->create_file_questionnaire($course);
         $this->setUser($student);
 
-        $answers = self::save_photo($miniapp, $cm, [['draftid' => self::create_draft('cat.jpg', 'one'), 'filename' => 'cat.jpg']]);
-        $answers = self::save_photo($miniapp, $cm, [$answers['photo'][0], ['draftid' => self::create_draft('cat.jpg', 'two'),
+        $draftid = self::create_upload($cm, 'cat.jpg', 'one');
+        $answers = self::save_photo($miniapp, $cm, [['draftid' => $draftid, 'filename' => 'cat.jpg']]);
+        $answers = self::save_photo($miniapp, $cm, [$answers['photo'][0], ['draftid' => self::create_upload($cm, 'cat.jpg', 'two'),
             'filename' => 'cat.jpg']]);
         $this->assertSame(['cat.jpg', 'cat (1).jpg'], array_column($answers['photo'], 'filename'));
         $attemptid = (int)submissions::get_last($cm, $student->id)->id;
@@ -1582,7 +1585,7 @@ final class backend_test extends \advanced_testcase {
 
         // Another question keeps its files when the photo changes.
         $state = self::call($miniapp, $cm, 'student', 'save', ['answers' => ['docs' => [
-            ['draftid' => self::create_draft('essay.pdf'), 'filename' => 'essay.pdf']]]]);
+            ['draftid' => self::create_upload($cm, 'essay.pdf'), 'filename' => 'essay.pdf']]]]);
         $this->assertSame(['photo', 'docs'], array_keys($state['attempt']['answers']));
         $answers = self::save_photo($miniapp, $cm, [['filename' => 'cat (1).jpg']]);
         $this->assertSame(['cat (1).jpg'], array_column($answers['photo'], 'filename'));
@@ -1602,22 +1605,25 @@ final class backend_test extends \advanced_testcase {
         $student = $this->getDataGenerator()->create_and_enrol($course, 'student');
         $other = $this->getDataGenerator()->create_and_enrol($course, 'student');
         [$cm, $miniapp] = $this->create_file_questionnaire($course);
+        [$othercm] = $this->create_file_questionnaire($course);
         $this->setUser($other);
-        $otherdraft = self::create_draft('theirs.jpg');
+        $otherdraft = self::create_upload($cm, 'theirs.jpg');
         $this->setUser($student);
-        self::save_photo($miniapp, $cm, [['draftid' => self::create_draft('cat.jpg'), 'filename' => 'cat.jpg']]);
+        self::save_photo($miniapp, $cm, [['draftid' => self::create_upload($cm, 'cat.jpg'), 'filename' => 'cat.jpg']]);
 
-        $text = self::create_draft('notes.txt');
+        $text = self::create_upload($cm, 'notes.txt');
+        $elsewhere = self::create_upload($othercm, 'cat.jpg');
         // The user gets a message about the file they chose; a wrong answer from the app names the question.
         $cases = [
-            'type' => ['valuefiletype', [['draftid' => self::create_draft('cat.jpg'), 'filename' => 'cat.jpg'],
+            'type' => ['valuefiletype', [['draftid' => self::create_upload($cm, 'cat.jpg'), 'filename' => 'cat.jpg'],
                 ['draftid' => $text, 'filename' => 'notes.txt']]],
             'too large' => ['valuefiletoolarge',
-                [['draftid' => self::create_draft('big.jpg', str_repeat('x', 101)), 'filename' => 'big.jpg']]],
+                [['draftid' => self::create_upload($cm, 'big.jpg', str_repeat('x', 101)), 'filename' => 'big.jpg']]],
             'too many' => ['valuefilestoomany', [['filename' => 'cat.jpg'],
-                ['draftid' => self::create_draft('a.jpg'), 'filename' => 'a.jpg'],
-                ['draftid' => self::create_draft('b.jpg'), 'filename' => 'b.jpg']]],
+                ['draftid' => self::create_upload($cm, 'a.jpg'), 'filename' => 'a.jpg'],
+                ['draftid' => self::create_upload($cm, 'b.jpg'), 'filename' => 'b.jpg']]],
             'other user' => ['valuefilenotfound', [['draftid' => $otherdraft, 'filename' => 'theirs.jpg']]],
+            'other activity' => ['valuefilenotfound', [['draftid' => $elsewhere, 'filename' => 'cat.jpg']]],
             'unknown' => ['valuefilenotfound', [['filename' => 'nothere.jpg']]],
             'not a list' => ['is not valid: ', 'cat.jpg'],
             'no filename' => ['is not valid: ', [['draftid' => $text]]],
@@ -1641,7 +1647,7 @@ final class backend_test extends \advanced_testcase {
         $student = $this->getDataGenerator()->create_and_enrol($course, 'student');
         [$cm, $miniapp] = $this->create_file_questionnaire($course);
         $this->setUser($student);
-        $docs = [['draftid' => self::create_draft('essay.pdf'), 'filename' => 'essay.pdf']];
+        $docs = [['draftid' => self::create_upload($cm, 'essay.pdf'), 'filename' => 'essay.pdf']];
         try {
             self::call($miniapp, $cm, 'student', 'save', ['answers' => ['docs' => $docs], 'finish' => true]);
             $this->fail('Exception expected');
@@ -1668,7 +1674,7 @@ final class backend_test extends \advanced_testcase {
         [$cm, $miniapp] = $this->create_file_questionnaire($course);
         $this->setUser($teacher);
 
-        $draftid = self::create_draft('cat.jpg');
+        $draftid = self::create_upload($cm, 'cat.jpg');
         $answers = self::save_photo($miniapp, $cm, [['draftid' => $draftid, 'filename' => 'cat.jpg']]);
         $this->assertSame($draftid, $answers['photo'][0]['draftid']);
         $this->assertStringContainsString("/draft/{$draftid}/cat.jpg", $answers['photo'][0]['url']);
@@ -1678,6 +1684,11 @@ final class backend_test extends \advanced_testcase {
         $this->assertSame('cat.jpg', $state['attempt']['answers']['photo'][0]['filename']);
         $this->assertFalse($DB->record_exists('miniapp_submission', []));
         $this->assert_error('valuefilenotfound', fn() => self::save_photo($miniapp, $cm, [['filename' => 'cat.jpg']]));
+
+        // A draft file that was uploaded in another activity is not found.
+        [$othercm] = $this->create_file_questionnaire($course);
+        $elsewhere = [['draftid' => self::create_upload($othercm, 'dog.jpg'), 'filename' => 'dog.jpg']];
+        $this->assert_error('valuefilenotfound', fn() => self::save_photo($miniapp, $cm, $elsewhere));
     }
 
     /**
@@ -1690,7 +1701,8 @@ final class backend_test extends \advanced_testcase {
         [$cm, $miniapp] = $this->create_file_questionnaire($course, ['maxattempts' => 0, 'buildonlast' => true], false);
         $this->setUser($student);
 
-        self::save_photo($miniapp, $cm, [['draftid' => self::create_draft('cat.jpg', 'meow'), 'filename' => 'cat.jpg']], true);
+        $draftid = self::create_upload($cm, 'cat.jpg', 'meow');
+        self::save_photo($miniapp, $cm, [['draftid' => $draftid, 'filename' => 'cat.jpg']], true);
         $first = submissions::get_last($cm, $student->id);
         $state = self::call($miniapp, $cm, 'student', 'start');
         $second = submissions::get_last($cm, $student->id);
@@ -1712,7 +1724,7 @@ final class backend_test extends \advanced_testcase {
         $teacher = $this->getDataGenerator()->create_and_enrol($course, 'teacher');
         [$cm, $miniapp] = $this->create_file_questionnaire($course);
         $this->setUser($student);
-        self::save_photo($miniapp, $cm, [['draftid' => self::create_draft('cat.jpg'), 'filename' => 'cat.jpg']], true);
+        self::save_photo($miniapp, $cm, [['draftid' => self::create_upload($cm, 'cat.jpg'), 'filename' => 'cat.jpg']], true);
         $attemptid = submissions::get_last($cm, $student->id)->id;
 
         $this->setUser($teacher);

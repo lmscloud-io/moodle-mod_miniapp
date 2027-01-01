@@ -209,7 +209,7 @@ final class live_test extends \advanced_testcase {
         $draftid = file_get_unused_draft_itemid();
         get_file_storage()->create_file_from_string(['contextid' => \context_user::instance($student->id)->id,
             'component' => 'user', 'filearea' => 'draft', 'itemid' => $draftid, 'filepath' => '/',
-            'filename' => 'a.txt', 'userid' => $student->id], 'abc');
+            'filename' => 'a.txt', 'userid' => $student->id, 'source' => 'mod_miniapp/' . $cm->id], 'abc');
         $values = ['t' => 'hello', 'secret' => 'only teachers', 'f' => [['draftid' => $draftid, 'filename' => 'a.txt']]];
         $item = self::call($cm, 0, 'write', ['collection' => 'notes', 'values' => $values])['result'];
         $events = self::events();

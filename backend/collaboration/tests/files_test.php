@@ -84,7 +84,7 @@ final class files_test extends \advanced_testcase {
     }
 
     /**
-     * Uploads a file into a new draft area of the current user
+     * Uploads a file into a new draft area of the current user, as upload.php of the activity does
      *
      * @param string $filename
      * @param string $content
@@ -95,7 +95,7 @@ final class files_test extends \advanced_testcase {
         $draftid = file_get_unused_draft_itemid();
         get_file_storage()->create_file_from_string(['contextid' => \context_user::instance($USER->id)->id,
             'component' => 'user', 'filearea' => 'draft', 'itemid' => $draftid, 'filepath' => '/',
-            'filename' => $filename, 'userid' => $USER->id], $content);
+            'filename' => $filename, 'userid' => $USER->id, 'source' => 'mod_miniapp/' . $this->cm->id], $content);
         return ['draftid' => $draftid, 'filename' => $filename];
     }
 
@@ -173,6 +173,10 @@ final class files_test extends \advanced_testcase {
         $write = fn(array $files, ?int $id = null) => $this->refused('write', ['collection' => 'board',
             'values' => ['photo' => $files]] + ($id ? ['id' => $id] : []));
         $draft = $this->upload('c.txt');
+        [$cm, $backend] = [$this->cm, $this->backend];
+        $this->create_activity(NOGROUPS);
+        $elsewhere = $this->upload('x.txt');
+        [$this->cm, $this->backend] = [$cm, $backend];
 
         $this->assertSame(
             get_string('valuefilestoomany', 'mod_miniapp', 2),
@@ -189,6 +193,10 @@ final class files_test extends \advanced_testcase {
         $this->assertSame(
             get_string('valuefilenotfound', 'mod_miniapp', 'o.txt'),
             $write([$othersdraft])
+        );
+        $this->assertSame(
+            get_string('valuefilenotfound', 'mod_miniapp', 'x.txt'),
+            $write([$elsewhere])
         );
         $this->assertSame(
             get_string('valuefilenotfound', 'mod_miniapp', 'zzz.txt'),

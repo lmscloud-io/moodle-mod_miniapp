@@ -457,7 +457,7 @@ MD;
                     if (!isset($file['draftid'])) {
                         throw new \moodle_exception('valuefilenotfound', 'mod_miniapp', '', $file['filename']);
                     }
-                    field_types::check_draft($question, $file, $limit);
+                    field_types::check_draft($question, $file, $limit, null);
                 }
             }
             $answers[$question->id] = files::store_urls($value, $cm);
@@ -1147,7 +1147,7 @@ MD;
             }
             foreach ($answers[$question->id] as $file) {
                 if (isset($file['draftid'])) {
-                    field_types::check_draft($question, $file, $limit);
+                    field_types::check_draft($question, $file, $limit, $cm);
                 } else if (!isset($existing[$file['filename']])) {
                     throw new \moodle_exception('valuefilenotfound', 'mod_miniapp', '', $file['filename']);
                 }
@@ -1207,7 +1207,8 @@ MD;
             $exported = [];
             foreach ($answers[$question->id] as $entry) {
                 if ($attemptid === null) {
-                    $file = isset($entry['draftid']) ? app_files::get_draft_file($entry['draftid'], $entry['filename']) : null;
+                    $file = isset($entry['draftid'])
+                        ? app_files::get_uploaded_file($cm, $entry['draftid'], $entry['filename']) : null;
                 } else {
                     $files ??= app_files::get_files($cm, $attemptid);
                     $file = $files[$entry['filename']] ?? null;

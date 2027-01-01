@@ -161,7 +161,8 @@ final class field_types_test extends \advanced_testcase {
     }
 
     /**
-     * An upload must be a draft of the current user, of an accepted type, within the size limit
+     * An upload must be a draft of the current user, uploaded in the activity unless it is for an import, of an accepted
+     * type, within the size limit
      */
     public function test_check_draft(): void {
         $this->resetAfterTest();
@@ -173,9 +174,9 @@ final class field_types_test extends \advanced_testcase {
         $cat = self::create_draft('cat.jpg', 'meow');
         $exe = self::create_draft('cat.exe', 'meow');
         $image = (object)['accept' => ['image']];
-        $check = function (\stdClass $field, array $file, int $limit): ?string {
+        $check = function (\stdClass $field, array $file, int $limit, ?\cm_info $cm = null): ?string {
             try {
-                field_types::check_draft($field, $file, $limit);
+                field_types::check_draft($field, $file, $limit, $cm);
             } catch (\moodle_exception $e) {
                 return $e->getMessage();
             }
@@ -206,6 +207,19 @@ final class field_types_test extends \advanced_testcase {
             get_string('valuefiletoolarge', 'mod_miniapp', ['filename' => 'cat.jpg', 'limit' => display_size(2)]),
             $check($image, ['filename' => 'cat.jpg', 'draftid' => $cat], 2)
         );
+
+        // A draft that the app sends must have been uploaded in its activity.
+        $course = $this->getDataGenerator()->create_course();
+        $cms = [];
+        foreach ([0, 1] as $i) {
+            $miniapp = $this->getDataGenerator()->create_module('miniapp', ['course' => $course->id]);
+            $cms[$i] = get_fast_modinfo($course)->get_cm($miniapp->cmid);
+        }
+        $notfound = get_string('valuefilenotfound', 'mod_miniapp', 'cat.jpg');
+        $this->assertSame($notfound, $check($image, ['filename' => 'cat.jpg', 'draftid' => $cat], 0, $cms[0]));
+        $uploaded = self::create_draft('cat.jpg', 'meow', 'mod_miniapp/' . $cms[0]->id);
+        $this->assertNull($check($image, ['filename' => 'cat.jpg', 'draftid' => $uploaded], 0, $cms[0]));
+        $this->assertSame($notfound, $check($image, ['filename' => 'cat.jpg', 'draftid' => $uploaded], 0, $cms[1]));
     }
 
     /**
@@ -213,9 +227,10 @@ final class field_types_test extends \advanced_testcase {
      *
      * @param string $filename
      * @param string $content
+     * @param string|null $source
      * @return int the draft item id
      */
-    private static function create_draft(string $filename, string $content): int {
+    private static function create_draft(string $filename, string $content, ?string $source = null): int {
         global $USER;
         $draftid = file_get_unused_draft_itemid();
         get_file_storage()->create_file_from_string([
@@ -225,6 +240,7 @@ final class field_types_test extends \advanced_testcase {
             'itemid' => $draftid,
             'filepath' => '/',
             'filename' => $filename,
+            'source' => $source,
         ], $content);
         return $draftid;
     }
